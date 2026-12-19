@@ -15,7 +15,7 @@
   let E = null; // สถานะของหน้าแก้
 
   function open(o) {
-    E = { o, list: clone(o.tpls), code: o.cur, tab: 'form', sel: -1, page: 0, pvst: '', dirty: false, isNew: {} };
+    E = { o, hist: {}, list: clone(o.tpls), code: o.cur, tab: 'form', sel: -1, page: 0, pvst: '', dirty: false, isNew: {} };
     if (!E.list.find(t => t.code === E.code)) E.code = (E.list[0] || {}).code;
     let el = document.getElementById('ed'); if (el) el.remove();
     el = document.createElement('div'); el.id = 'ed'; document.body.appendChild(el);
@@ -27,7 +27,23 @@
     if (E.dirty && !force && !confirm('มีการแก้ไขที่ยังไม่บันทึก ปิดเลยไหม?')) return;
     document.removeEventListener('keydown', onKey); document.getElementById('ed').remove(); E = null;
   }
-  function dirty() { E.dirty = true; const b = document.getElementById('esave'); if (b) b.classList.add('p'); }
+  function dirty() { E.dirty = true; const b = document.getElementById('esave'); if (b) b.classList.add('p'); snap(); }
+  // ---------- ย้อนกลับ / ไปข้างหน้า (เก็บสำเนาแม่แบบทุกครั้งที่แก้ แยกตามแบบบิล) ----------
+  function hist() { const c = E.code; if (!E.hist[c]) E.hist[c] = { stack: [JSON.stringify(T())], i: 0 }; return E.hist[c]; }
+  function pushSnap() {
+    E._st = null; if (!T()) return; const h = hist(), j = JSON.stringify(T());
+    if (h.stack[h.i] === j) return;
+    h.stack = h.stack.slice(0, h.i + 1); h.stack.push(j); if (h.stack.length > 100) h.stack.shift(); h.i = h.stack.length - 1; updUR();
+  }
+  function snap() { clearTimeout(E._st); E._st = setTimeout(pushSnap, 350); }
+  function undoRedo(d) {
+    if (E._st) { clearTimeout(E._st); pushSnap(); }
+    const h = hist(), j = h.i + d; if (j < 0 || j >= h.stack.length) return;
+    h.i = j; const t = JSON.parse(h.stack[j]), k = E.list.findIndex(x => x.code === E.code); E.list[k] = t;
+    E.dirty = true; const p = t.pages[E.page]; if (!p || E.sel >= ((p.els || []).length)) E.sel = -1; if (E.page >= t.pages.length) E.page = 0;
+    draw(); toast(d < 0 ? 'ย้อนกลับ' : 'ไปข้างหน้า', 900);
+  }
+  function updUR() { const h = hist(), u = document.getElementById('eundo'), r = document.getElementById('eredo'); if (u) u.disabled = h.i <= 0; if (r) r.disabled = h.i >= h.stack.length - 1; }
   function toast(m, ms) { window.App.toast(m, ms); }
 
   function draw() {
@@ -35,12 +51,14 @@
     const tabs = [['gen', 'ทั่วไป'], ['form', 'ฟอร์ม'], ['st', 'สถานะ'], ['print', 'หน้าปริ้น'], ['sync', 'ส่งแอปหลัก']];
     ed.innerHTML = '<div class="etop"><b>⚙ แม่แบบ</b><select id="etpl" class="tsel" style="border:0">' + E.list.map(x => '<option value="' + x.code + '"' + (x.code === E.code ? ' selected' : '') + '>' + x.code + ' ' + esc(x.name) + '</option>').join('') + '</select>' +
       '<div class="tabs">' + tabs.map(x => '<button data-tab="' + x[0] + '" class="' + (E.tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div><span style="flex:1"></span>' +
-      '<button class="btn sm" id="enew">+ แม่แบบใหม่</button><button class="btn sm' + (E.dirty ? ' p' : '') + '" id="esave">บันทึกแม่แบบ</button><button class="btn sm" id="eclose">ปิด</button></div><div class="ebody" id="ebody"></div>';
+      '<button class="btn sm" id="eundo" title="ย้อนกลับ (Ctrl+Z)">↶ ย้อนกลับ</button><button class="btn sm" id="eredo" title="ไปข้างหน้า (Ctrl+Y)">↷ ไปข้างหน้า</button><button class="btn sm" id="enew">+ แม่แบบใหม่</button><button class="btn sm' + (E.dirty ? ' p' : '') + '" id="esave">บันทึกแม่แบบ</button><button class="btn sm" id="eclose">ปิด</button></div><div class="ebody" id="ebody"></div>';
     ed.querySelector('#etpl').onchange = e => { if (E.dirty && !confirm('ยังไม่ได้บันทึกแม่แบบนี้ เปลี่ยนแบบเลยไหม? (การแก้ไขจะยังค้างอยู่จนกว่าจะปิด)')) { e.target.value = E.code; return; } E.code = e.target.value; E.sel = -1; E.page = 0; draw(); };
     ed.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { E.tab = b.dataset.tab; E.sel = -1; draw(); });
     ed.querySelector('#eclose').onclick = () => closeEd();
     ed.querySelector('#esave').onclick = save;
     ed.querySelector('#enew').onclick = newTpl;
+    ed.querySelector('#eundo').onclick = () => undoRedo(-1); ed.querySelector('#eredo').onclick = () => undoRedo(1);
+    if (T()) { hist(); updUR(); }
     const body = ed.querySelector('#ebody');
     if (!t) { body.innerHTML = '<div class="empty">ยังไม่มีแม่แบบ กด + แม่แบบใหม่</div>'; return; }
     ({ gen: drawGen, form: drawForm, st: drawSt, print: drawPrint, sync: drawSync })[E.tab](body, t);
@@ -348,6 +366,11 @@
   function refreshProps() { const body = document.getElementById('ebody'), t = T(); drawProps(body, t, t.pages[E.page]); }
   function refreshList() { document.querySelectorAll('[data-el]').forEach(x => { const on = +x.dataset.el === E.sel; x.style.borderColor = on ? '#1d4ed8' : ''; x.style.background = on ? '#eff6ff' : ''; }); }
   function onKey(e) {
+    if (E && (e.ctrlKey || e.metaKey) && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !document.querySelector('#layer .ov')) {
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); undoRedo(-1); return; }
+      if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); undoRedo(1); return; }
+    }
     if (!E || E.tab !== 'print' || E.sel < 0 || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
     const t = T(), p = t.pages[E.page], el = (p.els || [])[E.sel]; if (!el) return;
     const d = { ArrowLeft: [-0.5, 0], ArrowRight: [0.5, 0], ArrowUp: [0, -0.5], ArrowDown: [0, 0.5] }[e.key];
