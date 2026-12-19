@@ -65,6 +65,7 @@
     },
     tplDel: d => { if (PIN && d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); const D = db(); D.tpls = D.tpls.filter(x => x.code !== d.code); put(D); return true; },
     prices: () => ({ APPLEIPHONE11: { 'จอ': 1500, 'แบต': 900 }, APPLEIPHONE13: { 'จอ': 2500, 'แบต': 1200, 'ตูดชาร์จ': 800 }, VIVOY36: { 'จอ': 1300 } }),
+    cust: d => String(d.idc) === '1103701234563' ? { cid: 'C-000123', name: 'สมชาย', sur: 'ใจดี', tel: '081-234-5678' } : null,
     symStats: () => [['จอ', 40, 95, 180, 420], ['แบต', 30, 70, 130, 300], ['ตูดชาร์จ', 12, 25, 50, 140], ['ซอฟต์แวร์', 9, 18, 30, 60], ['ลำโพง/ไมค์', 5, 11, 20, 70], ['ฝาหลัง', 4, 9, 15, 33], ['กล้อง', 2, 6, 12, 40], ['เปลี่ยนเลนส์กล้อง', 3, 5, 8, 9]].map(r => ({ s: r[0], m3: r[1], m6: r[2], m12: r[3], all: r[4], last: 25691218 })),
     models: () => [['APPLE', 'IPHONE 11', 30], ['APPLE', 'IPHONE 13', 25], ['APPLE', 'IPHONE 12', 20], ['SAMSUNG', 'A54', 12], ['SAMSUNG', 'A14', 9], ['OPPO', 'A58', 10], ['OPPO', 'RENO 8', 6], ['VIVO', 'Y36', 15], ['VIVO', 'Y17', 8], ['XIAOMI', 'REDMI NOTE 12', 9], ['REALME', 'C55', 5]],
     checkPin: d => { if (PIN && d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },

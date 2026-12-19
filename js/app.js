@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.41';
-  const NEED_SCRIPT = 'v0.1.32';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.42';
+  const NEED_SCRIPT = 'v0.1.42';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -182,6 +182,7 @@
         const list = st.img[f.id] || [], max = f.max || 4;
         // ปุ่มกล้อง/อัลบั้มเป็นไอคอนเล็กต่อท้ายชื่อหัวข้อ (กระชับ) · รูปที่เพิ่มแล้วแสดงด้านล่าง
         h += '<span class="picbtns">' + (list.length < max ? '<label class="pib" title="ถ่ายรูป">📷<input type="file" accept="image/*" capture="environment" hidden></label><label class="pib" title="เลือกจากอัลบั้ม">🖼<input type="file" accept="image/*" hidden ' + (max - list.length > 1 ? 'multiple' : '') + '></label>' : '') + '<span class="pic-n">' + list.length + '/' + max + '</span></span>' +
+          (f.idcard ? '<div class="hint idst" id="ids_' + f.id + '">' + esc((st.ids && st.ids[f.id]) || '🪪 ถ่ายรูปบัตรประชาชน ระบบจะอ่านเลขบัตรและชื่อให้') + '</div>' : '') +
           (list.length ? '<div class="pics">' + list.map((p, i) => '<div class="pic" data-i="' + i + '" style="background-image:url(' + esc(p.data || FILES[p.id] || '') + ')">' + (p.id && !FILES[p.id] ? '<span class="hint" style="padding:6px;display:block">รูปเดิม</span>' : '') + '<span class="x">✕</span></div>').join('') + '</div>' : '');
         break;
       }
@@ -224,7 +225,7 @@
         });
         if (inp) inp.oninput = () => { if (f.type === 'select' && inp.value) box.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); readField(box, f, st); refreshReq(root, t, st, list); };
       } else if (f.type === 'image') {
-        box.querySelectorAll('input[type=file]').forEach(fi => fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { const d = await shrink(file); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); });
+        box.querySelectorAll('input[type=file]').forEach(fi => fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { const d = await shrink(file); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); if (f.idcard && files.length) readIdCard(root, t, st, list, f, st.img[f.id][st.img[f.id].length - 1].data); });
         box.querySelectorAll('.pic .x').forEach(x => x.onclick = e => { e.preventDefault(); const i = +x.parentNode.dataset.i; st.img[f.id].splice(i, 1); rerenderField(root, t, st, list, f); });
       } else if (f.type === 'passcode') {
         box.querySelectorAll('[data-pm]').forEach(c => c.onclick = () => { const pc = parsePass(st.v[f.id]), m = c.dataset.pm; st.v[f.id] = m === 'ไม่มีรหัส' ? m : (pc.m === m ? st.v[f.id] : m + ': '); rerenderField(root, t, st, list, f); const i = root.querySelector('#f_' + f.id); if (i) i.focus(); });
@@ -257,6 +258,22 @@
         if (f.type === 'phone') inp.onblur = () => { const d = inp.value.replace(/\D/g, ''); if (d.length === 10) inp.value = d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6); readField(box, f, st); };
       }
     });
+    refreshReq(root, t, st, list);
+  }
+  // อ่านบัตรประชาชน: เลขบัตร → ค้นลูกค้าจำนำเดิม (มี = ใช้ชื่อเดิม) ไม่มี = ใช้ชื่อจากรูป · ไม่ทับค่าที่ผู้ใช้พิมพ์เอง
+  async function readIdCard(root, t, st, list, f, data) {
+    const m = f.idcard || {}, say = s => { (st.ids = st.ids || {})[f.id] = s; const el = root.querySelector('#ids_' + f.id); if (el) el.textContent = s; };
+    st.auto = st.auto || {};
+    const put = (fid, val) => { if (!fid || val == null || val === '') return; const tf = t.fields.find(x => x.id === fid); if (!tf) return; const cur = st.v[fid]; if (cur && cur !== st.auto[fid]) return; st.v[fid] = val; st.auto[fid] = val; if (root.querySelector('[data-f="' + fid + '"]')) rerenderField(root, t, st, list.indexOf(tf) >= 0 ? list : [tf], tf); };
+    if (!window.IdCard) return;
+    say('⏳ กำลังอ่านบัตร… (ครั้งแรกต้องโหลดตัวอ่าน อาจใช้เวลาสักครู่)');
+    let r; try { r = await window.IdCard.read(data, p => { if (/load/i.test(p.status) && p.progress != null) say('⏳ กำลังโหลดตัวอ่านบัตร ' + Math.round(p.progress * 100) + '%'); }); } catch (e) { say('อ่านบัตรไม่สำเร็จ: ' + e.message + ' · กรอกเองได้'); return; }
+    if (!r.id) { say('⚠ อ่านเลขบัตรไม่ได้ ลองถ่ายใหม่ให้ชัด ตรง ไม่สะท้อนแสง' + (r.name ? ' · ชื่อที่อ่านได้: ' + r.name + ' ' + r.sur : '')); put(m.name, r.name); put(m.sur, r.sur); refreshReq(root, t, st, list); return; }
+    put(m.id, r.id);
+    say('✓ เลขบัตร ' + r.id + ' · กำลังค้นลูกค้าเดิม…');
+    let c = null; try { c = await API.call('cust', { idc: r.id }); } catch (e) {}
+    if (c && (c.name || c.sur)) { put(m.name, c.name); put(m.sur, c.sur); put(m.tel, c.tel); say('✓ เลขบัตร ' + r.id + ' · ลูกค้าเดิม ' + (c.cid || '') + ' ' + c.name + ' ' + c.sur + ' (ใช้ชื่อจากข้อมูลเดิม)'); }
+    else { put(m.name, r.name); put(m.sur, r.sur); say('✓ เลขบัตร ' + r.id + ' · ลูกค้าใหม่ ชื่อจากรูป: ' + ((r.name + ' ' + r.sur).trim() || '(อ่านไม่ได้)') + ' · ตรวจและแก้ให้ถูกนะคะ'); }
     refreshReq(root, t, st, list);
   }
   function rerenderField(root, t, st, list, f) { const box = root.querySelector('[data-f="' + f.id + '"]'); const tmp = document.createElement('div'); tmp.innerHTML = fieldHtml(t, f, st); box.replaceWith(tmp.firstChild); bindFields(root, t, st, [f]); }

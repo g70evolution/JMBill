@@ -92,7 +92,7 @@
       F('b_model', 'รุ่น', 'text', { req: true, remember: true }), F('b_imei', 'IMEI', 'imei'), F('b_pass', 'รหัสปลดล็อก', 'passcode'),
       F('b_flaw', 'ตำหนิ', 'multi', { opts: [C('จอสวย', '#16a34a'), C('มีรอย', '#ca8a04'), C('จอแตก', '#e11d48'), C('แบตเสื่อม', '#eab308'), C('มีกล่อง', '#0284c7')], other: true }),
       F('b_amt', 'ยอดจำนำ', 'money', { req: true }), F('b_fee', 'ค่าต่อสัญญา', 'calc', { calc: { base: ['b_amt'], pct: 10, plus: [], minus: [] } }), F('b_buy', 'ราคาซื้อคืน', 'calc', { calc: { base: ['b_amt'], plus: ['b_fee'], minus: [] } }), F('b_due', 'ครบกำหนด', 'date', { def: 'today+30' }),
-      F('b_idpic', 'รูปบัตร', 'image', { abbr: 'ID', max: 1 }), F('b_dv', 'รูปเครื่อง', 'image', { abbr: 'DV', max: 3 }),
+      F('b_idpic', 'รูปบัตร', 'image', { abbr: 'ID', max: 1, idcard: { id: 'b_idc', name: 'b_name', sur: 'b_sur', tel: 'b_tel' } }), F('b_dv', 'รูปเครื่อง', 'image', { abbr: 'DV', max: 3 }),
       F('b_note', 'หมายเหตุ', 'textarea')
     ],
     statuses: [{ name: 'จำนำอยู่', color: '#f59e0b' }, { name: 'ไถ่คืนแล้ว', color: '#16a34a', done: true }, { name: 'หลุดจำนำ', color: '#6b7280', done: true }],

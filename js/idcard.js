@@ -1,0 +1,53 @@
+// อ่านบัตรประชาชนจากรูป (ทำในเครื่อง ไม่ส่งรูปออกนอกเครื่อง) ด้วย Tesseract.js · โหลดตัวอ่านครั้งแรกเมื่อใช้
+(function () {
+  const CDN = 'https://cdn.jsdelivr.net/npm/tesseract.js@7/dist/tesseract.min.js';
+  const LANG = 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/';
+  const okId = s => { if (!/^\d{13}$/.test(s)) return false; let n = 0; for (let i = 0; i < 12; i++) n += +s[i] * (13 - i); return (11 - n % 11) % 10 === +s[12]; };
+  const PRE = ['นางสาว', 'น.ส.', 'นาย', 'นาง', 'ด.ช.', 'ด.ญ.', 'เด็กชาย', 'เด็กหญิง'];
+  // เลขบัตร: เลข 13 หลักที่หลักตรวจสอบถูก · ดูทีละบรรทัด เลขพอดี 13 หลักก่อน แล้วค่อยหาในบรรทัดที่ยาวกว่า (ไม่ต่อข้ามบรรทัด กันเลขมั่ว)
+  function findId(text) {
+    const th = s => s.replace(/[๐-๙]/g, c => '๐๑๒๓๔๕๖๗๘๙'.indexOf(c)), lines = th(String(text || '')).split('\n').map(l => l.replace(/[Oo]/g, '0').replace(/[^\d]/g, '')).filter(d => d.length >= 13);
+    return lines.find(d => d.length === 13 && okId(d)) || (() => { for (const d of lines) for (let i = 0; i + 13 <= d.length; i++) if (okId(d.slice(i, i + 13))) return d.slice(i, i + 13); return ''; })();
+  }
+  // แยกข้อความจากบัตร → { id, pre, name, sur }
+  function parse(text) {
+    const out = { id: '', pre: '', name: '', sur: '', raw: text };
+    const t = String(text || '').replace(/\r/g, '');
+    out.id = findId(t);
+    // ชื่อไทย: บรรทัดหลัง "ชื่อตัวและชื่อสกุล" หรือบรรทัดที่ขึ้นต้นด้วยคำนำหน้า
+    const lines = t.split('\n').map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    let ln = lines.find(s => /ชื่อตัว/.test(s)) || '';
+    ln = ln.replace(/.*?ชื่อ\s*สกุล/, '').replace(/.*?ชื่อตัว\S*/, '').trim();
+    if (!ln || !PRE.some(p => ln.indexOf(p) >= 0)) ln = lines.find(s => PRE.some(p => new RegExp('(^|\\s)' + p.replace(/\./g, '\\.') + '\\s*[ก-๙]').test(s))) || ln;
+    const p = PRE.find(p => ln.indexOf(p) >= 0);
+    if (p) { out.pre = p; ln = ln.slice(ln.indexOf(p) + p.length); }
+    const ws = ln.replace(/[^ก-๙\s]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+    if (ws.length) { out.name = ws[0]; out.sur = ws.slice(1).join(' '); }
+    return out;
+  }
+  let worker = null, wnum = null;
+  function loadLib() { return window.Tesseract ? Promise.resolve() : new Promise((res, rej) => { const s = document.createElement('script'); s.src = CDN; s.onload = res; s.onerror = () => rej(new Error('โหลดตัวอ่านบัตรไม่ได้ (ต้องต่อเน็ตครั้งแรก)')); document.head.appendChild(s); }); }
+  async function getWorker(onp) {
+    if (worker) return worker;
+    await loadLib();
+    worker = await window.Tesseract.createWorker('tha', 1, { langPath: LANG + 'tha/4.0.0_best_int', logger: m => onp && m.status && onp(m) });
+    return worker;
+  }
+  // ย่อ/ทำเป็นขาวดำก่อนอ่าน (เร็วขึ้น อ่านแม่นขึ้น)
+  function prep(dataUrl) {
+    return new Promise(res => { const im = new Image(); im.onload = () => { const k = Math.min(1, 1600 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.4)'; g.drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.92)); }; im.onerror = () => res(dataUrl); im.src = dataUrl; });
+  }
+  // ตัวอ่านตัวเลขอย่างเดียว (อังกฤษ) อ่านเลขบัตรแม่นกว่าตัวอ่านภาษาไทย
+  async function getNum() {
+    if (wnum) return wnum; await loadLib();
+    wnum = await window.Tesseract.createWorker('eng', 1, { langPath: LANG + 'eng/4.0.0_best_int' });
+    await wnum.setParameters({ tessedit_char_whitelist: '0123456789 ', tessedit_pageseg_mode: '11' });
+    return wnum;
+  }
+  async function read(dataUrl, onp) {
+    const img = await prep(dataUrl), [w, n] = await Promise.all([getWorker(onp), getNum()]);
+    const [a, b] = await Promise.all([w.recognize(img), n.recognize(img)]);
+    const out = parse(a.data.text); out.id = findId(b.data.text) || out.id; return out;
+  }
+  window.IdCard = { read, parse, findId, okId };
+})();
