@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.9';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.11';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -316,6 +316,7 @@ const API = {
     try { c.put('prices', JSON.stringify(out), 21600); } catch (e) {}
     return out;
   },
+  symStats: d => symStats_(),
   checkPin: d => { if (CFG.EDIT_PIN && String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
   files: d => (d.ids || []).slice(0, 12).map(id => {
     try { const b = DriveApp.getFileById(id).getBlob(); return { id: id, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; }
@@ -342,6 +343,34 @@ function fill_(t, b, tmpl) { // แทน {ชื่อหัวข้อ} ด�
   }));
 }
 function mkey_(b, m) { return (s_(b) + s_(m)).toUpperCase().replace(/[\s\-_.()/]+/g, ''); }   // ตรงกับคีย์ค้นหาของแอปถามตอบ เช่น OPPOA15
+/** สถิติอาการซ่อมจากแท็บ ประวัติซ่อม ของแอปหลัก: [{s: อาการ, all, m12, m6, m3, last}] เรียงตาม 6 เดือน */
+function symStats_() {
+  const c = CacheService.getScriptCache(), hit = c.get('symstats'); if (hit) return JSON.parse(hit);
+  const sh = SpreadsheetApp.openById(CFG.REPAIR_ID).getSheetByName('ประวัติซ่อม'), v = sh.getDataRange().getValues(), H = hm_(v[0]);
+  if (H['อาการ'] == null) throw new Error('แท็บ ประวัติซ่อม ไม่มีคอลัมน์ อาการ');
+  const ymd = x => x instanceof Date && !isNaN(x) ? +Utilities.formatDate(x, TZ, 'yyyyMMdd') : 0;   // ชีทเก็บปี พ.ศ. ตรงๆ
+  const cut = n => { const d = new Date(); d.setMonth(d.getMonth() - n); return (+Utilities.formatDate(d, TZ, 'yyyy') + 543) * 10000 + +Utilities.formatDate(d, TZ, 'MMdd'); };
+  const c12 = cut(12), c6 = cut(6), c3 = cut(3), S = {};
+  for (let i = 1; i < v.length; i++) {
+    const dt = H['วันที่'] != null ? ymd(v[i][H['วันที่']]) : 0;
+    s_(v[i][H['อาการ']]).split(/\s*,\s*/).filter(String).forEach(x => {
+      const o = S[x] = S[x] || { s: x, all: 0, m12: 0, m6: 0, m3: 0, last: 0 };
+      o.all++; if (dt >= c12) o.m12++; if (dt >= c6) o.m6++; if (dt >= c3) o.m3++; if (dt > o.last) o.last = dt;
+    });
+  }
+  const out = Object.keys(S).map(k => S[k]).sort((a, b) => b.m6 - a.m6 || b.all - a.all);
+  try { c.put('symstats', JSON.stringify(out), 3600); } catch (e) {}
+  return out;
+}
+/** กดรันเองใน Apps Script: เขียนสถิติอาการลงแท็บ "วิเคราะห์อาการ" ในไฟล์ บิล JMB */
+function analyzeSymptoms() {
+  CacheService.getScriptCache().remove('symstats');
+  const st = symStats_(), sh = ss_().getSheetByName('วิเคราะห์อาการ') || ss_().insertSheet('วิเคราะห์อาการ'), d = n => n ? (n % 100) + '/' + (Math.floor(n / 100) % 100) + '/' + String(Math.floor(n / 10000)).slice(-2) : '';
+  sh.clearContents();
+  const rows = [['ลำดับ', 'อาการ', '3 เดือน', '6 เดือน', '12 เดือน', 'ทั้งหมด', 'ซ่อมล่าสุด']].concat(st.map((o, i) => [i + 1, o.s, o.m3, o.m6, o.m12, o.all, d(o.last)]));
+  sh.getRange(1, 1, rows.length, 7).setValues(rows); sh.getRange(1, 1, 1, 7).setFontWeight('bold'); sh.setFrozenRows(1);
+  return 'สรุป ' + st.length + ' อาการ · ' + ss_().getUrl();
+}
 function splitModel_(v) { v = s_(v); const i = v.indexOf(' '); return i < 0 ? { b: '', m: v } : { b: v.slice(0, i), m: v.slice(i + 1).trim() }; }
 function modelAdd_(t, b) { // รุ่นใหม่ที่ยังไม่มีในแท็บ รุ่น ของไฟล์ซ่อม -> เพิ่มให้ (แบบเดียวกับแอปหลัก)
   try {

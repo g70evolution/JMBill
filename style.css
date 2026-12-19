@@ -174,3 +174,8 @@ input[type=range]{width:100%;accent-color:var(--c)}
 .qb{font-size:11px;background:#fff;color:#9a3412;border-radius:10px;padding:3px 8px;white-space:nowrap;cursor:pointer;font-weight:700}
 .qb.bad{background:#dc2626;color:#fff}
 .card .pend{font-size:11px;color:#9a3412}
+.scnt{font-size:11px;color:#64748b;white-space:nowrap;padding:0 4px}.scnt b{color:#111}
+.sympan{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:8px;margin-top:8px}
+.symt{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:6px}
+.symt th{text-align:left;color:#64748b;font-weight:600;border-bottom:1px solid #e2e8f0;padding:3px 4px}
+.symt td{padding:3px 4px;border-bottom:1px solid #f1f5f9}
