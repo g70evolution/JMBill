@@ -38,8 +38,14 @@
     return x;
   }
   // แทน {หัวข้อ} หรือ {หัวข้อ|รูปแบบ}
-  function fill(tpl, bill, text) {
+  // ค่าว่าง (รหัสปลดล็อก "ไม่มีรหัส" ก็นับว่าว่าง)
+  function isEmpty(f, x) { if (x == null || x === '' || x === false || (Array.isArray(x) && !x.length)) return true; if (f && f.type === 'passcode') return !parsePass(x).c; return false; }
+  function fill(tpl, bill, text, hideEmpty) {
     const byL = {}; tpl.fields.forEach(f => byL[f.label] = f);
+    if (hideEmpty) text = String(text || '').split('\n').filter(line => { // ซ่อนบรรทัดที่หัวข้อในบรรทัดว่างทั้งหมด
+      const ks = []; line.replace(/\{([^{}|]+)(?:\|[^{}]*)?\}/g, (m, k) => { const f = byL[k.trim()]; if (f) ks.push(f); return m; });
+      return !ks.length || ks.some(f => !isEmpty(f, bill.v[f.id]));
+    }).join('\n');
     const st = (bill.log || []).slice().reverse().find(l => l.to === bill.st && l.to !== l.from);
     return String(text || '').replace(/\{([^{}|]+)(?:\|([^{}]*))?\}/g, (m, k, fmt) => {
       k = k.trim();
@@ -92,7 +98,8 @@
     return parts;
   }
   function showFor(el, bill, tpl) {
-    if (el.ifField && tpl) { const f = tpl.fields.find(f => f.label === el.ifField), x = f ? bill.v[f.id] : ''; if (x == null || x === '' || x === false || (Array.isArray(x) && !x.length)) return false; }
+    if (el.ifField && tpl) { const f = tpl.fields.find(f => f.label === el.ifField); if (!f || isEmpty(f, bill.v[f.id])) return false; }
+    if (el.t === 'fpattern' && el.hideEmpty !== false && tpl) { const f = tpl.fields.find(f => f.label === el.field); if (f && isEmpty(f, bill.v[f.id])) return false; }
     return !el.status || !el.status.length ? true : el.status.indexOf(bill.st) >= 0 && !!bill.no;
   }
 
@@ -122,7 +129,7 @@
     if (el.t === 'text') {
       const size = (el.size || 9) * PT * k, lh = size * (el.lh || 1.35), pad = el.border || el.bg ? 1 * k : 0;
       g.font = (el.bold ? 'bold ' : '') + size + 'px ' + FONT; g.textBaseline = 'top';
-      const lines = wrap(g, fill(tpl, bill, el.text), w - pad * 2);
+      const lines = wrap(g, fill(tpl, bill, el.text, el.hideEmpty), w - pad * 2);
       const hh = el.h ? h : lines.length * lh + pad * 2;
       if (el.bg) { g.fillStyle = el.bg; g.fillRect(x, y, w, hh); }
       if (el.border) { g.strokeStyle = el.color || '#111'; g.lineWidth = (el.bw || 0.35) * k; g.strokeRect(x, y, w, hh); }
