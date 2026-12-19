@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.9';
+  const VERSION = 'v0.1.10';
   const NEED_SCRIPT = 'v0.1.9';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -145,7 +145,7 @@
     const v = {}, img = {};
     t.fields.forEach(f => {
       if (bill) { if (bill.v[f.id] != null) v[f.id] = JSON.parse(JSON.stringify(bill.v[f.id])); if (bill.img[f.id]) img[f.id] = bill.img[f.id].map(id => ({ id })); }
-      else if (f.at.indexOf('@issue') >= 0) { const d = defVal(f); if (d) v[f.id] = f.type === 'multi' ? [d] : d; }
+      else if (f.at.indexOf('@issue') >= 0) { const d = defVal(f); if (d) v[f.id] = f.type === 'multi' ? [d] : d; else if (f.type === 'passcode') v[f.id] = 'ไม่มีรหัส'; }
     });
     const man = {}; if (bill) t.fields.forEach(f => { if (f.sug && v[f.id] != null && v[f.id] !== '') man[f.id] = 1; });
     return { tpl: t.code, bill, v, img, man };
