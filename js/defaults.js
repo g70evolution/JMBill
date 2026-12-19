@@ -39,13 +39,12 @@
       F('a_pu', 'รูปผู้รับเครื่อง', 'image', { abbr: 'PU', max: 2, reqIf: { f: 'a_hasbill', v: 'ไม่มีบิล' }, at: pickF }),
       F('a_rname', 'ชื่อผู้รับ', 'text', { req: true, at: pickF, copyFrom: 'a_name' }),
       F('a_rtel', 'เบอร์ผู้รับ', 'phone', { req: true, at: pickF, copyFrom: 'a_tel' }),
-      F('a_sig', 'ลายเซ็นผู้รับ', 'signature', { abbr: 'SG', req: true, at: pickF }),
       F('a_paid', 'ยอดรับเงิน', 'money', { at: pickF })
     ],
     statuses: [
       { name: 'รอซ่อม', color: '#f59e0b' }, { name: 'รออะไหล่', color: '#7c3aed' }, { name: 'กำลังซ่อม', color: '#3b82f6' },
       { name: 'ซ่อมเสร็จ รอรับ', color: '#16a34a' }, { name: 'ซ่อมไม่ผ่าน รอคืน', color: '#dc2626' },
-      { name: 'ลูกค้ารับแล้ว', color: '#15803d', done: true, print: ['p_back'] }, { name: 'คืนเครื่องแล้ว', color: '#6b7280', done: true, print: ['p_back'] },
+      { name: 'ลูกค้ารับแล้ว', color: '#15803d', done: true }, { name: 'คืนเครื่องแล้ว', color: '#6b7280', done: true },
       { name: 'ยกเลิก', color: '#9ca3af', done: true }
     ],
     pages: [],
@@ -73,7 +72,7 @@
       T(6, 139, 85, 'ผู้รับเครื่อง {ผู้ออกบิล} · {เวลาออกบิล}', { size: 7 }), STRIPE(STR)] },
     { id: 'p_back', name: 'ใบรับคืน', at: [], els: [...HEAD, ...TITLE('ใบรับเครื่องคืน'),
       T(6, 28, 85, 'เลขที่ {เลขบิล}\nรับเครื่องคืนเมื่อ {วันเวลาสถานะ}\nเครื่อง {ยี่ห้อ-รุ่น} · {อาการที่ต้องการซ่อม}\nค่าซ่อม {ราคาจริง} บาท · มัดจำ {มัดจำ} · รับเพิ่ม {ยอดรับเงิน}\nผู้รับเครื่อง {ชื่อผู้รับ}  โทร {เบอร์ผู้รับ|ปิดกลาง}\nนำบิลมา: {ลูกค้านำบิลมาไหม}', { size: 9, lh: 1.5 }),
-      { t: 'fimage', field: 'ลายเซ็นผู้รับ', idx: 0, x: 20, y: 80, w: 57, h: 24 }, L(105, { x: 18, w: 61, bw: 0.25 }),
+      L(105, { x: 18, w: 61, bw: 0.25 }),
       T(18, 106, 61, 'ลายเซ็นผู้รับเครื่อง', { size: 7.5, align: 'c' }), T(6, 138, 85, 'ผู้คืนเครื่อง {ผู้เปลี่ยนสถานะ}', { size: 7.5 }), STRIPE(STR)] }
   ];
 
