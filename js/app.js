@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.34';
+  const VERSION = 'v0.1.35';
   const NEED_SCRIPT = 'v0.1.32';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -163,13 +163,13 @@
   }
   function fieldHtml(t, f, st) {
     const v = st.v[f.id], id = 'f_' + f.id, req = f.req || f.reqIf ? ' <i>*</i>' : '';
-    let h = '<div class="f" data-f="' + f.id + '"><label for="' + id + '">' + esc(f.label) + req + '</label>';
+    let h = '<div class="f" data-f="' + f.id + '"' + (f.noLabel ? ' title="' + esc(f.label) + '"' : '') + '><label for="' + id + '"' + (f.noLabel ? ' hidden' : '') + '>' + esc(f.label) + req + '</label>';
     const val = v == null ? '' : v;
     switch (f.type) {
       case 'textarea': h += '<textarea id="' + id + '">' + esc(val) + '</textarea>'; break;
       case 'date': h += '<input type="date" id="' + id + '" value="' + esc(val) + '"' + (f.lock ? ' disabled' : '') + '>'; break;
-      case 'money': h += '<div class="mny"><button type="button" class="pm" data-step="-100">−</button><input type="text" inputmode="decimal" id="' + id + '" value="' + esc(val !== '' ? R.money(val) : val) + '"><button type="button" class="pm" data-step="100">+</button></div><div class="hint psug" hidden></div>'; break;
-      case 'number': h += '<input type="text" inputmode="decimal" id="' + id + '" value="' + esc(val) + '">'; break;
+      case 'money': case 'number': { const pmOn = f.pm == null ? f.type === 'money' : f.pm, stp = +f.step || (f.type === 'money' ? 100 : 1);   // ปุ่ม − / + อยู่ในกล่องเดียวกับตัวเลข
+        h += '<div class="mny' + (pmOn ? ' on' : '') + '"><input type="text" inputmode="decimal" id="' + id + '" value="' + esc(val !== '' && f.type === 'money' ? R.money(val) : val) + '">' + (pmOn ? '<button type="button" class="pm" data-step="-' + stp + '">−</button><button type="button" class="pm" data-step="' + stp + '">+</button>' : '') + '</div>' + (f.type === 'money' ? '<div class="hint psug" hidden></div>' : ''); break; }
       case 'phone': h += '<input type="tel" inputmode="tel" id="' + id + '" value="' + esc(val) + '" placeholder="0xx-xxx-xxxx">'; break;
       case 'imei': h += '<input type="text" inputmode="numeric" id="' + id + '" value="' + esc(val) + '">'; break;
       case 'select': case 'multi': {
@@ -250,7 +250,7 @@
         sigPad(box.querySelector('.sig'), d => { st.img[f.id] = d ? [{ data: d }] : (st.bill && st.bill.img[f.id] ? st.bill.img[f.id].map(id => ({ id })) : []); });
       } else if (inp) {
         inp.oninput = () => { readField(box, f, st); refreshCalc(root, t, st); };
-        if (f.type === 'money') box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const n = Math.max(0, (+inp.value.replace(/,/g, '') || 0) + +b.dataset.step); inp.value = R.money(n); readField(box, f, st); (st.man = st.man || {})[f.id] = 1; priceSug(root, t, st, list); refreshCalc(root, t, st); });
+        if (f.type === 'money' || f.type === 'number') box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const n = Math.max(0, Math.round(((+inp.value.replace(/,/g, '') || 0) + +b.dataset.step) * 100) / 100); inp.value = f.type === 'money' ? R.money(n) : String(n); readField(box, f, st); (st.man = st.man || {})[f.id] = 1; priceSug(root, t, st, list); refreshCalc(root, t, st); });
         if (f.type === 'money' && f.sug) inp.addEventListener('input', () => { (st.man = st.man || {})[f.id] = inp.value.trim() !== ''; priceSug(root, t, st, list); });
         if (f.type === 'money') inp.onblur = () => { if (inp.value.trim() !== '' && !isNaN(+inp.value.replace(/,/g, ''))) inp.value = R.money(inp.value.replace(/,/g, '')); };
         if (f.type === 'phone') inp.onblur = () => { const d = inp.value.replace(/\D/g, ''); if (d.length === 10) inp.value = d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6); readField(box, f, st); };
@@ -302,7 +302,7 @@
   }
   // แสดงช่องตามเงื่อนไข f.showIf = { f: id, op: 'has'|'eq'|'ne', v }
   function showOk(t, f, v) {
-    const c = f.showIf; if (!c || !c.f) return true;
+    const c = f.showIf; if (!c || !c.f) return true; if (c.f === '@hide') return false;   // ซ่อนเสมอ (ยังคำนวณ/บันทึกค่าได้)
     const sf = t.fields.find(x => x.id === c.f); let x = sf && sf.type === 'calc' ? R.calcVal(t, sf, v) : v[c.f];
     const arr = [].concat(x == null ? [] : x).map(y => String(y).replace(/,/g, '').trim()).filter(y => y !== '');
     if (!c.op || c.op === 'has') return arr.some(y => !(sf && (sf.type === 'money' || sf.type === 'number' || sf.type === 'calc') && +y === 0));

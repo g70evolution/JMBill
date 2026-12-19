@@ -195,7 +195,8 @@
       const isImg = f.type === 'image' || f.type === 'signature', isOpt = f.type === 'select' || f.type === 'multi';
       symInOpts = v => (f.opts || []).some(o => String(o.v).replace(/\s/g, '').toUpperCase() === String(v).replace(/\s/g, '').toUpperCase());
       const others = t.fields.filter(x => x.id !== f.id);
-      box.innerHTML = '<div class="f"><label>ชื่อหัวข้อ (= หัวคอลัมน์ในชีท)</label><input type="text" id="pl" value="' + esc(f.label) + '"></div>' +
+      box.innerHTML = '<div class="f"><label>ชื่อหัวข้อ (= หัวคอลัมน์ในชีท)</label><div style="display:flex;gap:6px;align-items:center"><input type="text" id="pl" value="' + esc(f.label) + '" style="flex:1"><label class="chip sm" style="white-space:nowrap"><input type="checkbox" id="pnl"' + (f.noLabel ? '' : ' checked') + '> แสดงชื่อในฟอร์ม</label></div></div>' +
+        (f.type === 'money' || f.type === 'number' ? '<div class="grid2"><div class="f"><label class="chip sm" style="margin-top:18px"><input type="checkbox" id="ppm"' + ((f.pm == null ? f.type === 'money' : f.pm) ? ' checked' : '') + '> ปุ่ม − / + ปรับค่า</label></div><div class="f"><label>ปรับทีละ (step)</label><input type="number" id="pstp" min="0.01" step="any" value="' + (+f.step || (f.type === 'money' ? 100 : 1)) + '"></div></div>' : '') +
         '<div class="f"><label>ชนิดข้อมูล</label><div class="chips">' + TYPES.map(x => '<button class="chip sm' + (f.type === x[0] ? ' on' : '') + '" data-ty="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>' +
         (isImg ? '<div class="grid2"><div class="f"><label>ตัวย่อในชื่อไฟล์</label><input type="text" id="pab" maxlength="4" value="' + esc(f.abbr || (f.type === 'signature' ? 'SG' : '')) + '" style="text-transform:uppercase"></div>' +
           (f.type === 'image' ? '<div class="f"><label>จำนวนรูปสูงสุด</label><input type="number" id="pmax" min="1" max="8" value="' + (f.max || 2) + '"></div>' : '<div></div>') + '</div>' +
@@ -216,8 +217,8 @@
         '<div class="chips" style="margin-bottom:8px"><label class="chip sm"><input type="checkbox" id="preq"' + (f.req ? ' checked' : '') + '> บังคับกรอก</label>' +
         (f.type === 'text' || isOpt ? '<label class="chip sm"><input type="checkbox" id="prem"' + (f.remember ? ' checked' : '') + '> จำค่าที่เคยกรอก</label>' : '') +
         (f.type === 'date' ? '<label class="chip sm"><input type="checkbox" id="plock"' + (f.lock ? ' checked' : '') + '> ล็อก (แก้ไม่ได้)</label>' : '') + '</div>' +
-        (() => { const c = f.showIf || {}; return '<div class="grid2"><div class="f"><label>แสดงช่องนี้เมื่อ</label><select id="pshf"><option value="">แสดงเสมอ</option>' + others.filter(x => x.type !== 'image' && x.type !== 'signature').map(x => '<option value="' + x.id + '"' + (c.f === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div>' +
-          '<div class="f"><label>เงื่อนไข</label><div style="display:flex;gap:6px"><select id="psho" style="flex:1"' + (c.f ? '' : ' disabled') + '>' + [['has', 'มีค่า (ไม่ว่าง ไม่ใช่ 0)'], ['eq', 'เท่ากับ'], ['ne', 'ไม่เท่ากับ']].map(o => '<option value="' + o[0] + '"' + ((c.op || 'has') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' +
+        (() => { const c = f.showIf || {}; return '<div class="grid2"><div class="f"><label>แสดงช่องนี้เมื่อ</label><select id="pshf"><option value="">แสดงเสมอ</option><option value="@hide"' + (c.f === '@hide' ? ' selected' : '') + '>ซ่อนเสมอ</option>' + others.filter(x => x.type !== 'image' && x.type !== 'signature').map(x => '<option value="' + x.id + '"' + (c.f === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div>' +
+          '<div class="f"><label>เงื่อนไข</label><div style="display:flex;gap:6px"><select id="psho" style="flex:1"' + (c.f && c.f !== '@hide' ? '' : ' disabled') + '>' + [['has', 'มีค่า (ไม่ว่าง ไม่ใช่ 0)'], ['eq', 'เท่ากับ'], ['ne', 'ไม่เท่ากับ']].map(o => '<option value="' + o[0] + '"' + ((c.op || 'has') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' +
           '<input type="text" id="pshv" style="flex:1" value="' + esc(c.v == null ? '' : c.v) + '"' + (c.f && c.op && c.op !== 'has' ? '' : ' hidden') + ' placeholder="ค่า"></div></div></div><div class="hint" style="margin:-4px 0 8px">เช่น ค้างจ่าย: แสดงเมื่อ มัดจำ มีค่า → ไม่มีมัดจำหรือมัดจำ 0 จะซ่อนช่องนี้ · ช่องที่ซ่อนอยู่ไม่บังคับกรอก</div>'; })() +
         '<div class="grid2"><div class="f"><label>บังคับกรอกเมื่อ (ถ้า)</label><select id="prif"><option value="">-</option>' + others.filter(x => x.type === 'select' || x.type === 'multi').map(x => '<option value="' + x.id + '"' + (f.reqIf && f.reqIf.f === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div>' +
         '<div class="f"><label>มีค่าเป็น</label><input type="text" id="prifv" value="' + esc(f.reqIf ? f.reqIf.v : '') + '"></div></div>' +
@@ -226,6 +227,8 @@
         '<div class="row" style="margin-top:8px">' + (isNew ? '' : '<button class="btn r" id="pdel">ลบหัวข้อ</button>') + '<button class="btn" data-close>ยกเลิก</button><button class="btn p" id="pok">ตกลง</button></div>';
       const $q = s => box.querySelector(s);
       $q('#pl').oninput = e => f.label = e.target.value;
+      $q('#pnl').onchange = e => { if (e.target.checked) delete f.noLabel; else f.noLabel = true; };
+      if ($q('#ppm')) { $q('#ppm').onchange = e => { f.pm = e.target.checked; }; $q('#pstp').oninput = e => { const n = +e.target.value; if (n > 0) f.step = n; else delete f.step; }; }
       box.querySelectorAll('[data-ty]').forEach(b => b.onclick = () => { f.type = b.dataset.ty; if ((f.type === 'select' || f.type === 'multi') && !f.opts) f.opts = []; render(); });
       box.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { const a = b.dataset.at, i = f.at.indexOf(a); i >= 0 ? f.at.splice(i, 1) : f.at.push(a); b.classList.toggle('on'); });
       if ($q('#pab')) $q('#pab').oninput = e => { f.abbr = e.target.value.toUpperCase(); };
@@ -247,7 +250,7 @@
       $q('#preq').onchange = e => f.req = e.target.checked;
       if ($q('#prem')) $q('#prem').onchange = e => f.remember = e.target.checked;
       if ($q('#plock')) $q('#plock').onchange = e => f.lock = e.target.checked;
-      const shUpd = () => { const fid = $q('#pshf').value, op = $q('#psho').value; f.showIf = fid ? { f: fid, op } : undefined; if (f.showIf && op !== 'has') f.showIf.v = $q('#pshv').value.trim(); $q('#psho').disabled = !fid; $q('#pshv').hidden = !fid || op === 'has'; if (!f.showIf) delete f.showIf; };
+      const shUpd = () => { const fid = $q('#pshf').value, op = $q('#psho').value; f.showIf = fid ? (fid === '@hide' ? { f: '@hide' } : { f: fid, op }) : undefined; if (f.showIf && op !== 'has') f.showIf.v = $q('#pshv').value.trim(); $q('#psho').disabled = !fid || fid === '@hide'; $q('#pshv').hidden = !fid || fid === '@hide' || op === 'has'; if (!f.showIf) delete f.showIf; };
       $q('#pshf').onchange = shUpd; $q('#psho').onchange = shUpd; $q('#pshv').oninput = shUpd;
       $q('#prif').onchange = e => { f.reqIf = e.target.value ? { f: e.target.value, v: $q('#prifv').value.trim() } : null; };
       $q('#prifv').oninput = e => { if (f.reqIf) f.reqIf.v = e.target.value.trim(); };
