@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.50';
+  const VERSION = 'v0.1.51';
   const NEED_SCRIPT = 'v0.1.50';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -165,13 +165,14 @@
     const rows = []; list.forEach((f, i) => { if (!i || !f.inl) rows.push([]); rows[rows.length - 1].push(f); });
     return rows.map(r => r.length < 2 ? fieldHtml(t, r[0], st) : '<div class="frow" style="grid-template-columns:' + r.map(f => (f.fw || 1) + 'fr').join(' ') + '">' + r.map(f => fieldHtml(t, f, st)).join('') + '</div>').join('');
   }
+  const dShow = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v || ''); return m ? +m[3] + '/' + +m[2] + '/' + String(+m[1] + 543).slice(-2) : '<span class="hint">เลือกวันที่</span>'; };
   function fieldHtml(t, f, st) {
     const v = st.v[f.id], id = 'f_' + f.id, req = f.req || f.reqIf ? ' <i>*</i>' : '';
     let h = '<div class="f' + (f.type === 'image' ? ' fimg' : '') + '" data-f="' + f.id + '"' + (f.noLabel ? ' title="' + esc(f.label) + '"' : '') + '><label for="' + id + '"' + (f.noLabel ? ' hidden' : '') + '>' + esc(f.label) + req + '</label>';
     const val = v == null ? '' : v;
     switch (f.type) {
       case 'textarea': h += '<textarea id="' + id + '">' + esc(val) + '</textarea>'; break;
-      case 'date': h += '<input type="date" id="' + id + '" value="' + esc(val) + '"' + (f.lock ? ' disabled' : '') + '>'; break;
+      case 'date': h += '<div class="dwrap"><input type="date" id="' + id + '" value="' + esc(val) + '"' + (f.lock ? ' disabled' : '') + '><span class="dshow">' + dShow(val) + '</span></div>'; break;   // แสดง ว/ด/ปป เหมือนกันทุกเครื่อง (iPhone เดิมขึ้น "20 ธ.ค. 2569" กล่องเพี้ยน) · กดแล้วยังเปิดปฏิทินของเครื่อง
       case 'money': case 'number': { const pmOn = f.pm == null ? f.type === 'money' : f.pm, stp = +f.step || (f.type === 'money' ? 100 : 1);   // ปุ่ม − / + อยู่ในกล่องเดียวกับตัวเลข
         h += '<div class="mny' + (pmOn ? ' on' : '') + '"><input type="text" inputmode="decimal" id="' + id + '" value="' + esc(val !== '' && f.type === 'money' ? R.money(val) : val) + '">' + (pmOn ? '<button type="button" class="pm" data-step="-' + stp + '">−</button><button type="button" class="pm" data-step="' + stp + '">+</button>' : '') + '</div>' + (f.type === 'money' ? '<div class="hint psug" hidden></div>' : ''); break; }
       case 'phone': h += '<input type="tel" inputmode="tel" id="' + id + '" value="' + esc(val) + '" placeholder="0xx-xxx-xxxx">'; break;
@@ -256,6 +257,7 @@
         sigPad(box.querySelector('.sig'), d => { st.img[f.id] = d ? [{ data: d }] : (st.bill && st.bill.img[f.id] ? st.bill.img[f.id].map(id => ({ id })) : []); });
       } else if (inp) {
         inp.oninput = () => { readField(box, f, st); refreshCalc(root, t, st); };
+        if (f.type === 'date') inp.oninput = inp.onchange = inp.onblur = () => { readField(box, f, st); const d = box.querySelector('.dshow'); if (d) d.innerHTML = dShow(inp.value); refreshCalc(root, t, st); };
         if (f.type === 'money' || f.type === 'number') box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const n = Math.max(0, Math.round(((+inp.value.replace(/,/g, '') || 0) + +b.dataset.step) * 100) / 100); inp.value = f.type === 'money' ? R.money(n) : String(n); readField(box, f, st); (st.man = st.man || {})[f.id] = 1; priceSug(root, t, st, list); refreshCalc(root, t, st); });
         if (f.type === 'money' && f.sug) inp.addEventListener('input', () => { (st.man = st.man || {})[f.id] = inp.value.trim() !== ''; priceSug(root, t, st, list); });
         if (f.type === 'money') inp.onblur = () => { if (inp.value.trim() !== '' && !isNaN(+inp.value.replace(/,/g, ''))) inp.value = R.money(inp.value.replace(/,/g, '')); };
