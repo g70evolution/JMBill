@@ -7,7 +7,7 @@
  *  4) เอาลิงก์ /exec ไปใส่ใน config.js (API_URL)
  */
 const CFG = {
-  EDIT_PIN: '081199',            // รหัสแก้แม่แบบ (กันกดผิด)
+  EDIT_PIN: '',                  // รหัสแก้แม่แบบ (กันกดผิด) · เว้นว่าง = ไม่ต้องใส่รหัส · อยากเปิดใช้ใส่ '081199' และตั้ง EDIT_PIN: true ใน config.js
   KEY: 'jmbill',                 // ต้องตรงกับ API_KEY ใน config.js
   ROOT_FOLDER: 'บิล JMB',        // โฟลเดอร์หลักใน Drive
   SHEET_NAME: 'บิล JMB',         // ชื่อไฟล์ชีทที่ setup สร้าง
@@ -258,7 +258,7 @@ const API = {
     trySync_(t, sh, b, true); b.log = logsFor_([b.no])[b.no] || []; return b;
   }),
   tplSave: d => lock_(() => {
-    if (String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสแก้แม่แบบไม่ถูกต้อง');
+    if (CFG.EDIT_PIN && String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสแก้แม่แบบไม่ถูกต้อง');
     const t = d.tpl; if (!/^[A-Z]$/.test(t.code || '')) throw new Error('ตัวอักษรแบบบิลต้องเป็น A-Z ตัวเดียว');
     t.updated = new Date().toISOString();
     const sh = sh_(TAB.tpl), v = sh.getDataRange().getValues(), json = JSON.stringify(t), parts = [];
@@ -273,13 +273,13 @@ const API = {
     return t;
   }),
   tplDel: d => lock_(() => {
-    if (String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสแก้แม่แบบไม่ถูกต้อง');
+    if (CFG.EDIT_PIN && String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสแก้แม่แบบไม่ถูกต้อง');
     const sh = sh_(TAB.tpl), v = sh.getDataRange().getValues();
     for (let i = v.length - 1; i >= 1; i--) if (s_(v[i][0]) === d.code) sh.deleteRow(i + 1);
     sh_(TAB.tlog).appendRow([new Date(), d.code, s_(d.by), 'ลบแม่แบบ (ข้อมูลบิลในแท็บยังอยู่)']);
     return true;
   }),
-  checkPin: d => { if (String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
+  checkPin: d => { if (CFG.EDIT_PIN && String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
   files: d => (d.ids || []).slice(0, 12).map(id => {
     try { const b = DriveApp.getFileById(id).getBlob(); return { id: id, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; }
     catch (e) { return { id: id, error: String(e) }; }

@@ -15,7 +15,7 @@
   const db = () => JSON.parse(localStorage.getItem(LS) || '{"tpls":[],"bills":[],"num":{},"files":{}}');
   const put = x => { try { localStorage.setItem(LS, JSON.stringify(x)); } catch (e) { throw new Error('พื้นที่ในเครื่องเต็ม (โหมดทดลองเก็บรูปในเครื่อง)'); } };
   const be = () => { const d = new Date(); return { y: d.getFullYear() + 543, m: String(d.getMonth() + 1).padStart(2, '0'), d: String(d.getDate()).padStart(2, '0') }; };
-  const PIN = '081199';
+  const PIN = cfg.EDIT_PIN ? '081199' : '';
   function saveImgs(D, t, b, list, f) {
     const out = [], k = be();
     (list || []).slice(0, f.max || 4).forEach(x => {
@@ -56,12 +56,12 @@
     },
     resync: d => db().bills.find(x => x.no === d.no),
     tplSave: d => {
-      if (d.pin !== PIN) throw new Error('รหัสแก้แม่แบบไม่ถูกต้อง');
+      if (PIN && d.pin !== PIN) throw new Error('รหัสแก้แม่แบบไม่ถูกต้อง');
       const D = db(); d.tpl.updated = new Date().toISOString();
       D.tpls = D.tpls.filter(x => x.code !== d.tpl.code).concat([d.tpl]).sort((a, b) => a.code < b.code ? -1 : 1); put(D); return d.tpl;
     },
-    tplDel: d => { if (d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); const D = db(); D.tpls = D.tpls.filter(x => x.code !== d.code); put(D); return true; },
-    checkPin: d => { if (d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
+    tplDel: d => { if (PIN && d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); const D = db(); D.tpls = D.tpls.filter(x => x.code !== d.code); put(D); return true; },
+    checkPin: d => { if (PIN && d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
     files: d => { const D = db(); return (d.ids || []).map(id => ({ id, data: D.files[id] })); }
   };
 

@@ -91,6 +91,7 @@
     o.querySelector('#unok').onclick = ok; i.onkeydown = e => { if (e.key === 'Enter') ok(); };
   }
   function askPin(cb) {
+    if (!cfg.EDIT_PIN) { cb(''); return; }
     const o = ov('<h3>⚙ แก้แม่แบบ <button class="x" data-close>✕</button></h3><div class="hint">ใส่รหัสเพื่อเข้าตั้งค่าแม่แบบ (กันกดผิด)</div><div class="f" style="margin-top:8px"><input type="tel" id="pin" inputmode="numeric" autocomplete="off" style="letter-spacing:8px;text-align:center;font-size:22px"></div><div class="row"><button class="btn" data-close>ยกเลิก</button><button class="btn p" id="pinok">เข้า</button></div>');
     const i = o.querySelector('#pin'); setTimeout(() => i.focus(), 50);
     const ok = async () => { const b = o.querySelector('#pinok'); busy(b, 1, 'ตรวจ…'); try { await API.call('checkPin', { pin: i.value.trim() }); close(o); cb(i.value.trim()); } catch (e) { busy(b, 0); toast(e.message); i.select(); } };
