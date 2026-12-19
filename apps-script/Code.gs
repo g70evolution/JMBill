@@ -7,7 +7,7 @@
  *  4) เอาลิงก์ /exec ไปใส่ใน config.js (API_URL)
  */
 const CFG = {
-  EDIT_PIN: '',                  // รหัสแก้แม่แบบ (กันกดผิด) · เว้นว่าง = ไม่ต้องใส่รหัส · อยากเปิดใช้ใส่รหัสที่นี่ และตั้ง EDIT_PIN: true ใน config.js
+  EDIT_PIN: '',                  // เลิกใช้ (v0.1.54) · รหัสแก้แม่แบบ = ADMIN_PIN ใน Script Properties
   KEY: 'jmbill',                 // ต้องตรงกับ API_KEY ใน config.js
   ROOT_FOLDER: 'บิล JMB',        // โฟลเดอร์หลักใน Drive
   SHEET_NAME: 'บิล JMB',         // ชื่อไฟล์ชีทที่ setup สร้าง
@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.53';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.54';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -60,6 +60,7 @@ function pinTry_(name, pin) {
   if (s_(pin) !== K.pin) { c.put(ck, String(n + 1), 600); throw new Error('รหัสไม่ถูกต้อง'); }
   return K.k;
 }
+function editPin_(pin) { pinTry_('ADMIN_PIN', pin); }   // รหัสเข้าแก้แม่แบบ = รหัสแอดมิน (ผิด 10 ครั้ง/10 นาที = ล็อก)
 function login_(d) {
   if (d.step === 'admin') { const k = pinTry_('ADMIN_PIN', d.pin), id = Utilities.getUuid(); return { tok: id + '.' + tokSig_('D' + id, k) }; }
   const dev = devId_(d.tok); if (!dev) throw new Error('NEED_ADMIN');
@@ -296,7 +297,7 @@ const API = {
     trySync_(t, sh, b, true); b.log = logsFor_([b.no])[b.no] || []; return b;
   }),
   tplSave: d => lock_(() => {
-    if (CFG.EDIT_PIN && String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสแก้แม่แบบไม่ถูกต้อง');
+    editPin_(d.pin);   // แก้แม่แบบต้องใช้รหัสแอดมิน (ADMIN_PIN)
     const t = d.tpl; if (!/^[A-Z]$/.test(t.code || '')) throw new Error('ตัวอักษรแบบบิลต้องเป็น A-Z ตัวเดียว');
     t.updated = new Date().toISOString();
     const sh = sh_(TAB.tpl), v = sh.getDataRange().getValues(), json = JSON.stringify(t), parts = [];
@@ -315,7 +316,7 @@ const API = {
     return t;
   }),
   tplDel: d => lock_(() => {
-    if (CFG.EDIT_PIN && String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสแก้แม่แบบไม่ถูกต้อง');
+    editPin_(d.pin);   // แก้แม่แบบต้องใช้รหัสแอดมิน (ADMIN_PIN)
     const sh = sh_(TAB.tpl), v = sh.getDataRange().getValues();
     for (let i = v.length - 1; i >= 1; i--) if (s_(v[i][0]) === d.code) sh.deleteRow(i + 1);
     sh_(TAB.tlog).appendRow([new Date(), d.code, s_(d.by), 'ลบแม่แบบ (ข้อมูลบิลในแท็บยังอยู่)']);
@@ -366,7 +367,7 @@ const API = {
     for (let i = v.length - 1; i > 0; i--) if (s_(v[i][K['รหัสลูกค้า']]) === cid) return { cid: cid, name: s_(v[i][K['ชื่อ']]), sur: s_(v[i][K['นามสกุล']]), tel: s_(v[i][K['เบอร์โทร']]), idc: s_(v[i][K['เลขบัตรประชาชน']]).replace(/\D/g, '') };
     return null;
   },
-  checkPin: d => { if (CFG.EDIT_PIN && String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
+  checkPin: d => { editPin_(d.pin); return true; },
   files: d => (d.ids || []).slice(0, 12).map(id => {
     try { const b = DriveApp.getFileById(id).getBlob(); return { id: id, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; }
     catch (e) { return { id: id, error: String(e) }; }

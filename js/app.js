@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.53';
-  const NEED_SCRIPT = 'v0.1.53';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.54';
+  const NEED_SCRIPT = 'v0.1.54';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -117,9 +117,9 @@
   }
   let PINOK = null;
   function askPin(cb) {
-    if (!cfg.EDIT_PIN) { cb(''); return; }
+    if (window.API.DEMO && !cfg.EDIT_PIN) { cb(''); return; }   // ใช้จริง: ต้องใส่รหัสแอดมินทุกครั้ง (ตรวจที่ Apps Script)
     if (PINOK && Date.now() - PINOK.at < 15 * 60e3) { PINOK.at = Date.now(); cb(PINOK.pin); return; }   // เพิ่งใส่รหัสถูกไม่เกิน 15 นาที ไม่ต้องถามซ้ำ (ไม่ต้องรอเช็คกับสคริปต์)
-    const o = ov('<h3>⚙ แก้แม่แบบ <button class="x" data-close>✕</button></h3><div class="hint">ใส่รหัสเพื่อเข้าตั้งค่าแม่แบบ (กันกดผิด)</div><div class="f" style="margin-top:8px"><input type="tel" id="pin" inputmode="numeric" autocomplete="off" style="letter-spacing:8px;text-align:center;font-size:22px"></div><div class="row"><button class="btn" data-close>ยกเลิก</button><button class="btn p" id="pinok">เข้า</button></div>');
+    const o = ov('<h3>⚙ แก้แม่แบบ <button class="x" data-close>✕</button></h3><div class="hint">ใส่รหัสแอดมินเพื่อเข้าปรับแม่แบบ</div><div class="f" style="margin-top:8px"><input type="tel" id="pin" inputmode="numeric" autocomplete="off" style="letter-spacing:8px;text-align:center;font-size:22px"></div><div class="row"><button class="btn" data-close>ยกเลิก</button><button class="btn p" id="pinok">เข้า</button></div>');
     const i = o.querySelector('#pin'); setTimeout(() => i.focus(), 50);
     const ok = async () => { const b = o.querySelector('#pinok'); busy(b, 1, 'ตรวจ…'); try { await API.call('checkPin', { pin: i.value.trim() }); PINOK = { pin: i.value.trim(), at: Date.now() }; close(o); cb(i.value.trim()); } catch (e) { busy(b, 0); toast(e.message); i.select(); } };
     o.querySelector('#pinok').onclick = ok; i.onkeydown = e => { if (e.key === 'Enter') ok(); };
