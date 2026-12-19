@@ -159,6 +159,20 @@
     } else if (el.t === 'box') {
       if (el.bg) { g.fillStyle = el.bg; g.fillRect(x, y, w, h); }
       g.strokeStyle = el.color || '#111'; g.lineWidth = (el.bw || 0.35) * k; dashOf(g, el, k); g.strokeRect(x, y, w, h);
+    } else if (el.t === 'duetbl') { // ตารางวันครบกำหนด: บวกทีละ step วันจากวันที่ในหัวข้อ จนเต็มกรอบ (แสดงอย่างเดียว ไม่บันทึก)
+      const f = tpl.fields.find(f => f.label === (el.field || 'วันที่')), base = new Date(((f && bill.v[f.id]) || bill.at || new Date().toISOString()).slice(0, 10) + 'T00:00:00');
+      const size = (el.size || 8) * PT * k, rh = size * 1.75, cols = Math.max(1, el.cols || 2), step = Math.max(1, el.step || 15), col = el.color || '#111';
+      g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 0.2 * k; g.textBaseline = 'middle';
+      let top = y;
+      if (el.title) { g.font = 'bold ' + size + 'px ' + FONT; g.textAlign = 'center'; g.strokeRect(x, y, w, rh); g.fillText(fill(tpl, bill, el.title), x + w / 2, y + rh / 2); top += rh; }
+      const rows = Math.max(1, Math.floor((y + h - top) / rh + 0.01)), cw = w / cols, d2 = n => String(n).padStart(2, '0');
+      if (!isNaN(base)) for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+        const n = c * rows + r + 1, d = new Date(base.getTime()); d.setDate(d.getDate() + step * n);
+        const cx = x + c * cw, cy = top + r * rh; g.strokeRect(cx, cy, cw, rh);
+        g.font = size + 'px ' + FONT; g.textAlign = 'left'; g.fillText((el.label || 'รอบที่') + ' ' + n, cx + 1 * k, cy + rh / 2);
+        g.font = 'bold ' + size + 'px ' + FONT; g.textAlign = 'right'; g.fillText(d.getDate() + '-' + d2(d.getMonth() + 1) + '-' + String(d.getFullYear() + 543).slice(-2), cx + cw - 1 * k, cy + rh / 2);
+      }
+      bnd.h = el.h || 10;
     } else if (el.t === 'fpattern') {
       const f = tpl.fields.find(f => f.label === el.field), pc = parsePass(f ? bill.v[f.id] : ''), side = Math.min(w, h);
       g.strokeStyle = '#999'; g.lineWidth = 0.2 * k; if (el.border !== false && !(pc.c && pc.m !== 'วาด')) g.strokeRect(x, y, w, h);

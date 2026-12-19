@@ -307,7 +307,7 @@
   }
 
   // ---------- หน้าปริ้น ----------
-  const ELN = { text: 'ข้อความ', image: 'รูป/โลโก้', fimage: 'รูปจากฟอร์ม', fpattern: 'ลายวาดรหัส', stripe: 'แถบสี', stamp: 'แถบคาดสถานะ', line: 'เส้น', box: 'กรอบ' };
+  const ELN = { text: 'ข้อความ', image: 'รูป/โลโก้', fimage: 'รูปจากฟอร์ม', fpattern: 'ลายวาดรหัส', duetbl: 'ตารางครบกำหนด', stripe: 'แถบสี', stamp: 'แถบคาดสถานะ', line: 'เส้น', box: 'กรอบ' };
   function sample(t, st) {
     const S = window.App.S, real = S.bills.filter(b => b.tpl === t.code).slice(-1)[0];
     if (E.useReal && real) return Object.assign(clone(real), { st: st || real.st });
@@ -334,7 +334,7 @@
     if (E.page >= t.pages.length) E.page = 0;
     const p = t.pages[E.page], els = p.same ? [] : p.els, el = els[E.sel];
     const labels = t.fields.map(f => f.label);
-    const ICON = { text: 'T', image: '🖼', fimage: '📷', fpattern: '⣿', stripe: '▌', stamp: '⧄', line: '—', box: '▢' };
+    const ICON = { text: 'T', image: '🖼', fimage: '📷', fpattern: '⣿', duetbl: '▦', stripe: '▌', stamp: '⧄', line: '—', box: '▢' };
     const elName = e => e.t === 'text' ? (e.role === 'head' ? 'หัวบิล: ' : e.role === 'title' ? 'หัวเรื่อง: ' : '') + String(e.text || '').split('\n')[0] : e.t === 'stripe' ? 'แถบสี ' + (e.parts || []).map(x => x === '@แบบบิล' ? 'แบบบิล' : x === '@เลขบิล' ? 'เลขบิล' : x).join(' · ') : e.t === 'stamp' ? 'แถบคาด ' + ((e.status || []).join(', ') || String(e.text || '').split('\n')[0]) : ELN[e.t] + (e.field ? ' ' + e.field : '');
     body.innerHTML = '<div class="ecol">' +
       '<div class="panel ecside" style="width:240px"><h4>ชิ้นในแผ่น <span class="hint">(' + els.length + ')</span></h4>' +
@@ -399,7 +399,7 @@
   function addEl(t, p, k, body) {
     const firstOpt = t.fields.filter(f => f.type === 'select' || f.type === 'multi').map(f => f.label);
     if (k === 'image') { E.replaceImg = false; body.querySelector('#pimg').click(); return; }
-    const e = { text: { t: 'text', x: 6, y: 40, w: 60, text: 'ข้อความ', size: 9 }, fimage: { t: 'fimage', x: 6, y: 80, w: 40, h: 30, field: (t.fields.find(f => f.type === 'image' || f.type === 'signature') || {}).label || '', idx: 0 },
+    const e = { text: { t: 'text', x: 6, y: 40, w: 60, text: 'ข้อความ', size: 9 }, duetbl: { t: 'duetbl', x: 6, y: 84, w: 85, h: 26, field: (t.fields.find(f => f.type === 'date') || {}).label || 'วันที่', step: 15, cols: 2, size: 8, title: 'วันครบกำหนดต่อดอก (ทุก 15 วัน)' }, fimage: { t: 'fimage', x: 6, y: 80, w: 40, h: 30, field: (t.fields.find(f => f.type === 'image' || f.type === 'signature') || {}).label || '', idx: 0 },
       stripe: { t: 'stripe', side: 'r', thick: 8, parts: ['@แบบบิล'].concat(firstOpt.slice(0, 2)), label: true, x: 97, y: 0, w: 8, h: 148 },
       stamp: { t: 'stamp', status: [t.statuses.filter(s => s.done)[0] ? t.statuses.filter(s => s.done)[0].name : t.statuses[0].name], text: 'รับเครื่องแล้ว\n{วันเวลาสถานะ}', color: '#16a34a', op: 0.85, angle: -28, size: 16, x: 0, y: 72, w: 105, h: 18 },
       fpattern: { t: 'fpattern', x: 66, y: 60, w: 24, h: 24, field: (t.fields.find(f => f.type === 'passcode') || {}).label || '' },
@@ -501,6 +501,10 @@
     if (el.t === 'stamp') h += '<div class="f"><label>แสดงเมื่อสถานะเป็น</label><div class="chips">' + t.statuses.map(s => '<button class="chip sm' + ((el.status || []).indexOf(s.name) >= 0 ? ' on' : '') + '" data-sst="' + esc(s.name) + '">' + esc(s.name) + '</button>').join('') + '</div></div>' +
       '<div class="f"><label>ข้อความ (บรรทัดแรกตัวใหญ่)</label><textarea data-k="text" rows="3">' + esc(el.text) + '</textarea></div>' +
       col('color', 'สีแถบ', '#16a34a') + rng('op', 'ความเข้ม-ใส', 0.1, 1, 0.05, 0.85) + rng('angle', 'มุมเอียง', -60, 60, 1, -28, '°') + rng('size', 'ขนาดอักษร', 8, 30, 0.5, 16, ' pt') + rng('lh', 'ระยะห่างระหว่างบรรทัด', 1, 2.2, 0.05, 1.3, ' เท่า') + rng('y', 'ตำแหน่งแนวตั้ง', 10, 140, 0.5, 72, ' มม.');
+    if (el.t === 'duetbl') h += '<div class="f"><label>นับจากวันที่ในหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'date').map(f => '<option' + ((el.field || 'วันที่') === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' +
+      '<div class="grid2">' + num('step', 'บวกทีละ (วัน)', 1, 1, 365) + num('cols', 'จำนวนคอลัมน์', 1, 1, 4) + num('size', 'ขนาดตัวอักษร (pt)', 0.5, 5, 20) + '<div class="f"><label>คำนำหน้า</label><input type="text" data-k="label" value="' + esc(el.label || 'รอบที่') + '"></div></div>' +
+      '<div class="f"><label>หัวตาราง (ว่าง = ไม่มี)</label><input type="text" data-k="title" value="' + esc(el.title || '') + '"></div>' + col('color', 'สี', '#111111') +
+      '<div class="hint">จำนวนรอบเพิ่มเองตามความสูงกรอบ (ลากขยายได้) · ใช้แสดงอย่างเดียว ไม่บันทึก · ปริ้นจากแอปหลักก็คำนวณจากวันที่ได้</div>';
     if (el.t === 'fpattern') h += '<div class="f"><label>รหัสจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'passcode').map(f => '<option' + (el.field === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + col('color', 'สีเส้น', '#111111') + '<div class="chips" style="margin-bottom:8px">' + chk('border', 'กรอบ', true) + chk('hideEmpty', 'ซ่อนเมื่อไม่มีรหัส', true) + '</div><div class="hint">รหัสตัวเลข/ตัวอักษร = พิมพ์เป็นข้อความ · ไม่มีรหัสและไม่ติ้กซ่อน = จุดว่าง 9 จุด ให้ลูกค้าวาดเอง</div>';
     if (el.t === 'line' || el.t === 'box') h += col('color', 'สีเส้น', '#111111') + '<div class="f"><label>แบบเส้น</label><div class="chips">' + [['', '━ ทึบ'], ['dash', '╍ ประ'], ['dot', '┈ จุดไข่ปลา']].map(d => '<button class="chip sm' + ((el.dash || '') === d[0] ? ' on' : '') + '" data-dash="' + d[0] + '">' + d[1] + '</button>').join('') + '</div></div>' + num('bw', 'ความหนาเส้น (มม.)', 0.05, 0.1, 3) + (el.t === 'box' ? '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div>' : '');
     if (el.t !== 'stripe' && el.t !== 'stamp') h += '<div class="f"><label>จัดตำแหน่งบนกระดาษ</label><div class="algn">' +
