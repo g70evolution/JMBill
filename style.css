@@ -139,3 +139,7 @@ input[type=range]{width:100%;accent-color:var(--c)}
 .optrow select{width:150px!important;flex:0 0 150px}
 .patwrap{display:flex;gap:12px;align-items:center;margin-top:6px}.pat{width:180px;height:180px;background:#fff;border:1px solid #cfd5df;border-radius:12px;touch-action:none;flex:0 0 180px}.pat canvas{width:100%;height:100%;display:block}.patseq{font-size:18px;font-weight:700;margin:4px 0 8px;letter-spacing:1px}
 #ver{font-size:11px;opacity:.85;white-space:nowrap}
+.mrow{display:grid;grid-template-columns:2fr 3fr;gap:6px;margin-bottom:6px}
+.mchips .chips{margin-bottom:4px}.mchips .chip small{color:#888;font-size:11px}
+.ckrow{display:flex;align-items:center;gap:10px;border:1px solid #cfd5df;border-radius:10px;padding:10px 12px;background:#fff;font-size:15px}
+.ckrow input{width:22px;height:22px;flex:none}

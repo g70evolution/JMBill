@@ -4,7 +4,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clone = o => JSON.parse(JSON.stringify(o));
   const uid = p => (p || 'f') + Math.random().toString(36).slice(2, 8);
-  const TYPES = [['text', 'ข้อความสั้น'], ['textarea', 'ข้อความยาว'], ['number', 'ตัวเลข'], ['money', 'จำนวนเงิน'], ['phone', 'เบอร์โทร'], ['date', 'วันที่'], ['select', 'ตัวเลือกเดียว'], ['multi', 'หลายตัวเลือก'], ['image', 'รูปภาพ'], ['signature', 'ลายเซ็น'], ['imei', 'IMEI'], ['passcode', 'รหัสปลดล็อก']];
+  const TYPES = [['text', 'ข้อความสั้น'], ['textarea', 'ข้อความยาว'], ['number', 'ตัวเลข'], ['money', 'จำนวนเงิน'], ['phone', 'เบอร์โทร'], ['date', 'วันที่'], ['select', 'ตัวเลือกเดียว'], ['multi', 'หลายตัวเลือก'], ['image', 'รูปภาพ'], ['signature', 'ลายเซ็น'], ['imei', 'IMEI'], ['passcode', 'รหัสปลดล็อก'], ['model', 'ยี่ห้อ-รุ่น'], ['check', 'ติ้กเลือก']];
   const TNAME = Object.fromEntries(TYPES);
   const FMTS = ['', 'เงิน', 'วันที่', 'วันที่ย่อ', 'ปิดกลาง', '4ท้าย', '7ท้าย', 'ตัวใหญ่'];
   const SPECIAL = ['เลขบิล', 'วันที่ออกบิล', 'เวลาออกบิล', 'ผู้ออกบิล', 'สถานะ', 'วันเวลาสถานะ', 'ผู้เปลี่ยนสถานะ', 'แบบบิล'];
@@ -115,10 +115,18 @@
       '<label class="chip" style="margin-bottom:10px"><input type="checkbox" id="gm"' + (t.manage ? ' checked' : '') + '> แสดงในหน้า "จัดการบิล"</label>' +
       '<div class="hint">เลขบิล: JMB' + t.code + 'ปีเดือน-ลำดับ เช่น JMB' + t.code + '6912-001 (นับใหม่ทุกเดือน แยกแต่ละแบบ)</div>' +
       (t.updated ? '<div class="hint">แก้ล่าสุด ' + esc(R.thDateTime(t.updated)) + '</div>' : '') +
+      ((window.BILL_DEFAULTS || []).some(d => d.code === t.code) ? '<div style="margin-top:16px"><button class="btn sm" id="greset">↺ ใช้แม่แบบเริ่มต้นของ ' + t.code + '</button> <span class="hint">แทนที่ฟอร์ม/สถานะ/หน้าปริ้นทั้งหมดของแบบนี้ (กดบันทึกถึงจะมีผล)</span></div>' : '') +
       '<div style="margin-top:16px"><button class="btn sm r" id="gdel">ลบแม่แบบนี้</button> <span class="hint">ข้อมูลบิลเดิมในชีทยังอยู่</span></div></div>';
     body.querySelector('#gc').oninput = e => { t.color = e.target.value; dirty(); };
     body.querySelector('#gn').oninput = e => { t.name = e.target.value.trim(); dirty(); };
     body.querySelector('#gm').onchange = e => { t.manage = e.target.checked; dirty(); };
+    const gr = body.querySelector('#greset');
+    if (gr) gr.onclick = () => {
+      if (!confirm('แทนที่แม่แบบ ' + t.code + ' ด้วยแม่แบบเริ่มต้น? (ฟอร์ม สถานะ หน้าปริ้น การส่งแอปหลัก) กดย้อนกลับได้ถ้ายังไม่บันทึก')) return;
+      const d = clone(window.BILL_DEFAULTS.find(x => x.code === t.code));
+      ['fields', 'statuses', 'pages', 'sync', 'name', 'color', 'manage'].forEach(k => { t[k] = d[k]; });
+      E.sel = -1; E.page = 0; dirty(); draw(); toast('ใช้แม่แบบเริ่มต้นแล้ว ตรวจดูแล้วกดบันทึก');
+    };
     body.querySelector('#gdel').onclick = async () => {
       if (prompt('พิมพ์ชื่อแบบบิล "' + t.name + '" เพื่อยืนยันการลบแม่แบบ') !== t.name) return;
       try { if (!E.isNew[t.code]) await API.call('tplDel', { pin: E.o.pin, code: t.code, by: window.App.S.user }); E.o.onSaved(null, t.code); E.list = E.list.filter(x => x !== t); E.code = (E.list[0] || {}).code; E.dirty = false; draw(); toast('ลบแม่แบบแล้ว'); }
@@ -168,6 +176,8 @@
         (isOpt ? '<div class="f"><label>ตัวเลือก + สีประจำ (ใช้ในแถบสี)</label><div id="opts">' + (f.opts || []).map((op, i) => '<div class="optrow"><input type="color" data-oc="' + i + '" value="' + esc(op.c || '#888888') + '"><input type="text" data-ov="' + i + '" value="' + esc(op.v) + '"><button class="mv" data-oup="' + i + '">▲</button><button class="mv" data-odel="' + i + '">✕</button></div>').join('') + '</div>' +
           '<div class="row"><button class="btn sm" id="oadd">+ ตัวเลือก</button><button class="btn sm" id="ornd">🎲 สุ่มสีใหม่</button></div><div id="owarn"></div>' +
           '<label class="chip sm" style="margin-top:6px"><input type="checkbox" id="poth"' + (f.other ? ' checked' : '') + '> ให้พิมพ์ค่าอื่นเองได้ (สีสุ่มคงที่ตามชื่อ)</label></div>' : '') +
+        (f.type === 'model' ? '<div class="hint" style="margin:-4px 0 8px">ช่องยี่ห้อ + ช่องรุ่น มีชิปให้เลือกจากแท็บ "รุ่น" ของแอปซ่อมหลัก (เรียงตามที่ใช้บ่อย) รุ่นใหม่จะถูกเพิ่มเข้าแท็บนั้นให้อัตโนมัติ · ในหน้าปริ้นใช้ {' + esc(f.label) + '|ยี่ห้อ} หรือ {' + esc(f.label) + '|รุ่น} แยกได้</div>' : '') +
+        (f.type === 'check' ? '<div class="f"><label>ข้อความข้างช่องติ้ก</label><input type="text" id="phint" value="' + esc(f.hint || '') + '" placeholder="ใช่"></div><div class="hint" style="margin:-4px 0 8px">ติ้กแล้วเก็บในชีทเป็น "ใช่" · ในหน้าปริ้นใช้ข้อความที่ตั้ง "แสดงเมื่อหัวข้อนี้มีค่า" เพื่อโชว์เฉพาะตอนติ้ก</div>' : '') +
         '<div class="f"><label>กรอกตอน</label><div class="chips">' + ['@issue'].concat(stNames).map(a => '<button class="chip sm' + (f.at.indexOf(a) >= 0 ? ' on' : '') + '" data-at="' + esc(a) + '">' + esc(a === '@issue' ? 'ออกบิล' : 'สถานะ: ' + a) + '</button>').join('') + '</div></div>' +
         '<div class="chips" style="margin-bottom:8px"><label class="chip sm"><input type="checkbox" id="preq"' + (f.req ? ' checked' : '') + '> บังคับกรอก</label>' +
         (f.type === 'text' || isOpt ? '<label class="chip sm"><input type="checkbox" id="prem"' + (f.remember ? ' checked' : '') + '> จำค่าที่เคยกรอก</label>' : '') +
@@ -206,6 +216,7 @@
         if (!confirm('ลบหัวข้อ "' + f0.label + '"? (คอลัมน์ในชีทจะขึ้น (เลิกใช้) ข้อมูลเก่ายังอยู่)')) return;
         t.fields = t.fields.filter(x => x.id !== f0.id); dirty(); window.App.close(o); redraw();
       };
+      if ($q('#phint')) $q('#phint').oninput = e => { f.hint = e.target.value.trim() || undefined; };
       $q('#pok').onclick = () => {
         f.label = f.label.trim(); if (!f.label) { toast('ใส่ชื่อหัวข้อ'); return; }
         if (SPECIAL.indexOf(f.label) >= 0) { toast('ชื่อนี้ใช้เป็นข้อมูลพิเศษอยู่แล้ว'); return; }
@@ -257,7 +268,7 @@
     t.fields.forEach(f => {
       const L = f.label;
       v[f.id] = f.type === 'date' ? new Date().toISOString().slice(0, 10) : f.type === 'money' ? 1500 : f.type === 'number' ? 1 : f.type === 'phone' ? '081-234-5678' :
-        f.type === 'passcode' ? 'วาด: 1-2-3-5-7-8-9' : f.type === 'select' ? ((f.opts || [])[0] || {}).v || L : f.type === 'multi' ? (f.opts || []).slice(0, 2).map(o => o.v) : f.type === 'imei' ? '354892101234567' :
+        f.type === 'passcode' ? 'วาด: 1-2-3-5-7-8-9' : f.type === 'model' ? 'APPLE IPHONE 13' : f.type === 'check' ? 'ใช่' : f.type === 'select' ? ((f.opts || [])[0] || {}).v || L : f.type === 'multi' ? (f.opts || []).slice(0, 2).map(o => o.v) : f.type === 'imei' ? '354892101234567' :
         f.type === 'image' || f.type === 'signature' ? undefined : /ชื่อ/.test(L) ? 'สมชาย ใจดี' : /รุ่น/.test(L) ? 'Galaxy A54' : '(' + L + ')';
     });
     const now = new Date().toISOString(), s0 = st || t.statuses[0].name;
@@ -390,11 +401,12 @@
     if (el.t === 'text') h += '<div class="f"><label>ข้อความ (ใส่ {หัวข้อ} ได้ · Enter = ขึ้นบรรทัด)</label><textarea data-k="text" rows="4">' + esc(el.text) + '</textarea></div><div class="grid2">' + num('size', 'ขนาดอักษร (pt)', 0.5, 4, 40) + num('lh', 'ระยะบรรทัด', 0.05, 1, 2.5) + '</div>' +
       '<div class="chips" style="margin-bottom:8px">' + chk('bold', 'ตัวหนา') + chk('border', 'กรอบ') + ['l', 'c', 'r'].map(a => '<button class="chip sm' + ((el.align || 'l') === a ? ' on' : '') + '" data-al="' + a + '">' + { l: 'ชิดซ้าย', c: 'กลาง', r: 'ชิดขวา' }[a] + '</button>').join('') + '</div>' +
       '<div class="grid2">' + col('color', 'สีตัวอักษร', '#111111') + '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div></div>' +
-      '<div class="f"><label>บทบาท</label><select data-k="role"><option value="">ทั่วไป</option><option value="title"' + (el.role === 'title' ? ' selected' : '') + '>หัวเรื่อง (แผ่นที่ "เหมือนแผ่นนี้" เปลี่ยนข้อความได้)</option><option value="head"' + (el.role === 'head' ? ' selected' : '') + '>หัวบิล</option></select></div>';
+      '<div class="f"><label>บทบาท</label><select data-k="role"><option value="">ทั่วไป</option><option value="title"' + (el.role === 'title' ? ' selected' : '') + '>หัวเรื่อง (แผ่นที่ "เหมือนแผ่นนี้" เปลี่ยนข้อความได้)</option><option value="head"' + (el.role === 'head' ? ' selected' : '') + '>หัวบิล</option></select></div>' +
+      '<div class="f"><label>แสดงเมื่อหัวข้อนี้มีค่า (เช่น ช่องติ้ก)</label><select data-k="ifField"><option value="">แสดงเสมอ</option>' + t.fields.filter(f => f.type !== 'image' && f.type !== 'signature').map(f => '<option' + (el.ifField === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>';
     if (el.t === 'image') h += '<button class="btn sm" id="rimg">เปลี่ยนรูป</button>';
     if (el.t === 'fimage') h += '<div class="f"><label>รูปจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'image' || f.type === 'signature').map(f => '<option' + (el.field === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + num('idx', 'รูปที่ (เริ่ม 0)', 1, 0, 7);
     if (el.t === 'stripe') {
-      const opts = ['@แบบบิล'].concat(t.fields.filter(f => f.type === 'select' || f.type === 'multi' || f.type === 'text').map(f => f.label));
+      const opts = ['@แบบบิล'].concat(t.fields.filter(f => f.type === 'select' || f.type === 'multi' || f.type === 'text' || f.type === 'model').map(f => f.label));
       h += '<div class="f"><label>ตำแหน่ง</label><div class="chips">' + [['r', 'ขอบขวา'], ['l', 'ขอบซ้าย'], ['t', 'ขอบบน']].map(s => '<button class="chip sm' + ((el.side || 'r') === s[0] ? ' on' : '') + '" data-side="' + s[0] + '">' + s[1] + '</button>').join('') + '</div></div>' +
         rng('thick', 'ความหนาแถบ', 3, 25, 0.5, 8, ' มม.') + '<div class="chips" style="margin-bottom:8px">' + chk('label', 'แสดงชื่อในแถบ', true) + '</div>' +
         '<div class="f"><label>ข้อมูลในแถบ (เรียงตามลำดับ)</label>' + (el.parts || []).map((x, i) => '<div class="optrow"><span style="flex:1">' + esc(x === '@แบบบิล' ? 'แบบบิล (สีแม่แบบ)' : x) + '</span><button class="mv" data-pup="' + i + '">▲</button><button class="mv" data-pdel="' + i + '">✕</button></div>').join('') +
@@ -411,7 +423,7 @@
     h += '<div class="row" style="margin-top:8px"><button class="btn sm" id="edup">ทำซ้ำ</button><button class="btn sm" id="eup">ไว้ข้างหน้า</button><button class="btn sm r" id="edel">ลบชิ้นนี้</button></div>';
     box.innerHTML = h;
     const upd = () => { dirty(); paint(); };
-    box.querySelectorAll('[data-k]').forEach(x => x.oninput = () => { const k = x.dataset.k; let v = x.value; if (x.type === 'number') v = v === '' ? (k === 'h' ? undefined : 0) : +v; if (k === 'role' && !v) v = undefined; el[k] = v; upd(); if (k === 'text') refreshListText(); });
+    box.querySelectorAll('[data-k]').forEach(x => x.oninput = () => { const k = x.dataset.k; let v = x.value; if (x.type === 'number') v = v === '' ? (k === 'h' ? undefined : 0) : +v; if ((k === 'role' || k === 'ifField') && !v) v = undefined; el[k] = v; upd(); if (k === 'text') refreshListText(); });
     box.querySelectorAll('[data-c]').forEach(x => x.onchange = () => { el[x.dataset.c] = x.checked; upd(); });
     box.querySelectorAll('[data-r]').forEach(x => x.oninput = () => { const k = x.dataset.r; el[k] = +x.value; const lb = box.querySelector('#rv_' + k); if (lb) lb.textContent = x.value + ({ thick: ' มม.', angle: '°', size: ' pt', y: ' มม.' }[k] || ''); upd(); });
     box.querySelectorAll('[data-al]').forEach(x => x.onclick = () => { el.align = x.dataset.al; upd(); refreshProps(); });

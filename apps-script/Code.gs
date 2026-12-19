@@ -110,7 +110,7 @@ function syncCols_(t) {
   const old = sh.getRange(1, 1, 1, ids.length).getValues()[0];
   const head = ids.map((id, i) => lab[id] != null ? lab[id] : (String(old[i]).indexOf('(เลิกใช้) ') === 0 ? old[i] : '(เลิกใช้) ' + old[i]));
   sh.getRange(1, 1, 1, ids.length).setValues([head]).setFontWeight('bold');
-  t.fields.forEach(f => { if (f.type === 'phone' || f.type === 'text' || f.type === 'imei' || f.type === 'passcode') sh.getRange(3, ids.indexOf(f.id) + 1, Math.max(1, sh.getMaxRows() - 2), 1).setNumberFormat('@'); });
+  t.fields.forEach(f => { if (f.type === 'phone' || f.type === 'text' || f.type === 'imei' || f.type === 'passcode' || f.type === 'model') sh.getRange(3, ids.indexOf(f.id) + 1, Math.max(1, sh.getMaxRows() - 2), 1).setNumberFormat('@'); });
   return sh;
 }
 
@@ -231,6 +231,7 @@ const API = {
     b.img = prev ? prev.img : {};
     t.fields.forEach(f => { if ((f.type === 'image' || f.type === 'signature') && d.images && d.images[f.id]) saveImages_(t, b, d.images[f.id], f); });
     writeBill_(t, sh, b, row);
+    modelAdd_(t, b);
     if (isNew) logStatus_(b.no, '', b.st, b.by, 'ออกบิล');
     else logStatus_(b.no, b.st, b.st, s_(d.bill.by), 'แก้ไขบิล');
     if (isNew && t.sync && t.sync.to !== 'none' && t.sync.when === 'issue') trySync_(t, sh, b);
@@ -279,6 +280,19 @@ const API = {
     sh_(TAB.tlog).appendRow([new Date(), d.code, s_(d.by), 'ลบแม่แบบ (ข้อมูลบิลในแท็บยังอยู่)']);
     return true;
   }),
+  models: d => { // รายการยี่ห้อ/รุ่นจากแอปหลัก (แท็บ รุ่น + ประวัติซ่อม นับจำนวนครั้ง) [[ยี่ห้อ, รุ่น, ครั้ง]]
+    const c = CacheService.getScriptCache(), hit = !d.force && c.get('models'); if (hit) return JSON.parse(hit);
+    const cnt = {}, add = (b, m, n) => { b = s_(b).toUpperCase(); m = s_(m).toUpperCase(); if (!b || !m) return; const k = b + '|' + m; cnt[k] = (cnt[k] || 0) + n; };
+    try {
+      const ss = SpreadsheetApp.openById(CFG.REPAIR_ID), mv = ss.getSheetByName('รุ่น').getDataRange().getValues();
+      for (let i = 1; i < mv.length; i++) add(mv[i][0], mv[i][1], 0);
+      const rs = ss.getSheetByName('ประวัติซ่อม'), H = hm_(rs.getRange(1, 1, 1, rs.getLastColumn()).getValues()[0]);
+      if (H['ยี่ห้อ'] != null && rs.getLastRow() > 1) rs.getRange(2, 1, rs.getLastRow() - 1, rs.getLastColumn()).getValues().forEach(r => add(r[H['ยี่ห้อ']], r[H['รุ่น']], 1));
+    } catch (e) {}
+    const out = Object.keys(cnt).map(k => { const i = k.indexOf('|'); return [k.slice(0, i), k.slice(i + 1), cnt[k]]; });
+    try { c.put('models', JSON.stringify(out), 21600); } catch (e) {}
+    return out;
+  },
   checkPin: d => { if (CFG.EDIT_PIN && String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
   files: d => (d.ids || []).slice(0, 12).map(id => {
     try { const b = DriveApp.getFileById(id).getBlob(); return { id: id, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; }
@@ -294,12 +308,24 @@ function syncColsIfNeeded_(t) {
 /* ---------------- ส่งข้อมูลไปแอปหลัก ---------------- */
 function fill_(t, b, tmpl) { // แทน {ชื่อหัวข้อ} ด้วยค่าในบิล
   const byLabel = {}; t.fields.forEach(f => byLabel[f.label] = f);
-  return s_(String(tmpl || '').replace(/\{([^{}|]+)(\|[^{}]*)?\}/g, (m, k) => {
+  return s_(String(tmpl || '').replace(/\{([^{}|]+)(?:\|([^{}]*))?\}/g, (m, k, fmt) => {
     k = k.trim();
     if (k === 'เลขบิล') return b.no; if (k === 'สถานะ') return b.st; if (k === 'ผู้ออกบิล') return b.by;
     const f = byLabel[k]; if (!f) return '';
-    const x = b.v[f.id]; return x == null ? '' : [].concat(x).join(', ');
+    const x = b.v[f.id]; if (x == null) return '';
+    if (f.type === 'model' && (fmt === 'ยี่ห้อ' || fmt === 'รุ่น')) { const p = splitModel_(x); return fmt === 'ยี่ห้อ' ? p.b : p.m; }
+    if (f.type === 'check') return x ? 'ใช่' : '';
+    return [].concat(x).join(', ');
   }));
+}
+function splitModel_(v) { v = s_(v); const i = v.indexOf(' '); return i < 0 ? { b: '', m: v } : { b: v.slice(0, i), m: v.slice(i + 1).trim() }; }
+function modelAdd_(t, b) { // รุ่นใหม่ที่ยังไม่มีในแท็บ รุ่น ของไฟล์ซ่อม -> เพิ่มให้ (แบบเดียวกับแอปหลัก)
+  try {
+    const fs = t.fields.filter(f => f.type === 'model' && b.v[f.id]); if (!fs.length) return;
+    const sh = SpreadsheetApp.openById(CFG.REPAIR_ID).getSheetByName('รุ่น'), v = sh.getDataRange().getValues(), z = x => s_(x).toUpperCase().replace(/[\s-]/g, '');
+    fs.forEach(f => { const p = splitModel_(b.v[f.id]); if (!p.b || !p.m) return; if (v.some(r => z(r[0]) === z(p.b) && z(r[1]) === z(p.m))) return; sh.appendRow([p.b.toUpperCase(), p.m.toUpperCase()]); v.push([p.b, p.m]); });
+    CacheService.getScriptCache().remove('models');
+  } catch (e) {}
 }
 function ymdBE_(iso) { // 'yyyy-MM-dd' (ค.ศ.) -> Date ที่ปีเป็น พ.ศ. แบบแอปหลัก
   let d = iso ? new Date(iso) : new Date(); if (isNaN(d)) d = new Date();

@@ -8,7 +8,9 @@
   const PALETTE = ['#dc2626', '#ea580c', '#ca8a04', '#16a34a', '#0d9488', '#0284c7', '#2563eb', '#7c3aed', '#c026d3', '#db2777', '#0f172a', '#6b7280', '#65a30d', '#38bdf8', '#e11d48', '#a16207'];
 
   function hashColor(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return 'hsl(' + (h % 360) + ',' + (55 + h % 25) + '%,' + (38 + (h >> 8) % 18) + '%)'; }
-  function optColor(f, val) { const o = (f && f.opts || []).find(o => o.v === val); return o && o.c ? o.c : hashColor(val); }
+  const BRAND_C = { APPLE: '#6b7280', SAMSUNG: '#0f172a', OPPO: '#16a34a', VIVO: '#2563eb', XIAOMI: '#ea580c', REDMI: '#ea580c', REALME: '#ca8a04', HUAWEI: '#b91c1c', INFINIX: '#7c3aed', NOKIA: '#0284c7', TECNO: '#0d9488', HONOR: '#db2777' };
+  function optColor(f, val) { const o = (f && f.opts || []).find(o => String(o.v).toUpperCase() === String(val).toUpperCase()); return o && o.c ? o.c : (f && f.type === 'model' && BRAND_C[String(val).toUpperCase()]) || hashColor(String(val).toUpperCase()); }
+  function splitModel(v) { v = String(v || '').trim(); const i = v.indexOf(' '); return i < 0 ? { b: '', m: v } : { b: v.slice(0, i), m: v.slice(i + 1).trim() }; }
   function money(x) { const n = Number(String(x).replace(/,/g, '')); return isNaN(n) || x === '' || x == null ? String(x || '') : n.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
   function thDate(iso, short) {
     if (!iso) return ''; const d = new Date(iso.length === 10 ? iso + 'T00:00:00' : iso); if (isNaN(d)) return String(iso);
@@ -18,6 +20,8 @@
   function thDateTime(iso) { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return ''; return thDate(iso) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
   function fmtVal(f, x, fmt) {
     if (x == null || x === '') return '';
+    if (f && f.type === 'check') return x ? (fmt || 'ใช่') : '';
+    if (f && f.type === 'model' && (fmt === 'ยี่ห้อ' || fmt === 'รุ่น')) { const p = splitModel(x); return fmt === 'ยี่ห้อ' ? p.b : p.m; }
     if (Array.isArray(x)) x = x.join(', ');
     x = String(x);
     switch (fmt) {
@@ -82,11 +86,15 @@
       if (p === '@แบบบิล') { parts.push({ c: tpl.color || '#ea580c', t: 'บิล ' + tpl.code, w: 1.4 }); return; }
       const f = tpl.fields.find(f => f.label === p); if (!f) return;
       const x = bill.v[f.id]; if (x == null || x === '') return;
+      if (f.type === 'model') { const b = splitModel(x).b || x; parts.push({ c: optColor(f, b), t: b, w: 1 }); return; }
       [].concat(x).slice(0, 3).forEach(v => parts.push({ c: optColor(f, v), t: v, w: 1 }));
     });
     return parts;
   }
-  function showFor(el, bill) { return !el.status || !el.status.length ? true : el.status.indexOf(bill.st) >= 0 && !!bill.no; }
+  function showFor(el, bill, tpl) {
+    if (el.ifField && tpl) { const f = tpl.fields.find(f => f.label === el.ifField), x = f ? bill.v[f.id] : ''; if (x == null || x === '' || x === false || (Array.isArray(x) && !x.length)) return false; }
+    return !el.status || !el.status.length ? true : el.status.indexOf(bill.st) >= 0 && !!bill.no;
+  }
 
   // วาด 1 แผ่น · imgs = { fieldId: [HTMLImageElement] } · cache = { src: HTMLImageElement }
   function drawPage(page, tpl, bill, imgs, cache, opt) {
@@ -106,7 +114,7 @@
     return page.els || [];
   }
   function drawEl(g, el, tpl, bill, imgs, cache, k) {
-    if (!showFor(el, bill)) return null;
+    if (!showFor(el, bill, tpl)) return null;
     const x = el.x * k, y = el.y * k, w = (el.w || 10) * k, h = (el.h || 10) * k;
     let bnd = { x: el.x, y: el.y, w: el.w || 10, h: el.h || 10 };
     g.save();
@@ -237,5 +245,5 @@
   }
   function openPdf(blob) { const url = URL.createObjectURL(blob), w = window.open(url, '_blank'); if (!w) location.href = url; setTimeout(() => URL.revokeObjectURL(url), 60000); }
 
-  window.BillRender = { parsePass, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
+  window.BillRender = { parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
 })();
