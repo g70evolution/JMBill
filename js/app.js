@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.46';
+  const VERSION = 'v0.1.47';
   const NEED_SCRIPT = 'v0.1.44';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -330,7 +330,14 @@
       root.addEventListener('click', e => { if (root._pawn === st) setTimeout(() => pawnPrice(root, t, st), 0); });
       root.addEventListener('focusout', e => { if (ids.indexOf(e.target.id) >= 0) setTimeout(() => { const d = root.querySelector('.cdrop'); if (d && !d.contains(document.activeElement) && ids.indexOf((document.activeElement || {}).id) < 0) d.remove(); }, 250); });
     }
-    pawnBox(root, t, st); pawnPrice(root, t, st);
+    pawnClr(root, t, st, c); pawnBox(root, t, st); pawnPrice(root, t, st);
+  }
+  // ปุ่มถังขยะท้ายช่องเลขบัตร: ล้างเลขบัตร ชื่อ นามสกุล (และกล่องลูกค้าเดิม)
+  function pawnClr(root, t, st, c) {
+    const inp = c.idc && root.querySelector('#f_' + c.idc.id); if (!inp || inp.parentNode.classList.contains('pclrw')) return;
+    const w = document.createElement('div'); w.className = 'pclrw'; inp.before(w); w.appendChild(inp);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'pclr'; b.title = 'ล้างเลขบัตร ชื่อ นามสกุล'; b.textContent = '🗑'; w.appendChild(b);
+    b.onclick = () => { st.pc = ''; [c.idc, c.name, c.sur].forEach(x => { if (!x) return; st.v[x.id] = ''; if (st.auto) delete st.auto[x.id]; if (root.querySelector('[data-f="' + x.id + '"]')) rerenderField(root, t, st, [x.f], x.f); }); const d = root.querySelector('.cdrop'); if (d) d.remove(); pawnBox(root, t, st); refreshReq(root, t, st, t.fields); const n = root.querySelector('#f_' + c.name.id); if (n) n.focus(); };
   }
   function custDrop(root, t, st, inp) {
     const c = pawnCfg(t), old = root.querySelector('.cdrop'); if (old) old.remove();
@@ -354,9 +361,9 @@
     const u = st.pc && custById(st.pc);
     if (!u) { const n = pawnGet(st, c.name); if (n && PAWN.c.length && !custFind(n, pawnGet(st, c.sur)).length && pnorm(n).length >= 2) { const h = document.createElement('div'); h.className = 'hint cbox cnew'; h.textContent = 'ลูกค้าใหม่ (ไม่พบประวัติ)'; anchor.after(h); } return; }
     const b = document.createElement('div'); b.className = 'cbox';
-    b.innerHTML = '<button type="button" class="cx">✕ ไม่ใช่</button><b>ลูกค้าเดิม ' + esc(u[0]) + '</b> · จำนำ ' + u[6] + ' · ไถ่ ' + u[7] + (u[9] ? ' · ค้าง ' + u[9] : '') + ' · ' + (u[8] ? '<span class="bad">หลุด ' + u[8] + '</span>' : '<span class="ok">ไม่เคยหลุด</span>') +
+    b.innerHTML = '<button type="button" class="cx">✕ ไม่ใช่</button>จำนำ ' + u[6] + ' · ไถ่ ' + u[7] + (u[9] ? ' · ค้าง ' + u[9] : '') + ' · ' + (u[8] ? '<span class="bad">หลุด ' + u[8] + '</span>' : '<span class="ok">ไม่เคยหลุด</span>') +
       (u[4] ? '<div class="bad">⚠ Blacklist' + (u[5] ? ': ' + esc(u[5]) : '') + '</div>' : '') +
-      (u[11].length ? '<div class="hint">เครื่องที่เคยจำนำ (จิ้มเพื่อกรอกยี่ห้อ/รุ่น/ยอด)</div><div>' + u[11].map((x, i) => '<button type="button" class="chip sm" data-dv="' + i + '">' + esc((x[0] + ' ' + x[1]).trim()) + (x[2] ? ' · ' + R.money(x[2]) : '') + '</button>').join(' ') + '</div>' : '');
+      (u[11].length ? '<div class="hint">เครื่องที่เคยจำนำ (จิ้มเพื่อกรอกยี่ห้อ/รุ่น/ยอด)</div><div>' + u[11].map((x, i) => '<button type="button" class="chip sm" data-dv="' + i + '">' + (x[3] ? '<small>' + pdt(x[3]) + '</small> ' : '') + esc((x[0] + ' ' + x[1]).trim()) + (x[2] ? ' · ' + R.money(x[2]) : '') + '</button>').join(' ') + '</div>' : '');
     b.onclick = e => {
       if (e.target.closest('.cx')) { st.pc = ''; pawnBox(root, t, st); return; }
       const k = e.target.closest('[data-dv]'); if (!k) return; const x = u[11][+k.dataset.dv];
