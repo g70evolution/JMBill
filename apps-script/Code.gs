@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.43';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.44';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -347,6 +347,12 @@ function syncColsIfNeeded_(t) {
 }
 
 /* ---------------- ส่งข้อมูลไปแอปหลัก ---------------- */
+// ยี่ห้อ/รุ่นสำหรับส่งแอปหลัก: ถ้าแม่แบบใช้ช่องแบบ "ยี่ห้อ-รุ่น" ช่องเดียว (ไม่มีช่องรุ่นแยก หรือ map ยังเป็น {ยี่ห้อ} {รุ่น}) ให้แยกจากช่องนั้นเอง
+function bm_(t, b, v) {
+  let br = v('ยี่ห้อ'), md = v('รุ่น'); const mf = t.fields.filter(f => f.type === 'model')[0];
+  if (mf && (!md || br.indexOf(' ') > 0)) { const p = splitModel_(b.v[mf.id]); if (p.m) { br = p.b || br; md = p.m; } }
+  return { b: br, m: md };
+}
 function fill_(t, b, tmpl) { // แทน {ชื่อหัวข้อ} ด้วยค่าในบิล
   const byLabel = {}; t.fields.forEach(f => byLabel[f.label] = f);
   return s_(String(tmpl || '').replace(/\{([^{}|]+)(?:\|([^{}]*))?\}/g, (m, k, fmt) => {
@@ -460,7 +466,8 @@ function syncPawn_(t, b) {
   const M = t.sync.map || {}, v = k => fill_(t, b, M[k]);
   const ss = SpreadsheetApp.openById(CFG.PAWN_ID), cs = ss.getSheetByName('ลูกค้า'), ps = ss.getSheetByName('สัญญา'), es = ss.getSheetByName('เหตุการณ์');
   const name = v('ชื่อ'), sur = v('นามสกุล'), idc = v('เลขบัตรประชาชน').replace(/\D/g, ''), amt = Math.round(Number(v('ยอดจำนำ').replace(/,/g, '')) || 0);
-  if (!name || !v('รุ่น') || amt <= 0) throw new Error('ข้อมูลไม่ครบ (ชื่อ/รุ่น/ยอด)');
+  const BM = bm_(t, b, v);
+  if (!name || !BM.m || amt <= 0) throw new Error('ข้อมูลไม่ครบ (ชื่อ/รุ่น/ยอด)');
   const cv = cs.getDataRange().getValues(), K = hm_(cv[0]);
   let cid = '', nameId = '', nameNo = 0;
   for (let i = 1; i < cv.length; i++) {
@@ -478,7 +485,7 @@ function syncPawn_(t, b) {
   const H = hm_(ps.getRange(1, 1, 1, ps.getLastColumn()).getValues()[0]), pid = 'P-' + pad_(maxNum_(ps, H['รหัสสัญญา']) + 1, 6), dt = ymdBE_(b.v[(t.fields.filter(f => f.type === 'date')[0] || {}).id]);
   const r = []; Object.keys(H).forEach(k => r[H[k]] = '');
   r[H['รหัสสัญญา']] = pid; r[H['วันที่รับ']] = dt; r[H['เวลา']] = Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'); r[H['รหัสลูกค้า']] = cid; r[H['ชื่อ']] = name; r[H['นามสกุล']] = sur;
-  r[H['ยี่ห้อ']] = v('ยี่ห้อ').toUpperCase(); r[H['รุ่น']] = v('รุ่น').toUpperCase(); r[H['ตำหนิ']] = v('ตำหนิ'); r[H['ยอดตอนรับ']] = amt; r[H['ยอดปัจจุบัน']] = amt;
+  r[H['ยี่ห้อ']] = BM.b.toUpperCase(); r[H['รุ่น']] = BM.m.toUpperCase(); r[H['ตำหนิ']] = v('ตำหนิ'); r[H['ยอดตอนรับ']] = amt; r[H['ยอดปัจจุบัน']] = amt;
   r[H['ต่อดอก(งวด)']] = 0; r[H['แถม(งวด)']] = 0; r[H['สถานะ']] = 'อยู่ในสัญญา'; r[H['หมายเหตุ']] = v('หมายเหตุ') || ('บิล ' + b.no);
   ps.appendRow(r); const lr = ps.getLastRow();
   ps.getRange(lr, H['วันที่รับ'] + 1).setNumberFormat('dd/mm/yyyy'); ps.getRange(lr, H['เวลา'] + 1).setNumberFormat('hh:mm');

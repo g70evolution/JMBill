@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.43';
-  const NEED_SCRIPT = 'v0.1.43';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.44';
+  const NEED_SCRIPT = 'v0.1.44';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -646,7 +646,9 @@
   function pmBill(t, d) {
     const raw = d.v || {}, v = {};
     t.fields.forEach(f => {
-      let x = raw[f.label]; if (x == null || x === '') return;
+      let x = raw[f.label];
+      if (f.type === 'model' && raw['ยี่ห้อ'] != null && raw['รุ่น'] != null && (x == null || x === raw['ยี่ห้อ'] || x === raw['รุ่น'])) x = (String(raw['ยี่ห้อ'] || '') + ' ' + String(raw['รุ่น'] || '')).trim();   // แอปหลักส่ง ยี่ห้อ/รุ่น แยก แต่แม่แบบใช้ช่อง ยี่ห้อ-รุ่น ช่องเดียว
+      if (x == null || x === '') return;
       if (f.type === 'date') x = toIsoDate(x);
       else if (f.type === 'multi') x = Array.isArray(x) ? x : String(x).split(/\s*,\s*/).filter(Boolean);
       else if (f.type === 'money' || f.type === 'number') x = String(x).replace(/,/g, '');
