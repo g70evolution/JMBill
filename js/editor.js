@@ -377,6 +377,8 @@
     const st = body.querySelector('#stage'), wrapW = Math.min(st.parentNode.clientWidth - 24, 520), sc = Math.max(2.2, Math.min(4.6, wrapW / 105));
     st.style.width = 105 * sc + 'px'; st.style.height = 148 * sc + 'px'; st.style.backgroundSize = 5 * sc + 'px ' + 5 * sc + 'px';
     E.sc = sc; E.stage = st;
+    // คลิกที่ว่าง (บนกระดาษหรือพื้นเทารอบๆ) = ยกเลิกการเลือก
+    st.parentNode.onpointerdown = e => { if (E.sel < 0 || e.target.closest('.hit,button,select,input,label,.ptabs,.tbar')) return; E.sel = -1; document.querySelectorAll('.stage .hit').forEach(x => x.classList.remove('sel')); refreshProps(); refreshList(); };
     paint();
   }
   async function paint() {
@@ -447,7 +449,7 @@
     const col = (k, label, def) => '<div class="f"><label>' + label + '</label><input type="color" data-k="' + k + '" value="' + esc(el[k] || def) + '"></div>';
     const rng = (k, label, min, max, step, def, unit) => '<div class="f"><label>' + label + ' <b id="rv_' + k + '">' + (el[k] == null ? def : el[k]) + (unit || '') + '</b></label><input type="range" data-r="' + k + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + (el[k] == null ? def : el[k]) + '"></div>';
     let h = '<h4>ชิ้นที่เลือก: ' + ELN[el.t] + '</h4>';
-    if (el.t === 'text') h += '<div class="f"><label>ข้อความ (Enter = ขึ้นบรรทัด)</label><textarea data-k="text" rows="4">' + esc(el.text) + '</textarea></div>' + phChips + '<div class="grid2">' + num('size', 'ขนาดอักษร (pt)', 0.5, 4, 40) + num('lh', 'ระยะบรรทัด', 0.05, 1, 2.5) + '</div>' +
+    if (el.t === 'text') h += '<div class="f"><label>ข้อความ (Enter = ขึ้นบรรทัด)</label><textarea data-k="text" rows="4">' + esc(el.text) + '</textarea></div>' + phChips + '<div class="grid2">' + num('size', 'ขนาดอักษร (pt)', 0.5, 4, 40) + '<div></div></div>' + rng('lh', 'ระยะห่างระหว่างบรรทัด', 0.9, 2.5, 0.05, 1.35, ' เท่า') +
       '<div class="f"><label>ตัวอักษรในกล่อง</label><div class="chips">' + chk('bold', 'ตัวหนา') + chk('border', 'กรอบ') + ['l', 'c', 'r'].map(a => '<button class="chip sm' + ((el.align || 'l') === a ? ' on' : '') + '" data-al="' + a + '">' + { l: '⫷ ซ้าย', c: '☰ กลาง', r: '⫸ ขวา' }[a] + '</button>').join('') + '</div></div>' +
       '<div class="grid2">' + col('color', 'สีตัวอักษร', '#111111') + '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div></div>' +
       '<div class="f"><label>บทบาท</label><select data-k="role"><option value="">ทั่วไป</option><option value="title"' + (el.role === 'title' ? ' selected' : '') + '>หัวเรื่อง (แผ่นที่ "เหมือนแผ่นนี้" เปลี่ยนข้อความได้)</option><option value="head"' + (el.role === 'head' ? ' selected' : '') + '>หัวบิล</option></select></div>' +
@@ -464,7 +466,7 @@
     }
     if (el.t === 'stamp') h += '<div class="f"><label>แสดงเมื่อสถานะเป็น</label><div class="chips">' + t.statuses.map(s => '<button class="chip sm' + ((el.status || []).indexOf(s.name) >= 0 ? ' on' : '') + '" data-sst="' + esc(s.name) + '">' + esc(s.name) + '</button>').join('') + '</div></div>' +
       '<div class="f"><label>ข้อความ (บรรทัดแรกตัวใหญ่)</label><textarea data-k="text" rows="3">' + esc(el.text) + '</textarea></div>' +
-      col('color', 'สีแถบ', '#16a34a') + rng('op', 'ความเข้ม-ใส', 0.1, 1, 0.05, 0.85) + rng('angle', 'มุมเอียง', -60, 60, 1, -28, '°') + rng('size', 'ขนาดอักษร', 8, 30, 0.5, 16, ' pt') + rng('y', 'ตำแหน่งแนวตั้ง', 10, 140, 0.5, 72, ' มม.');
+      col('color', 'สีแถบ', '#16a34a') + rng('op', 'ความเข้ม-ใส', 0.1, 1, 0.05, 0.85) + rng('angle', 'มุมเอียง', -60, 60, 1, -28, '°') + rng('size', 'ขนาดอักษร', 8, 30, 0.5, 16, ' pt') + rng('lh', 'ระยะห่างระหว่างบรรทัด', 1, 2.2, 0.05, 1.3, ' เท่า') + rng('y', 'ตำแหน่งแนวตั้ง', 10, 140, 0.5, 72, ' มม.');
     if (el.t === 'fpattern') h += '<div class="f"><label>รหัสจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'passcode').map(f => '<option' + (el.field === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + col('color', 'สีเส้น', '#111111') + '<div class="chips" style="margin-bottom:8px">' + chk('border', 'กรอบ', true) + chk('hideEmpty', 'ซ่อนเมื่อไม่มีรหัส', true) + '</div><div class="hint">รหัสตัวเลข/ตัวอักษร = พิมพ์เป็นข้อความ · ไม่มีรหัสและไม่ติ้กซ่อน = จุดว่าง 9 จุด ให้ลูกค้าวาดเอง</div>';
     if (el.t === 'line' || el.t === 'box') h += col('color', 'สีเส้น', '#111111') + num('bw', 'ความหนาเส้น (มม.)', 0.05, 0.1, 3) + (el.t === 'box' ? '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div>' : '');
     if (el.t !== 'stripe' && el.t !== 'stamp') h += '<div class="f"><label>จัดตำแหน่งบนกระดาษ</label><div class="algn">' +
@@ -479,7 +481,7 @@
     const upd = () => { dirty(); paint(); };
     box.querySelectorAll('[data-k]').forEach(x => x.oninput = () => { const k = x.dataset.k; let v = x.value; if (x.type === 'number') v = v === '' ? (k === 'h' ? undefined : 0) : +v; if ((k === 'role' || k === 'ifField') && !v) v = undefined; el[k] = v; upd(); if (k === 'text') refreshListText(); });
     box.querySelectorAll('[data-c]').forEach(x => x.onchange = () => { el[x.dataset.c] = x.checked; upd(); });
-    box.querySelectorAll('[data-r]').forEach(x => x.oninput = () => { const k = x.dataset.r; el[k] = +x.value; const lb = box.querySelector('#rv_' + k); if (lb) lb.textContent = x.value + ({ thick: ' มม.', angle: '°', size: ' pt', y: ' มม.' }[k] || ''); upd(); });
+    box.querySelectorAll('[data-r]').forEach(x => x.oninput = () => { const k = x.dataset.r; el[k] = +x.value; const lb = box.querySelector('#rv_' + k); if (lb) lb.textContent = x.value + ({ thick: ' มม.', angle: '°', size: ' pt', y: ' มม.', lh: ' เท่า' }[k] || ''); upd(); });
     bindPh();
     const ta = box.querySelector('textarea[data-k=text]'); if (ta) ['keyup', 'click', 'blur'].forEach(ev => ta.addEventListener(ev, () => { ta.dataset.cur = ta.selectionStart; }));
     box.querySelectorAll('[data-pos]').forEach(x => x.onclick = () => {

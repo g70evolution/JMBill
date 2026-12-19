@@ -193,7 +193,7 @@
     } else if (el.t === 'stamp') {
       const W = g.canvas.width, size = (el.size || 14) * PT * k, ang = (el.angle == null ? -28 : el.angle) * Math.PI / 180;
       const lines = fill(tpl, bill, el.text).split('\n');
-      const cy = (el.y || 60) * k, pad = 1.6 * k, hs = lines.map((ln, i) => i ? size * 0.6 * 1.3 : size * 1.2), bandH = hs.reduce((x, y) => x + y, 0) + pad * 2;
+      const cy = (el.y || 60) * k, pad = 1.6 * k, hs = lines.map((ln, i) => i ? size * 0.6 * (el.lh || 1.3) : size * 1.2), bandH = hs.reduce((x, y) => x + y, 0) + pad * 2;
       bnd = { x: 8, y: (cy - bandH / 2) / k, w: PAPER.w - 16, h: bandH / k };
       const op = el.op == null ? 0.85 : el.op;
       g.translate(W / 2, cy); g.rotate(ang);
