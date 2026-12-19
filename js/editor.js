@@ -320,7 +320,8 @@
         '<div class="ptabs">' + t.pages.map((q, i) => '<button class="ptab' + (i === E.page ? ' on' : '') + '" data-pg="' + i + '">' + esc(q.name) + ((q.at || []).indexOf('@issue') >= 0 ? ' <small>ออกบิล</small>' : '') + '</button>').join('') +
           '<button class="ptab add" id="padd" title="เพิ่มแผ่น">+ แผ่น</button><span class="sp"></span><button class="btn sm" id="pset">⚙ ตั้งค่าแผ่นนี้</button></div>' +
         (p.same ? '' : '<div class="tbar"><span class="hint">เพิ่ม</span>' + Object.keys(ELN).map(k => '<button class="tb" data-add="' + k + '" title="เพิ่ม' + ELN[k] + '"><b>' + ICON[k] + '</b>' + ELN[k] + '</button>').join('') + '</div><input type="file" id="pimg" accept="image/*" hidden>') +
-        '<div class="stage' + (E.grid !== false ? ' grid' : '') + '" id="stage"></div>' +
+        '<div class="zbar"><button class="btn sm" id="zout" title="ซูมออก (Ctrl+เลื่อนเมาส์)">−</button><button class="btn sm" id="zfit" title="พอดีหน้าจอ">' + Math.round((E.zoom || 1) * 100) + '%</button><button class="btn sm" id="zin" title="ซูมเข้า (Ctrl+เลื่อนเมาส์)">+</button></div>' +
+        '<div class="stwrap" id="stwrap"><div class="stage' + (E.grid !== false ? ' grid' : '') + '" id="stage"></div></div>' +
         '<div class="srow" style="justify-content:center;margin-top:8px"><span class="hint">ดูเป็นสถานะ</span><select id="pvst"><option value="">' + esc(t.statuses[0].name) + ' (ออกบิล)</option>' + t.statuses.slice(1).map(s => '<option' + (E.pvst === s.name ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('') + '</select>' +
         '<label class="chip sm"><input type="checkbox" id="pvreal"' + (E.useReal ? ' checked' : '') + '> ข้อมูลบิลล่าสุด</label><label class="chip sm"><input type="checkbox" id="pvgrid"' + (E.grid !== false ? ' checked' : '') + '> เส้นตาราง</label><button class="btn sm" id="ptest">🖨 ปริ้นทดสอบ</button></div>' +
         '<div class="hint" style="text-align:center;margin-top:6px">A6 105×148 มม. · ลากเพื่อย้าย · มุมขวาล่างเพื่อย่อขยาย · ปุ่มลูกศรเลื่อนทีละ 0.5 มม. · Delete ลบชิ้น</div></div>' +
@@ -330,6 +331,9 @@
     body.querySelectorAll('[data-el]').forEach(x => x.onclick = () => { E.sel = +x.dataset.el; const e = els[E.sel]; if (e.t === 'stamp' && e.status && e.status.length && e.status.indexOf(E.pvst) < 0) E.pvst = e.status[0]; drawPrint(body, t); });
     $q('#padd').onclick = () => { t.pages.push({ id: uid('p'), name: 'แผ่นใหม่', at: [], els: [] }); E.page = t.pages.length - 1; E.sel = -1; dirty(); drawPrint(body, t); };
     $q('#pset').onclick = () => pageSet(t, p, body);
+    const zoom = z => { E.zoom = Math.max(0.5, Math.min(4, Math.round(z * 4) / 4)); $q('#zfit').textContent = Math.round(E.zoom * 100) + '%'; drawStage(body, t, p); };
+    $q('#zin').onclick = () => zoom((E.zoom || 1) + 0.25); $q('#zout').onclick = () => zoom((E.zoom || 1) - 0.25); $q('#zfit').onclick = () => zoom(1);
+    $q('#stwrap').addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoom((E.zoom || 1) + (e.deltaY < 0 ? 0.25 : -0.25)); }, { passive: false });
     $q('#pvst').onchange = e => { E.pvst = e.target.value; paint(); };
     $q('#pvreal').onchange = e => { E.useReal = e.target.checked; paint(); };
     $q('#pvgrid').onchange = e => { E.grid = e.target.checked; $q('#stage').classList.toggle('grid', E.grid); };
@@ -378,7 +382,7 @@
     p.els.push(e); E.sel = p.els.length - 1; if (k === 'stamp') E.pvst = e.status[0]; dirty(); drawPrint(body, t);
   }
   function drawStage(body, t, p) {
-    const st = body.querySelector('#stage'), wrapW = Math.min(st.parentNode.clientWidth - 24, 520), sc = Math.max(2.2, Math.min(4.6, wrapW / 105));
+    const st = body.querySelector('#stage'), wrapW = Math.min(st.parentNode.clientWidth - 24, 520), sc = Math.max(2.2, Math.min(4.6, wrapW / 105)) * (E.zoom || 1);
     st.style.width = 105 * sc + 'px'; st.style.height = 148 * sc + 'px'; st.style.backgroundSize = 5 * sc + 'px ' + 5 * sc + 'px';
     E.sc = sc; E.stage = st;
     // คลิกที่ว่าง (บนกระดาษหรือพื้นเทารอบๆ) = ยกเลิกการเลือก

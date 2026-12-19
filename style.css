@@ -182,3 +182,6 @@ input[type=range]{width:100%;accent-color:var(--c)}
 .pic.add{flex-direction:column;gap:2px;cursor:pointer}.pic.add small{font-size:11px;color:#64748b}
 .pic.add.alb{font-size:20px;border-style:dotted}
 .pvbar{margin-bottom:10px;position:sticky;top:-1px;z-index:2;background:#fff;padding:4px 0}
+.zbar{display:flex;justify-content:center;gap:4px;margin-bottom:6px}.zbar .btn{min-width:38px}
+.stwrap{overflow:auto;max-height:calc(100vh - 250px);padding:4px 0}
+.stwrap .stage{margin:0 auto}
