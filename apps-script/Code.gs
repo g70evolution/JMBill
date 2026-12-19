@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.17';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.21';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -273,8 +273,12 @@ const API = {
     if (row < 0) { sh.appendRow([t.code]); row = sh.getLastRow(); }
     sh.getRange(row, 5, 1, Math.max(1, sh.getLastColumn() - 4)).clearContent();
     sh.getRange(row, 1, 1, 4 + parts.length).setValues([[t.code, t.name, new Date(), s_(d.by)].concat(parts)]);
-    syncCols_(t);
-    const lg = sh_(TAB.tlog); lg.appendRow([new Date(), t.code, s_(d.by), s_(d.note) || ('หัวข้อ ' + t.fields.length + ' · แผ่น ' + t.pages.length)]);
+    const sh2 = syncCols_(t), ren = d.ren || {}, olds = Object.keys(ren).filter(k => ren[k] && ren[k] !== k);
+    if (olds.length && sh2.getLastRow() > 2) { // เปลี่ยนชื่อสถานะ → บิลเดิมในแท็บเปลี่ยนตาม
+      const C = cols_(sh2), c = C.m['_st'];
+      if (c != null) { const rg = sh2.getRange(3, c + 1, sh2.getLastRow() - 2, 1), vv = rg.getValues(); let n = 0; vv.forEach(r => { if (ren[s_(r[0])]) { r[0] = ren[s_(r[0])]; n++; } }); if (n) rg.setValues(vv); }
+    }
+    const lg = sh_(TAB.tlog); lg.appendRow([new Date(), t.code, s_(d.by), (s_(d.note) || ('หัวข้อ ' + t.fields.length + ' · แผ่น ' + t.pages.length)) + (olds.length ? ' · เปลี่ยนชื่อสถานะ ' + olds.map(k => k + ' → ' + ren[k]).join(', ') : '')]);
     CacheService.getScriptCache().remove('cols_' + t.code);
     return t;
   }),

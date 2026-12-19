@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.20';
-  const NEED_SCRIPT = 'v0.1.17';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.21';
+  const NEED_SCRIPT = 'v0.1.21';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -484,7 +484,7 @@
     const show = () => { pv.innerHTML = ''; pages.filter(p => sel.has(p.id)).forEach(p => pv.appendChild(canv[p.id])); if (!sel.size) pv.innerHTML = '<div class="empty">เลือกแผ่นที่จะปริ้น</div>'; btn.disabled = !sel.size; btn.textContent = '🖨 ปริ้น ' + sel.size + ' แผ่น'; };
     o.querySelectorAll('[data-p]').forEach(c => c.onclick = () => { const id = c.dataset.p; sel.has(id) ? sel.delete(id) : sel.add(id); c.classList.toggle('on', sel.has(id)); show(); });
     show();
-    btn.onclick = () => R.print(pages.filter(p => sel.has(p.id)).map(p => canv[p.id]), b.no, cfg.PRINT);
+    btn.onclick = () => { R.print(pages.filter(p => sel.has(p.id)).map(p => canv[p.id]), b.no, cfg.PRINT); setTimeout(() => close(o), 400); };   // สั่งปริ้นแล้วปิดหน้านี้เอง
   }
 
   // ---------- จัดการบิล ----------

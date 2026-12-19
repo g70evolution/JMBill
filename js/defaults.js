@@ -43,7 +43,7 @@
       F('a_paid', 'ยอดรับเงิน', 'money', { at: pickF })
     ],
     statuses: [
-      { name: 'รับเครื่อง', color: '#f59e0b' }, { name: 'รออะไหล่', color: '#7c3aed' }, { name: 'กำลังซ่อม', color: '#3b82f6' },
+      { name: 'รอซ่อม', color: '#f59e0b' }, { name: 'รออะไหล่', color: '#7c3aed' }, { name: 'กำลังซ่อม', color: '#3b82f6' },
       { name: 'ซ่อมเสร็จ รอรับ', color: '#16a34a' }, { name: 'ซ่อมไม่ผ่าน รอคืน', color: '#dc2626' },
       { name: 'ลูกค้ารับแล้ว', color: '#15803d', done: true, print: ['p_back'] }, { name: 'คืนเครื่องแล้ว', color: '#6b7280', done: true, print: ['p_back'] },
       { name: 'ยกเลิก', color: '#9ca3af', done: true }

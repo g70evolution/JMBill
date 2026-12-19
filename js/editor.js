@@ -15,7 +15,7 @@
   let E = null; // สถานะของหน้าแก้
 
   function open(o) {
-    E = { o, hist: {}, list: clone(o.tpls), code: o.cur, tab: 'form', sel: -1, page: 0, pvst: '', dirty: false, isNew: {} };
+    E = { o, hist: {}, list: clone(o.tpls), code: o.cur, tab: 'form', sel: -1, page: 0, pvst: '', dirty: false, isNew: {}, stRen: {} };
     if (!E.list.find(t => t.code === E.code)) E.code = (E.list[0] || {}).code;
     let el = document.getElementById('ed'); if (el) el.remove();
     el = document.createElement('div'); el.id = 'ed'; document.body.appendChild(el);
@@ -81,7 +81,9 @@
     t.fields.forEach(f => { if (f.abbr) f.abbr = f.abbr.trim().toUpperCase(); });
     const b = document.getElementById('esave'); window.App.busy(b, 1, 'กำลังบันทึก…');
     try {
-      const r = await API.call('tplSave', { pin: E.o.pin, tpl: t, by: window.App.S.user });
+      const ren = E.stRen[t.code] || {};
+      const r = await API.call('tplSave', { pin: E.o.pin, tpl: t, by: window.App.S.user, ren });
+      if (Object.keys(ren).length) { window.App.S.bills.forEach(b => { if (b.tpl === t.code && ren[b.st]) b.st = ren[b.st]; }); delete E.stRen[t.code]; }
       E.list = E.list.map(x => x.code === r.code ? r : x); E.dirty = false; delete E.isNew[t.code];
       E.o.onSaved(r); toast('บันทึกแม่แบบ ' + r.code + ' แล้ว (ชีทปรับคอลัมน์ตามแล้ว)'); draw();
     } catch (e) { window.App.busy(b, 0); toast('บันทึกไม่สำเร็จ: ' + e.message, 5000); }
@@ -277,7 +279,9 @@
     body.querySelectorAll('[data-sn]').forEach(x => x.onchange = () => {
       const s = t.statuses[+x.dataset.sn], a = s.name, b = x.value.trim(); if (!b) { x.value = a; return; }
       s.name = b; t.fields.forEach(f => f.at = f.at.map(z => z === a ? b : z)); t.pages.forEach(p => { p.at = (p.at || []).map(z => z === a ? b : z); (p.els || []).forEach(e => { if (e.status) e.status = e.status.map(z => z === a ? b : z); }); });
-      if (t.sync && t.sync.result && t.sync.result[a] != null) { t.sync.result[b] = t.sync.result[a]; delete t.sync.result[a]; } dirty();
+      if (t.sync && t.sync.result && t.sync.result[a] != null) { t.sync.result[b] = t.sync.result[a]; delete t.sync.result[a]; }
+      if (a !== b) { const R0 = E.stRen[t.code] = E.stRen[t.code] || {}, k = Object.keys(R0).find(o => R0[o] === a) || a; R0[k] = b; if (k === b) delete R0[k]; }   // จำไว้ให้บิลเดิมในชีทเปลี่ยนชื่อสถานะตาม
+      dirty();
     });
     body.querySelectorAll('[data-sd]').forEach(x => x.onchange = () => { t.statuses[+x.dataset.sd].done = x.checked; dirty(); });
     body.querySelectorAll('[data-sp]').forEach(x => x.onchange = () => { const s = t.statuses[+x.dataset.sp]; s.print = s.print || []; const i = s.print.indexOf(x.value); x.checked ? i < 0 && s.print.push(x.value) : i >= 0 && s.print.splice(i, 1); dirty(); });

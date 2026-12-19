@@ -60,6 +60,7 @@
     tplSave: d => {
       if (PIN && d.pin !== PIN) throw new Error('รหัสแก้แม่แบบไม่ถูกต้อง');
       const D = db(); d.tpl.updated = new Date().toISOString();
+      Object.keys(d.ren || {}).forEach(o => D.bills.forEach(b => { if (b.tpl === d.tpl.code && b.st === o) b.st = d.ren[o]; }));
       D.tpls = D.tpls.filter(x => x.code !== d.tpl.code).concat([d.tpl]).sort((a, b) => a.code < b.code ? -1 : 1); put(D); return d.tpl;
     },
     tplDel: d => { if (PIN && d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); const D = db(); D.tpls = D.tpls.filter(x => x.code !== d.code); put(D); return true; },
