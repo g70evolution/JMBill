@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.28';
+  const VERSION = 'v0.1.29';
   const NEED_SCRIPT = 'v0.1.21';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -619,5 +619,6 @@
   function formPreview(root, t, stage) { const st = newForm(t), list = fieldsFor(t, stage); root.innerHTML = list.map(f => fieldHtml(t, f, st)).join('') || '<div class="hint">ไม่มีหัวข้อที่กรอกตอนนี้</div>'; bindFields(root, t, st, list); }
   window.App = { S, toast, ov, close, esc, busy, draw, tpl, formPreview };
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  document.addEventListener('gesturestart', e => e.preventDefault());   // กันซูมสองนิ้วบน iPhone (iPhone ไม่สนค่าใน viewport) · แตะสองครั้งกันด้วย touch-action ใน CSS
   document.addEventListener('DOMContentLoaded', boot);
 })();

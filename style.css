@@ -1,6 +1,6 @@
 :root{--c:#ea580c;--bg:#f6f7fb;--line:#e5e7eb;--mut:#6b7280;--ok:#16a34a;--bad:#dc2626;--top:52px;--nav:60px}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:var(--bg);font-family:'Sarabun','Noto Sans Thai',sans-serif;color:#111;font-size:15px;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);font-family:'Sarabun','Noto Sans Thai',sans-serif;color:#111;font-size:15px;-webkit-tap-highlight-color:transparent;touch-action:pan-x pan-y}
 button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
 input,select,textarea{font:inherit}
 [hidden]{display:none!important}
