@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.32';
+  const VERSION = 'v0.1.33';
   const NEED_SCRIPT = 'v0.1.32';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -156,6 +156,11 @@
   }
   function fieldsFor(t, stage) { return t.fields.filter(f => stage === '*' ? true : f.at.indexOf(stage) >= 0); }
   function remembered(t, f) { const s = new Set(); S.bills.filter(b => b.tpl === t.code).slice(-400).forEach(b => { const x = b.v[f.id]; if (x && typeof x === 'string') s.add(x); }); return [...s].slice(-60); }
+  // หลายหัวข้อในบรรทัดเดียว: f.inl = อยู่บรรทัดเดียวกับหัวข้อก่อนหน้า · f.fw = สัดส่วนความกว้าง (ค่าเริ่ม 1)
+  function rowsHtml(t, list, st) {
+    const rows = []; list.forEach((f, i) => { if (!i || !f.inl) rows.push([]); rows[rows.length - 1].push(f); });
+    return rows.map(r => r.length < 2 ? fieldHtml(t, r[0], st) : '<div class="frow" style="grid-template-columns:' + r.map(f => (f.fw || 1) + 'fr').join(' ') + '">' + r.map(f => fieldHtml(t, f, st)).join('') + '</div>').join('');
+  }
   function fieldHtml(t, f, st) {
     const v = st.v[f.id], id = 'f_' + f.id, req = f.req || f.reqIf ? ' <i>*</i>' : '';
     let h = '<div class="f" data-f="' + f.id + '"><label for="' + id + '">' + esc(f.label) + req + '</label>';
@@ -397,8 +402,8 @@
     const editing = !!form.bill, list = editing ? fieldsFor(t, '*') : fieldsFor(t, '@issue');
     const issueF = list.filter(f => f.at.indexOf('@issue') >= 0), laterF = list.filter(f => f.at.indexOf('@issue') < 0);
     m.innerHTML = (editing ? '<div class="warn">กำลังแก้ไขบิล <b>' + esc(form.bill.no) + '</b> <button class="btn sm" id="cancelEdit">ยกเลิกแก้ไข</button></div>' : '<div class="nextno">ผู้ออกบิล: ' + esc(S.user || '-') + ' · เลขบิลถัดไป <b id="nxno">' + esc(rsvGet(t.code) || 'JMB' + t.code + '…') + '</b></div>') +
-      '<form id="frm" autocomplete="off">' + issueF.map(f => fieldHtml(t, f, form)).join('') +
-      (laterF.length ? '<div class="sec">หัวข้อที่กรอกตอนเปลี่ยนสถานะ</div>' + laterF.map(f => fieldHtml(t, f, form)).join('') : '') +
+      '<form id="frm" autocomplete="off">' + rowsHtml(t, issueF, form) +
+      (laterF.length ? '<div class="sec">หัวข้อที่กรอกตอนเปลี่ยนสถานะ</div>' + rowsHtml(t, laterF, form) : '') +
       '</form><div class="bar"><button class="btn" id="clr">' + (editing ? 'ยกเลิก' : 'ล้าง') + '</button><button class="btn p" id="sv">' + (editing ? 'บันทึกการแก้ไข' : 'บันทึก + ดูบิล') + '</button></div>';
     const root = $('frm'); bindFields(root, t, form, list);
     if (!editing) rsvEnsure(t.code);
@@ -610,7 +615,7 @@
     list.forEach(f => { if (f.copyFrom && (fs.v[f.id] == null || fs.v[f.id] === '')) fs.v[f.id] = b.v[f.copyFrom] || ''; if (f.def && (fs.v[f.id] == null || fs.v[f.id] === '')) fs.v[f.id] = defVal(f); });
     const s = sumOf(t, b);
     const o = ov('<h3>' + esc(stName) + ' · ' + esc(b.no) + '<button class="x" data-close>✕</button></h3><div class="kv">' + esc([s.name, s.tel].filter(Boolean).join(' · ')) + '<br>' + esc([s.item, s.sym].filter(Boolean).join(' · ')) + (s.amt ? ' · ' + esc(s.amtL) + ' ' + esc(s.amt) : '') + '</div>' +
-      '<form id="sf">' + list.map(f => fieldHtml(t, f, fs)).join('') + '<div class="f"><label>หมายเหตุการเปลี่ยนสถานะ</label><input type="text" id="snote"></div></form>' +
+      '<form id="sf">' + rowsHtml(t, list, fs) + '<div class="f"><label>หมายเหตุการเปลี่ยนสถานะ</label><input type="text" id="snote"></div></form>' +
       '<div class="row"><button class="btn" data-close>ยกเลิก</button><button class="btn g" id="sok">✓ บันทึก' + ((st.print || []).length ? ' + ปริ้น' : '') + '</button></div>');
     const root = o.querySelector('#sf'); bindFields(root, t, fs, list); root.onsubmit = e => e.preventDefault();
     o.querySelector('#sok').onclick = async () => {
@@ -660,7 +665,7 @@
   }
 
   // ตัวอย่างฟอร์มในหน้าแก้แม่แบบ (กดเล่นได้ ไม่บันทึก)
-  function formPreview(root, t, stage) { const st = newForm(t), list = fieldsFor(t, stage); root.innerHTML = list.map(f => fieldHtml(t, f, st)).join('') || '<div class="hint">ไม่มีหัวข้อที่กรอกตอนนี้</div>'; bindFields(root, t, st, list); }
+  function formPreview(root, t, stage) { const st = newForm(t), list = fieldsFor(t, stage); root.innerHTML = rowsHtml(t, list, st) || '<div class="hint">ไม่มีหัวข้อที่กรอกตอนนี้</div>'; bindFields(root, t, st, list); }
   window.App = { S, toast, ov, close, esc, busy, draw, tpl, formPreview };
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   document.addEventListener('gesturestart', e => e.preventDefault());   // กันซูมสองนิ้วบน iPhone (iPhone ไม่สนค่าใน viewport) · แตะสองครั้งกันด้วย touch-action ใน CSS
