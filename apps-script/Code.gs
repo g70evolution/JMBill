@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.21';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.32';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -393,6 +393,11 @@ function ymdBE_(iso) { // 'yyyy-MM-dd' (ค.ศ.) -> Date ที่ปีเป�
   return Utilities.parseDate(y + '-' + m + '-' + dd, TZ, 'yyyy-M-d');
 }
 function hm_(row) { const m = {}; row.forEach((h, i) => { if (h !== '' && !(h in m)) m[h] = i; }); return m; }
+// เลขมากสุดใน ~300 แถวล่าสุดของคอลัมน์ (col เริ่ม 0) · แอปหลักจองเลขล่วงหน้าแล้วอาจเขียนแถวไม่เรียงเลข จึงไม่ใช้แค่แถวล่าสุด
+function maxNum_(sh, col, n) {
+  const last = sh.getLastRow(); if (last < 2) return 0; const k = Math.min(n || 300, last - 1);
+  return sh.getRange(last - k + 1, (col || 0) + 1, k, 1).getValues().reduce((m, r) => Math.max(m, parseInt(String(r[0]).replace(/\D/g, ''), 10) || 0), 0);
+}
 function lastNum_(sh) { const n = sh.getLastRow(); if (n < 2) return 0; return parseInt(String(sh.getRange(n, 1).getValue()).replace(/\D/g, ''), 10) || 0; }
 function trySync_(t, sh, b, manual) {
   let ref = '';
@@ -416,19 +421,19 @@ function syncPawn_(t, b) {
   }
   if (!cid && idc.length !== 13) cid = nameId || (nameNo ? cv[nameNo][K['รหัสลูกค้า']] : '');
   if (!cid) {
-    cid = 'C-' + pad_(lastNum_(cs) + 1, 6);
+    cid = 'C-' + pad_(maxNum_(cs, K['รหัสลูกค้า']) + 1, 6);
     const nr = []; Object.keys(K).forEach(k => nr[K[k]] = '');
     nr[K['รหัสลูกค้า']] = cid; nr[K['เลขบัตรประชาชน']] = idc; nr[K['ชื่อ']] = name; nr[K['นามสกุล']] = sur; nr[K['เบอร์โทร']] = v('เบอร์โทร');
     cs.appendRow(nr); cs.getRange(cs.getLastRow(), K['เลขบัตรประชาชน'] + 1).setNumberFormat('@').setValue(idc);
   }
-  const H = hm_(ps.getRange(1, 1, 1, ps.getLastColumn()).getValues()[0]), pid = 'P-' + pad_(lastNum_(ps) + 1, 6), dt = ymdBE_(b.v[(t.fields.filter(f => f.type === 'date')[0] || {}).id]);
+  const H = hm_(ps.getRange(1, 1, 1, ps.getLastColumn()).getValues()[0]), pid = 'P-' + pad_(maxNum_(ps, H['รหัสสัญญา']) + 1, 6), dt = ymdBE_(b.v[(t.fields.filter(f => f.type === 'date')[0] || {}).id]);
   const r = []; Object.keys(H).forEach(k => r[H[k]] = '');
   r[H['รหัสสัญญา']] = pid; r[H['วันที่รับ']] = dt; r[H['เวลา']] = Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'); r[H['รหัสลูกค้า']] = cid; r[H['ชื่อ']] = name; r[H['นามสกุล']] = sur;
   r[H['ยี่ห้อ']] = v('ยี่ห้อ').toUpperCase(); r[H['รุ่น']] = v('รุ่น').toUpperCase(); r[H['ตำหนิ']] = v('ตำหนิ'); r[H['ยอดตอนรับ']] = amt; r[H['ยอดปัจจุบัน']] = amt;
   r[H['ต่อดอก(งวด)']] = 0; r[H['แถม(งวด)']] = 0; r[H['สถานะ']] = 'อยู่ในสัญญา'; r[H['หมายเหตุ']] = v('หมายเหตุ') || ('บิล ' + b.no);
   ps.appendRow(r); const lr = ps.getLastRow();
   ps.getRange(lr, H['วันที่รับ'] + 1).setNumberFormat('dd/mm/yyyy'); ps.getRange(lr, H['เวลา'] + 1).setNumberFormat('hh:mm');
-  const eid = 'E-' + pad_(lastNum_(es) + 1, 6);
+  const eid = 'E-' + pad_(maxNum_(es, 0) + 1, 6);
   es.appendRow([eid, pid, dt, Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'), 'รับจำนำ', amt, '', 'บิล ' + b.no, 'แอปบิล:' + b.by, '', '']);
   const er = es.getLastRow(); es.getRange(er, 3).setNumberFormat('dd/mm/yyyy'); es.getRange(er, 4).setNumberFormat('hh:mm');
   return pid;
