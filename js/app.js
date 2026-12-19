@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.19';
+  const VERSION = 'v0.1.20';
   const NEED_SCRIPT = 'v0.1.17';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -472,8 +472,8 @@
   async function preview(b, pageIds) {
     const t = tpl(b.tpl), pages = t.pages;
     let sel = new Set(pageIds && pageIds.length ? pageIds : pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id));
-    const o = ov('<h3>บิล ' + esc(b.no) + ' <button class="x" data-close>✕</button></h3><div class="pgchips">' + pages.map(p => '<button class="chip sm' + (sel.has(p.id) ? ' on' : '') + '" data-p="' + p.id + '">' + esc(p.name) + '</button>').join('') +
-      '</div><div class="pv" id="pv"><div class="loading">กำลังเตรียมบิล…</div></div><div class="row"><button class="btn" data-close>ปิด</button><button class="btn g" id="prn" disabled>🖨 ปริ้น</button></div><div class="hint" style="margin-top:8px">' +
+    const o = ov('<h3>บิล ' + esc(b.no) + ' <button class="x" data-close>✕</button></h3><div class="row pvbar"><button class="btn" data-close>ปิด</button><button class="btn g" id="prn" disabled>🖨 ปริ้น</button></div><div class="pgchips">' + pages.map(p => '<button class="chip sm' + (sel.has(p.id) ? ' on' : '') + '" data-p="' + p.id + '">' + esc(p.name) + '</button>').join('') +
+      '</div><div class="pv" id="pv"><div class="loading">กำลังเตรียมบิล…</div></div><div class="hint" style="margin-top:8px">' +
       (R.method(cfg.PRINT) === 'pdf' ? 'iPhone: กดปริ้นแล้วเลือก "พิมพ์" ในหน้าแชร์ · ต้องตั้ง Paper Size ที่เครื่อง Brother เป็น A6' : 'เลือกเครื่อง Brother และกระดาษ A6 ในหน้าต่างปริ้น · ระยะขอบ: ไม่มี') + '</div>');
     const ids = []; Object.values(b.img || {}).forEach(a => ids.push(...a));
     await R.prepare(t, IMGCACHE);
