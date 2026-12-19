@@ -472,6 +472,8 @@
     if (el.t !== 'stripe' && el.t !== 'stamp') h += '<div class="grid2">' + num('x', 'X (มม.)') + num('y', 'Y (มม.)') + num('w', 'กว้าง (มม.)') + (el.t === 'line' ? '<div></div>' : num('h', el.t === 'text' ? 'สูง (ว่าง = อัตโนมัติ)' : 'สูง (มม.)')) + '</div>';
     if (el.t !== 'stamp' && el.t !== 'stripe') h += '<div class="f"><label>แสดงเมื่อหัวข้อนี้มีค่า</label><select data-k="ifField"><option value="">แสดงเสมอ</option>' + t.fields.map(f => '<option' + (el.ifField === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select><div class="hint">เช่น ช่องติ้ก หรือรหัสหน้าจอ (ไม่มีรหัส = ไม่แสดง)</div></div>';
     if (el.t !== 'stamp' && el.t !== 'stripe') h += rng('op', 'ความเข้ม-ใส', 0.1, 1, 0.05, 1);
+    const dest = t.pages.filter(q => q !== p && !q.same);
+    if (dest.length) h += '<div class="f" style="margin-top:8px"><label>คัดลอกชิ้นนี้ไปแผ่นอื่น (ตำแหน่ง/รูปแบบเดียวกัน)</label><div class="chips">' + dest.map(q => '<button class="chip sm" data-cpto="' + q.id + '">→ ' + esc(q.name) + '</button>').join('') + (dest.length > 1 ? '<button class="chip sm" data-cpto="*">→ ทุกแผ่น</button>' : '') + '</div></div>';
     h += '<div class="row" style="margin-top:8px"><button class="btn sm" id="edup">ทำซ้ำ</button><button class="btn sm" id="eup">ไว้ข้างหน้า</button><button class="btn sm r" id="edel">ลบชิ้นนี้</button></div>';
     box.innerHTML = h;
     const upd = () => { dirty(); paint(); };
@@ -486,6 +488,11 @@
       if (k === 'fw') { el.x = A.l; el.w = r2(A.r - A.l); }
       if (k === 't') el.y = A.t; if (k === 'b') el.y = r2(A.b - hh); if (k === 'm' || k === 'ct') el.y = r2((A.t + A.b - hh) / 2);
       dirty(); paint(); refreshProps();
+    });
+    box.querySelectorAll('[data-cpto]').forEach(x => x.onclick = () => {
+      const to = x.dataset.cpto === '*' ? dest : dest.filter(q => q.id === x.dataset.cpto);
+      to.forEach(q => { q.els = q.els || []; const same = q.els.findIndex(e => JSON.stringify(e) === JSON.stringify(el)); if (same < 0) q.els.push(clone(el)); });
+      dirty(); drawPrint(document.getElementById('ebody'), t); toast('คัดลอกไป ' + to.map(q => q.name).join(', ') + ' แล้ว');
     });
     box.querySelectorAll('[data-al]').forEach(x => x.onclick = () => { el.align = x.dataset.al; upd(); refreshProps(); });
     box.querySelectorAll('[data-nobg]').forEach(x => x.onclick = () => { delete el.bg; upd(); refreshProps(); });
