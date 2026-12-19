@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.13';
+  const VERSION = 'v0.1.14';
   const NEED_SCRIPT = 'v0.1.11';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -172,7 +172,7 @@
       case 'image': {
         const list = st.img[f.id] || [], max = f.max || 4;
         h += '<div class="pics">' + list.map((p, i) => '<div class="pic" data-i="' + i + '" style="background-image:url(' + esc(p.data || FILES[p.id] || '') + ')">' + (p.id && !FILES[p.id] ? '<span class="hint" style="padding:6px;display:block">รูปเดิม</span>' : '') + '<span class="x">✕</span></div>').join('') +
-          (list.length < max ? '<label class="pic add">📷<input type="file" accept="image/*" hidden ' + (max - list.length > 1 ? 'multiple' : '') + '></label>' : '') + '</div><div class="hint">' + list.length + '/' + max + ' รูป' + (f.abbr ? ' · ชื่อไฟล์ …_' + esc(f.abbr) + '1_…' : '') + '</div>';
+          (list.length < max ? '<label class="pic add">📷<small>ถ่ายรูป</small><input type="file" accept="image/*" capture="environment" hidden></label><label class="pic add alb">🖼<small>อัลบั้ม</small><input type="file" accept="image/*" hidden ' + (max - list.length > 1 ? 'multiple' : '') + '></label>' : '') + '</div><div class="hint">' + list.length + '/' + max + ' รูป' + (f.abbr ? ' · ชื่อไฟล์ …_' + esc(f.abbr) + '1_…' : '') + '</div>';
         break;
       }
       case 'passcode': {
@@ -212,8 +212,7 @@
         });
         if (inp) inp.oninput = () => { if (f.type === 'select' && inp.value) box.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); readField(box, f, st); refreshReq(root, t, st, list); };
       } else if (f.type === 'image') {
-        const fi = box.querySelector('input[type=file]');
-        if (fi) fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { const d = await shrink(file); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); };
+        box.querySelectorAll('input[type=file]').forEach(fi => fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { const d = await shrink(file); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); });
         box.querySelectorAll('.pic .x').forEach(x => x.onclick = e => { e.preventDefault(); const i = +x.parentNode.dataset.i; st.img[f.id].splice(i, 1); rerenderField(root, t, st, list, f); });
       } else if (f.type === 'passcode') {
         box.querySelectorAll('[data-pm]').forEach(c => c.onclick = () => { const pc = parsePass(st.v[f.id]), m = c.dataset.pm; st.v[f.id] = m === 'ไม่มีรหัส' ? m : (pc.m === m ? st.v[f.id] : m + ': '); rerenderField(root, t, st, list, f); const i = root.querySelector('#f_' + f.id); if (i) i.focus(); });
