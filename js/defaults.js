@@ -19,7 +19,7 @@
     code: 'A', name: 'ซ่อม', color: '#dc2626', manage: true,
     fields: [
       F('a_date', 'วันที่รับเครื่อง', 'date', { def: 'today', req: true }),
-      F('a_name', 'ชื่อลูกค้า', 'text', { req: true, remember: true }),
+      F('a_name', 'ชื่อลูกค้า', 'text', { req: true }),
       F('a_tel', 'เบอร์โทร', 'phone', { req: true }),
       F('a_mdl', 'ยี่ห้อ-รุ่น', 'model', { req: true }),
       F('a_pass', 'รหัสหน้าจอ', 'passcode'),
