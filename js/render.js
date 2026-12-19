@@ -79,6 +79,23 @@
   // ตัดบรรทัดภาษาไทย (ไม่มีช่องว่าง) ด้วย Intl.Segmenter
   const seg = (typeof Intl !== 'undefined' && Intl.Segmenter) ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
   function words(s) { return seg ? [...seg.segment(s)].map(x => x.segment) : s.split(/(\s+)/); }
+  // ข้อความยาวเกิน: el.fit = 'auto' (ค่าเริ่ม: ย่อตัวอักษรให้อยู่ในจำนวนบรรทัดที่ออกแบบไว้ แล้วตัด …) | 'wrap' (ขึ้นบรรทัดใหม่ ดันลงล่าง) | 'cut' (ตัด …)
+  // จำนวนบรรทัดที่ออกแบบ = บรรทัดของข้อความในแม่แบบเมื่อไม่มีค่าในช่อง · กรอบที่ตั้งความสูง = เท่าที่สูงพอ
+  function fitLines(g, el, tpl, bill, size, maxW, maxL) {
+    const font = s => (el.bold ? 'bold ' : '') + s + 'px ' + FONT, mode = el.fit || 'auto';
+    const filled = fill(tpl, bill, el.text, el.hideEmpty).split('\n');
+    if (mode === 'wrap') { const out = []; filled.forEach(p => wrap(g, p, maxW).forEach(t => out.push({ t, s: size }))); return out; }
+    const design = String(el.text || '').split('\n'), out = [];
+    filled.forEach((par, pi) => {
+      const raw = el.hideEmpty ? '' : (design[pi] || '').replace(/\{[^{}]*\}/g, '');
+      let want = Math.max(1, raw ? wrap(g, raw, maxW).length : 1), s = size, ls = wrap(g, par, maxW);
+      if (ls.length > want && mode === 'auto') { while (ls.length > want && s > size * 0.62) { s *= 0.94; g.font = font(s); ls = wrap(g, par, maxW); } }
+      if (ls.length > want) { ls = ls.slice(0, want); let t = ls[want - 1]; while (t.length > 1 && g.measureText(t + '…').width > maxW) t = t.slice(0, -1); ls[want - 1] = t + '…'; }
+      ls.forEach(t => out.push({ t, s })); g.font = font(size);
+    });
+    if (maxL && out.length > maxL) { const o = out.slice(0, maxL), L = o[maxL - 1]; g.font = font(L.s); let t = L.t.replace(/…$/, ''); while (t.length > 1 && g.measureText(t + '…').width > maxW) t = t.slice(0, -1); L.t = t + '…'; g.font = font(size); return o; }
+    return out;
+  }
   function wrap(g, text, maxW) {
     const out = [];
     String(text).split('\n').forEach(par => {
@@ -147,13 +164,13 @@
     if (el.t === 'text') {
       const size = (el.size || 9) * PT * k, lh = size * (el.lh || 1.35), pad = el.border || el.bg ? 1 * k : 0;
       g.font = (el.bold ? 'bold ' : '') + size + 'px ' + FONT; g.textBaseline = 'top';
-      const lines = wrap(g, fill(tpl, bill, el.text, el.hideEmpty), w - pad * 2);
+      const lines = fitLines(g, el, tpl, bill, size, w - pad * 2, el.h ? Math.max(1, Math.floor((h - pad * 2) / lh + 0.01)) : 0);
       const hh = el.h ? h : lines.length * lh + pad * 2;
       if (el.bg) { g.fillStyle = el.bg; g.fillRect(x, y, w, hh); }
       if (el.border) { g.strokeStyle = el.color || '#111'; g.lineWidth = (el.bw || 0.35) * k; g.strokeRect(x, y, w, hh); }
       g.fillStyle = el.color || '#111'; g.textAlign = el.align === 'c' ? 'center' : el.align === 'r' ? 'right' : 'left';
       const tx = el.align === 'c' ? x + w / 2 : el.align === 'r' ? x + w - pad : x + pad;
-      lines.forEach((ln, i) => g.fillText(ln, tx, y + pad + i * lh + size * 0.08));
+      lines.forEach((ln, i) => { if (ln.s !== size) g.font = (el.bold ? 'bold ' : '') + ln.s + 'px ' + FONT; g.fillText(ln.t, tx, y + pad + i * lh + size * 0.08 + (size - ln.s) * 0.5); if (ln.s !== size) g.font = (el.bold ? 'bold ' : '') + size + 'px ' + FONT; });
       bnd.h = hh / k;
     } else if (el.t === 'line') {
       g.strokeStyle = el.color || '#111'; g.lineWidth = (el.bw || 0.3) * k;

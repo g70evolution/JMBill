@@ -509,6 +509,7 @@
     let h = '<h4>ชิ้นที่เลือก: ' + ELN[el.t] + '</h4>';
     { const mm = mainMiss(t, el); if (mm.length) h += '<div class="mwarn">⚠ ช่องนี้ส่งจากแอปหลักไม่ได้: <b>' + esc(mm.join(', ')) + '</b><br>ปริ้นจากแอปหลักจะเว้นว่าง (ปริ้นจากแอปบิลแสดงปกติ)</div>'; }
     if (el.t === 'text') h += '<div class="f"><label>ข้อความ (Enter = ขึ้นบรรทัด)</label><textarea data-k="text" rows="4">' + esc(el.text) + '</textarea></div>' + phChips + '<div class="grid2">' + num('size', 'ขนาดอักษร (pt)', 0.5, 4, 40) + '<div></div></div>' + rng('lh', 'ระยะห่างระหว่างบรรทัด', 0.9, 2.5, 0.05, 1.35, ' เท่า') +
+      '<div class="f"><label>ถ้าข้อความยาวเกิน</label><select data-k="fit"><option value="">ย่อตัวอักษรให้พอดีบรรทัด (แนะนำ)</option><option value="wrap"' + (el.fit === 'wrap' ? ' selected' : '') + '>ขึ้นบรรทัดใหม่ (ดันลงล่าง)</option><option value="cut"' + (el.fit === 'cut' ? ' selected' : '') + '>ตัดท้ายเป็น …</option></select></div>' +
       '<div class="f"><label>ตัวอักษรในกล่อง</label><div class="chips">' + chk('bold', 'ตัวหนา') + chk('border', 'กรอบ') + ['l', 'c', 'r'].map(a => '<button class="chip sm' + ((el.align || 'l') === a ? ' on' : '') + '" data-al="' + a + '">' + { l: '⫷ ซ้าย', c: '☰ กลาง', r: '⫸ ขวา' }[a] + '</button>').join('') + '</div></div>' +
       '<div class="grid2">' + col('color', 'สีตัวอักษร', '#111111') + '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div></div>' +
       '<div class="f"><label>บทบาท</label><select data-k="role"><option value="">ทั่วไป</option><option value="title"' + (el.role === 'title' ? ' selected' : '') + '>หัวเรื่อง (แผ่นที่ "เหมือนแผ่นนี้" เปลี่ยนข้อความได้)</option><option value="head"' + (el.role === 'head' ? ' selected' : '') + '>หัวบิล</option></select></div>' +
@@ -551,7 +552,7 @@
     h += '<div class="row" style="margin-top:8px"><button class="btn sm" id="edup">ทำซ้ำ</button><button class="btn sm" id="eup">ไว้ข้างหน้า</button><button class="btn sm r" id="edel">ลบชิ้นนี้</button></div>';
     box.innerHTML = h;
     const upd = () => { dirty(); paint(); };
-    box.querySelectorAll('[data-k]').forEach(x => x.oninput = () => { const k = x.dataset.k; let v = x.value; if (x.type === 'number') v = v === '' ? (k === 'h' ? undefined : 0) : +v; if ((k === 'role' || k === 'ifField' || k === 'ifPaid') && !v) v = undefined; el[k] = v; upd(); if (k === 'text') refreshListText(); });
+    box.querySelectorAll('[data-k]').forEach(x => x.oninput = () => { const k = x.dataset.k; let v = x.value; if (x.type === 'number') v = v === '' ? (k === 'h' ? undefined : 0) : +v; if ((k === 'role' || k === 'ifField' || k === 'ifPaid' || k === 'fit') && !v) v = undefined; el[k] = v; upd(); if (k === 'text') refreshListText(); });
     box.querySelectorAll('[data-c]').forEach(x => x.onchange = () => { el[x.dataset.c] = x.checked; upd(); });
     box.querySelectorAll('[data-r]').forEach(x => x.oninput = () => { const k = x.dataset.r; el[k] = +x.value; const lb = box.querySelector('#rv_' + k); if (lb) lb.textContent = x.value + ({ thick: ' มม.', angle: '°', size: ' pt', y: ' มม.', lh: ' เท่า' }[k] || ''); upd(); });
     bindPh();
