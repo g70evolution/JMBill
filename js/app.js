@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.54';
+  const VERSION = 'v0.1.55';
   const NEED_SCRIPT = 'v0.1.54';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -489,10 +489,11 @@
       if (bs.length) h += '<div class="hint">ยี่ห้อ</div><div class="chips">' + bs.map(b => chip('data-b="' + esc(b) + '"', b, 0, R.optColor(f, b))).join('') + '</div>';
     } else {
       let ms = MODELS.filter(r => String(r[0]).toUpperCase() === B).map(r => [String(r[1]).toUpperCase(), +r[2] || 0]);
+      const has = !M || ms.some(r => r[0] === M);   // พิมพ์/เลือกรุ่นที่มีอยู่แล้ว = ไม่ต้องเตือน "ไม่พบ"
       if (M) ms = ms.filter(r => r[0].indexOf(M) >= 0 && r[0] !== M);
       ms.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
       const all = ms.length, show = st.mOpen ? ms : ms.slice(0, 24);
-      h += '<div class="hint">รุ่นของ ' + esc(B) + (M && !all ? ' · ไม่พบในรายการ จะเพิ่มเป็นรุ่นใหม่' : '') + '</div><div class="chips">' + show.map(r => chip('data-m="' + esc(r[0]) + '"', r[0], r[1])).join('') +
+      h += '<div class="hint">รุ่นของ ' + esc(B) + (!has && !all ? ' · ไม่พบในรายการ จะเพิ่มเป็นรุ่นใหม่' : '') + '</div><div class="chips">' + show.map(r => chip('data-m="' + esc(r[0]) + '"', r[0], r[1])).join('') +
         (all > show.length ? chip('data-all="1"', 'ดูทั้งหมด (' + all + ')', 0) : '') + '</div>';
     }
     box.querySelector('.mchips').innerHTML = h;
