@@ -16,11 +16,10 @@ const CFG = {
   REPAIR_ID: '1k0GQvN0iW1-gq7tn2CSs1SKJpVHF8pv6wUYiAdH-zW8',
   REPAIR_PHOTO_FOLDER_ID: '1IYWfhPTafWirkJRoXwgkAScnoPz_Fen1',
   PRICE_ID: '1ZhSyYLVBMYrJAPubSB81VDJmfpNeMSa7eq_k9v3i5UE',   // ไฟล์ "สรุปถามตอบ" (ราคาซ่อมแนะนำ) · เว้นว่าง = ไม่ดึงราคา
-  PRICE_GID: 2025987347,         // แท็บ สรุปซ่อม (ถ้าหาไม่เจอใช้ชื่อแท็บ PRICE_TAB)
-  PRICE_TAB: 'สรุปซ่อม',
+  PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.11';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.17';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -303,8 +302,9 @@ const API = {
     if (!CFG.PRICE_ID) return {};
     const c = CacheService.getScriptCache(), hit = !d.force && c.get('prices'); if (hit) return JSON.parse(hit);
     const ss = SpreadsheetApp.openById(CFG.PRICE_ID);
-    const sh = ss.getSheets().filter(x => x.getSheetId() === CFG.PRICE_GID)[0] || ss.getSheetByName(CFG.PRICE_TAB);
-    if (!sh || sh.getLastRow() < 2) return {};
+    const sh = ss.getSheetByName(CFG.PRICE_TAB);
+    if (!sh) throw new Error('ไม่พบแท็บ ' + CFG.PRICE_TAB + ' ในไฟล์ราคาซ่อม');
+    if (sh.getLastRow() < 2) return {};
     const v = sh.getDataRange().getValues(), H = hm_(v[0]), out = {};
     const need = ['ยี่ห้อ', 'รุ่น', 'อาการ']; need.forEach(k => { if (H[k] == null) throw new Error('แท็บราคาซ่อมไม่มีคอลัมน์ ' + k); });
     const num = x => Number(String(x).replace(/,/g, '')) || 0;

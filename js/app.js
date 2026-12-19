@@ -1,11 +1,12 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.16';
-  const NEED_SCRIPT = 'v0.1.11';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.17';
+  const NEED_SCRIPT = 'v0.1.17';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const S = { tpls: [], bills: [], cur: localStorage.getItem('jmb.cur') || 'A', view: 'issue', user: localStorage.getItem('jmb.user') || '', since: '', loaded: false };
+  let PRICE_ERR = '';
   let PRICES = {}; try { PRICES = JSON.parse(localStorage.getItem('jmb.prices') || '{}'); } catch (e) {}
   let MODELS = []; try { MODELS = JSON.parse(localStorage.getItem('jmb.models') || '[]'); } catch (e) {}
   const FILES = {};      // id -> dataURL (รูปที่โหลดมาแล้ว)
@@ -77,7 +78,7 @@
     } catch (e) { S.loaded = true; draw(); toast('โหลดข้อมูลไม่สำเร็จ: ' + e.message, 4000); }
   }
   async function loadModels() {
-    if (S.tpls.some(t => t.fields.some(f => f.sug))) API.call('prices').then(p => { if (p && typeof p === 'object') { PRICES = p; localStorage.setItem('jmb.prices', JSON.stringify(p)); document.querySelectorAll('.mchips').forEach(x => { const i = x.parentNode.querySelector('.mm'); if (i) i.dispatchEvent(new Event('input')); }); } }).catch(() => {});
+    if (S.tpls.some(t => t.fields.some(f => f.sug))) API.call('prices').then(p => { if (p && typeof p === 'object') { PRICES = p; PRICE_ERR = ''; localStorage.setItem('jmb.prices', JSON.stringify(p)); document.querySelectorAll('.mchips').forEach(x => { const i = x.parentNode.querySelector('.mm'); if (i) i.dispatchEvent(new Event('input')); }); } }).catch(e => { PRICE_ERR = e.message; });
     if (!S.tpls.some(t => t.fields.some(f => f.type === 'model'))) return;
     try { const m = await API.call('models'); if (Array.isArray(m)) { MODELS = m; localStorage.setItem('jmb.models', JSON.stringify(m)); document.querySelectorAll('.mchips').forEach(x => { const i = x.parentNode.querySelector('.mm'); if (i) i.dispatchEvent(new Event('input')); }); } } catch (e) {}
   }
@@ -277,6 +278,7 @@
       const box = root.querySelector('[data-f="' + f.id + '"]'); if (!box) return;
       const inp = box.querySelector('#f_' + f.id), hint = box.querySelector('.psug'), r = priceCalc(t, st, f);
       if (!r) { hint.hidden = true; return; }
+      if (PRICE_ERR && !Object.keys(PRICES).length) { hint.hidden = false; hint.textContent = 'โหลดราคาแนะนำไม่ได้: ' + PRICE_ERR; return; }
       const man = st.man && st.man[f.id];
       if (!man && r.sum) { inp.value = R.money(r.sum); readField(box, f, st); }
       hint.hidden = false;
