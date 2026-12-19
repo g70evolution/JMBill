@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.38';
+  const VERSION = 'v0.1.39';
   const NEED_SCRIPT = 'v0.1.32';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -163,7 +163,7 @@
   }
   function fieldHtml(t, f, st) {
     const v = st.v[f.id], id = 'f_' + f.id, req = f.req || f.reqIf ? ' <i>*</i>' : '';
-    let h = '<div class="f" data-f="' + f.id + '"' + (f.noLabel ? ' title="' + esc(f.label) + '"' : '') + '><label for="' + id + '"' + (f.noLabel ? ' hidden' : '') + '>' + esc(f.label) + req + '</label>';
+    let h = '<div class="f' + (f.type === 'image' ? ' fimg' : '') + '" data-f="' + f.id + '"' + (f.noLabel ? ' title="' + esc(f.label) + '"' : '') + '><label for="' + id + '"' + (f.noLabel ? ' hidden' : '') + '>' + esc(f.label) + req + '</label>';
     const val = v == null ? '' : v;
     switch (f.type) {
       case 'textarea': h += '<textarea id="' + id + '">' + esc(val) + '</textarea>'; break;
@@ -180,8 +180,9 @@
       }
       case 'image': {
         const list = st.img[f.id] || [], max = f.max || 4;
-        h += '<div class="pics">' + list.map((p, i) => '<div class="pic" data-i="' + i + '" style="background-image:url(' + esc(p.data || FILES[p.id] || '') + ')">' + (p.id && !FILES[p.id] ? '<span class="hint" style="padding:6px;display:block">รูปเดิม</span>' : '') + '<span class="x">✕</span></div>').join('') +
-          (list.length < max ? '<label class="pic add">📷<small>ถ่ายรูป</small><input type="file" accept="image/*" capture="environment" hidden></label><label class="pic add alb">🖼<small>อัลบั้ม</small><input type="file" accept="image/*" hidden ' + (max - list.length > 1 ? 'multiple' : '') + '></label>' : '') + '</div><div class="hint">' + list.length + '/' + max + ' รูป' + (f.abbr ? ' · ชื่อไฟล์ …_' + esc(f.abbr) + '1_…' : '') + '</div>';
+        // ปุ่มกล้อง/อัลบั้มเป็นไอคอนเล็กต่อท้ายชื่อหัวข้อ (กระชับ) · รูปที่เพิ่มแล้วแสดงด้านล่าง
+        h += '<span class="picbtns">' + (list.length < max ? '<label class="pib" title="ถ่ายรูป">📷<input type="file" accept="image/*" capture="environment" hidden></label><label class="pib" title="เลือกจากอัลบั้ม">🖼<input type="file" accept="image/*" hidden ' + (max - list.length > 1 ? 'multiple' : '') + '></label>' : '') + '<span class="pic-n">' + list.length + '/' + max + '</span></span>' +
+          (list.length ? '<div class="pics">' + list.map((p, i) => '<div class="pic" data-i="' + i + '" style="background-image:url(' + esc(p.data || FILES[p.id] || '') + ')">' + (p.id && !FILES[p.id] ? '<span class="hint" style="padding:6px;display:block">รูปเดิม</span>' : '') + '<span class="x">✕</span></div>').join('') + '</div>' : '');
         break;
       }
       case 'passcode': {
