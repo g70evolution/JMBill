@@ -110,7 +110,7 @@ function syncCols_(t) {
   const old = sh.getRange(1, 1, 1, ids.length).getValues()[0];
   const head = ids.map((id, i) => lab[id] != null ? lab[id] : (String(old[i]).indexOf('(เลิกใช้) ') === 0 ? old[i] : '(เลิกใช้) ' + old[i]));
   sh.getRange(1, 1, 1, ids.length).setValues([head]).setFontWeight('bold');
-  t.fields.forEach(f => { if (f.type === 'phone' || f.type === 'text' || f.type === 'imei') sh.getRange(3, ids.indexOf(f.id) + 1, Math.max(1, sh.getMaxRows() - 2), 1).setNumberFormat('@'); });
+  t.fields.forEach(f => { if (f.type === 'phone' || f.type === 'text' || f.type === 'imei' || f.type === 'passcode') sh.getRange(3, ids.indexOf(f.id) + 1, Math.max(1, sh.getMaxRows() - 2), 1).setNumberFormat('@'); });
   return sh;
 }
 

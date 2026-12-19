@@ -155,6 +155,14 @@
           (list.length < max ? '<label class="pic add">📷<input type="file" accept="image/*" hidden ' + (max - list.length > 1 ? 'multiple' : '') + '></label>' : '') + '</div><div class="hint">' + list.length + '/' + max + ' รูป' + (f.abbr ? ' · ชื่อไฟล์ …_' + esc(f.abbr) + '1_…' : '') + '</div>';
         break;
       }
+      case 'passcode': {
+        const pc = parsePass(val);
+        h += '<div class="chips pcm">' + PC_MODES.map(m => '<button type="button" class="chip sm' + (pc.m === m ? ' on' : '') + '" data-pm="' + m + '">' + m + '</button>').join('') + '</div>';
+        if (pc.m === 'ตัวเลข') h += '<input type="tel" inputmode="numeric" class="other in" id="' + id + '" value="' + esc(pc.c) + '" placeholder="เช่น 123456">';
+        else if (pc.m === 'ตัวอักษร') h += '<input type="text" class="other in" id="' + id + '" value="' + esc(pc.c) + '" placeholder="พิมพ์รหัส" autocapitalize="off" autocorrect="off" spellcheck="false">';
+        else if (pc.m === 'วาด') h += '<div class="patwrap"><div class="pat"><canvas></canvas></div><div><div class="hint">ลากนิ้วผ่านจุดตามลำดับ</div><div class="patseq">' + esc(pc.c || '-') + '</div><button type="button" class="btn sm pcl">ล้าง ↺</button></div></div>';
+        break;
+      }
       case 'signature': {
         const has = (st.img[f.id] || [])[0];
         h += '<div class="sig"><canvas></canvas><div class="ln"></div><button type="button" class="cl">ล้าง ↺</button></div>' + (has && has.id ? '<div class="hint">มีลายเซ็นเดิมแล้ว เซ็นใหม่เพื่อแทนที่</div>' : '');
@@ -181,6 +189,12 @@
         const fi = box.querySelector('input[type=file]');
         if (fi) fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { const d = await shrink(file); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); };
         box.querySelectorAll('.pic .x').forEach(x => x.onclick = e => { e.preventDefault(); const i = +x.parentNode.dataset.i; st.img[f.id].splice(i, 1); rerenderField(root, t, st, list, f); });
+      } else if (f.type === 'passcode') {
+        box.querySelectorAll('[data-pm]').forEach(c => c.onclick = () => { const pc = parsePass(st.v[f.id]), m = c.dataset.pm; st.v[f.id] = m === 'ไม่มีรหัส' ? m : (pc.m === m ? st.v[f.id] : m + ': '); rerenderField(root, t, st, list, f); const i = root.querySelector('#f_' + f.id); if (i) i.focus(); });
+        if (inp) inp.oninput = () => { st.v[f.id] = parsePass(st.v[f.id]).m + ': ' + inp.value.trim(); };
+        const pat = box.querySelector('.pat');
+        if (pat) patPad(pat, parsePass(st.v[f.id]).c, seq => { st.v[f.id] = 'วาด: ' + seq; box.querySelector('.patseq').textContent = seq || '-'; });
+        const pcl = box.querySelector('.pcl'); if (pcl) pcl.onclick = () => { st.v[f.id] = 'วาด: '; rerenderField(root, t, st, list, f); };
       } else if (f.type === 'signature') {
         sigPad(box.querySelector('.sig'), d => { st.img[f.id] = d ? [{ data: d }] : (st.bill && st.bill.img[f.id] ? st.bill.img[f.id].map(id => ({ id })) : []); });
       } else if (inp) {
@@ -193,6 +207,7 @@
   }
   function rerenderField(root, t, st, list, f) { const box = root.querySelector('[data-f="' + f.id + '"]'); const tmp = document.createElement('div'); tmp.innerHTML = fieldHtml(t, f, st); box.replaceWith(tmp.firstChild); bindFields(root, t, st, [f]); }
   function readField(box, f, st) {
+    if (f.type === 'passcode') return;
     const inp = box.querySelector('#f_' + f.id);
     if (f.type === 'select' || f.type === 'multi') {
       const on = [...box.querySelectorAll('.chip.on')].map(c => c.dataset.o), ex = inp && inp.value.trim() ? inp.value.split(',').map(s => s.trim()).filter(Boolean) : [];
@@ -206,7 +221,8 @@
     list.forEach(f => {
       const box = root.querySelector('[data-f="' + f.id + '"]'); if (!box) return;
       if (f.type !== 'image' && f.type !== 'signature') readField(box, f, st);
-      const x = (f.type === 'image' || f.type === 'signature') ? (st.img[f.id] || []).length : [].concat(st.v[f.id] == null ? [] : st.v[f.id]).filter(y => y !== '').length;
+      const x = (f.type === 'image' || f.type === 'signature') ? (st.img[f.id] || []).length : f.type === 'passcode' ? (parsePass(st.v[f.id]).m === 'ไม่มีรหัส' || parsePass(st.v[f.id]).c ? 1 : 0) : [].concat(st.v[f.id] == null ? [] : st.v[f.id]).filter(y => y !== '').length;
+      if (f.type === 'passcode' && st.v[f.id] && !parsePass(st.v[f.id]).c && parsePass(st.v[f.id]).m !== 'ไม่มีรหัส') st.v[f.id] = '';
       const err = isReq(f, st) && !x; box.classList.toggle('err', err); if (err && !bad) bad = box;
       if (!err && (f.type === 'money' || f.type === 'number') && st.v[f.id] && isNaN(+st.v[f.id])) { box.classList.add('err'); bad = bad || box; }
     });
@@ -220,6 +236,28 @@
       im.onload = () => { const M = 1600, r = Math.min(1, M / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * r); c.height = Math.round(im.height * r); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.82)); };
       im.onerror = () => { URL.revokeObjectURL(url); res(''); }; im.src = url;
     });
+  }
+  const PC_MODES = ['ไม่มีรหัส', 'ตัวเลข', 'ตัวอักษร', 'วาด'];
+  function parsePass(v) { return R.parsePass(v); }
+  // แผงวาดรหัส 3×3 (จุด 1-9 เรียงซ้ายไปขวา บนลงล่าง) ผ่านจุดกลางอัตโนมัติแบบ Android
+  function patPad(box, init, onChange) {
+    const c = box.querySelector('canvas'), g = c.getContext('2d'), N = 3;
+    let seq = String(init || '').split('-').map(Number).filter(n => n >= 1 && n <= 9), on = false, cur = null;
+    const fit = () => { const r = box.getBoundingClientRect(); c.width = r.width * 2; c.height = r.height * 2; paint(); };
+    const P = n => { const w = c.width, s = w / N; return [((n - 1) % N + 0.5) * s, (Math.floor((n - 1) / N) + 0.5) * s]; };
+    function paint() {
+      g.clearRect(0, 0, c.width, c.height); const s = c.width / N;
+      if (seq.length) { g.strokeStyle = '#ea580c'; g.lineWidth = s * 0.08; g.lineCap = g.lineJoin = 'round'; g.beginPath(); seq.forEach((n, i) => { const p = P(n); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }); if (on && cur) g.lineTo(cur[0], cur[1]); g.stroke(); }
+      for (let n = 1; n <= 9; n++) { const p = P(n), i = seq.indexOf(n); g.beginPath(); g.arc(p[0], p[1], s * (i >= 0 ? 0.13 : 0.08), 0, 7); g.fillStyle = i === 0 ? '#16a34a' : i > 0 ? '#ea580c' : '#9ca3af'; g.fill();
+        if (i >= 0) { g.fillStyle = '#fff'; g.font = 'bold ' + s * 0.13 + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(i + 1, p[0], p[1]); } }
+    }
+    const pos = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * 2, (e.clientY - r.top) * 2]; };
+    const hit = q => { const s = c.width / N; for (let n = 1; n <= 9; n++) { const p = P(n); if (Math.hypot(p[0] - q[0], p[1] - q[1]) < s * 0.3) return n; } return 0; };
+    const add = n => { if (!n || seq.indexOf(n) >= 0) return; const l = seq[seq.length - 1]; if (l) { const m = (l + n) / 2; if (Number.isInteger(m) && (l - 1) % 3 + (n - 1) % 3 === 2 * ((m - 1) % 3) && Math.floor((l - 1) / 3) + Math.floor((n - 1) / 3) === 2 * Math.floor((m - 1) / 3) && seq.indexOf(m) < 0) seq.push(m); } seq.push(n); };
+    c.onpointerdown = e => { e.preventDefault(); on = true; seq = []; c.setPointerCapture(e.pointerId); cur = pos(e); add(hit(cur)); paint(); };
+    c.onpointermove = e => { if (!on) return; cur = pos(e); add(hit(cur)); paint(); };
+    c.onpointerup = c.onpointercancel = () => { if (!on) return; on = false; paint(); onChange(seq.join('-')); };
+    setTimeout(fit, 0);
   }
   function sigPad(box, onChange) {
     const c = box.querySelector('canvas'), g = c.getContext('2d'); let drawing = false, dirty = false, last = null;

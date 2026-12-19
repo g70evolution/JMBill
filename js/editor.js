@@ -4,7 +4,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clone = o => JSON.parse(JSON.stringify(o));
   const uid = p => (p || 'f') + Math.random().toString(36).slice(2, 8);
-  const TYPES = [['text', 'ข้อความสั้น'], ['textarea', 'ข้อความยาว'], ['number', 'ตัวเลข'], ['money', 'จำนวนเงิน'], ['phone', 'เบอร์โทร'], ['date', 'วันที่'], ['select', 'ตัวเลือกเดียว'], ['multi', 'หลายตัวเลือก'], ['image', 'รูปภาพ'], ['signature', 'ลายเซ็น'], ['imei', 'IMEI']];
+  const TYPES = [['text', 'ข้อความสั้น'], ['textarea', 'ข้อความยาว'], ['number', 'ตัวเลข'], ['money', 'จำนวนเงิน'], ['phone', 'เบอร์โทร'], ['date', 'วันที่'], ['select', 'ตัวเลือกเดียว'], ['multi', 'หลายตัวเลือก'], ['image', 'รูปภาพ'], ['signature', 'ลายเซ็น'], ['imei', 'IMEI'], ['passcode', 'รหัสปลดล็อก']];
   const TNAME = Object.fromEntries(TYPES);
   const FMTS = ['', 'เงิน', 'วันที่', 'วันที่ย่อ', 'ปิดกลาง', '4ท้าย', '7ท้าย', 'ตัวใหญ่'];
   const SPECIAL = ['เลขบิล', 'วันที่ออกบิล', 'เวลาออกบิล', 'ผู้ออกบิล', 'สถานะ', 'วันเวลาสถานะ', 'ผู้เปลี่ยนสถานะ', 'แบบบิล'];
@@ -249,7 +249,7 @@
   }
 
   // ---------- หน้าปริ้น ----------
-  const ELN = { text: 'ข้อความ', image: 'รูป/โลโก้', fimage: 'รูปจากฟอร์ม', stripe: 'แถบสี', stamp: 'แถบคาดสถานะ', line: 'เส้น', box: 'กรอบ' };
+  const ELN = { text: 'ข้อความ', image: 'รูป/โลโก้', fimage: 'รูปจากฟอร์ม', fpattern: 'ลายวาดรหัส', stripe: 'แถบสี', stamp: 'แถบคาดสถานะ', line: 'เส้น', box: 'กรอบ' };
   function sample(t, st) {
     const S = window.App.S, real = S.bills.filter(b => b.tpl === t.code).slice(-1)[0];
     if (E.useReal && real) return Object.assign(clone(real), { st: st || real.st });
@@ -257,7 +257,7 @@
     t.fields.forEach(f => {
       const L = f.label;
       v[f.id] = f.type === 'date' ? new Date().toISOString().slice(0, 10) : f.type === 'money' ? 1500 : f.type === 'number' ? 1 : f.type === 'phone' ? '081-234-5678' :
-        f.type === 'select' ? ((f.opts || [])[0] || {}).v || L : f.type === 'multi' ? (f.opts || []).slice(0, 2).map(o => o.v) : f.type === 'imei' ? '354892101234567' :
+        f.type === 'passcode' ? 'วาด: 1-2-3-5-7-8-9' : f.type === 'select' ? ((f.opts || [])[0] || {}).v || L : f.type === 'multi' ? (f.opts || []).slice(0, 2).map(o => o.v) : f.type === 'imei' ? '354892101234567' :
         f.type === 'image' || f.type === 'signature' ? undefined : /ชื่อ/.test(L) ? 'สมชาย ใจดี' : /รุ่น/.test(L) ? 'Galaxy A54' : '(' + L + ')';
     });
     const now = new Date().toISOString(), s0 = st || t.statuses[0].name;
@@ -320,6 +320,7 @@
     const e = { text: { t: 'text', x: 6, y: 40, w: 60, text: 'ข้อความ', size: 9 }, fimage: { t: 'fimage', x: 6, y: 80, w: 40, h: 30, field: (t.fields.find(f => f.type === 'image' || f.type === 'signature') || {}).label || '', idx: 0 },
       stripe: { t: 'stripe', side: 'r', thick: 8, parts: ['@แบบบิล'].concat(firstOpt.slice(0, 2)), label: true, x: 97, y: 0, w: 8, h: 148 },
       stamp: { t: 'stamp', status: [t.statuses.filter(s => s.done)[0] ? t.statuses.filter(s => s.done)[0].name : t.statuses[0].name], text: 'รับเครื่องแล้ว\n{วันเวลาสถานะ}', color: '#16a34a', op: 0.85, angle: -28, size: 16, x: 0, y: 72, w: 105, h: 18 },
+      fpattern: { t: 'fpattern', x: 66, y: 60, w: 24, h: 24, field: (t.fields.find(f => f.type === 'passcode') || {}).label || '' },
       line: { t: 'line', x: 6, y: 60, w: 85, bw: 0.3 }, box: { t: 'box', x: 6, y: 60, w: 85, h: 20, bw: 0.35 } }[k];
     p.els.push(e); E.sel = p.els.length - 1; if (k === 'stamp') E.pvst = e.status[0]; dirty(); drawPrint(body, t);
   }
@@ -403,6 +404,7 @@
     if (el.t === 'stamp') h += '<div class="f"><label>แสดงเมื่อสถานะเป็น</label><div class="chips">' + t.statuses.map(s => '<button class="chip sm' + ((el.status || []).indexOf(s.name) >= 0 ? ' on' : '') + '" data-sst="' + esc(s.name) + '">' + esc(s.name) + '</button>').join('') + '</div></div>' +
       '<div class="f"><label>ข้อความ (บรรทัดแรกตัวใหญ่)</label><textarea data-k="text" rows="3">' + esc(el.text) + '</textarea></div>' +
       col('color', 'สีแถบ', '#16a34a') + rng('op', 'ความเข้ม-ใส', 0.1, 1, 0.05, 0.85) + rng('angle', 'มุมเอียง', -60, 60, 1, -28, '°') + rng('size', 'ขนาดอักษร', 8, 30, 0.5, 16, ' pt') + rng('y', 'ตำแหน่งแนวตั้ง', 10, 140, 0.5, 72, ' มม.');
+    if (el.t === 'fpattern') h += '<div class="f"><label>รหัสจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'passcode').map(f => '<option' + (el.field === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + col('color', 'สีเส้น', '#111111') + '<div class="chips" style="margin-bottom:8px">' + chk('border', 'กรอบ', true) + '</div><div class="hint">ถ้าเป็นรหัสตัวเลข/ตัวอักษร จะพิมพ์เป็นข้อความแทน</div>';
     if (el.t === 'line' || el.t === 'box') h += col('color', 'สีเส้น', '#111111') + num('bw', 'ความหนาเส้น (มม.)', 0.05, 0.1, 3) + (el.t === 'box' ? '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div>' : '');
     if (el.t !== 'stripe' && el.t !== 'stamp') h += '<div class="grid2">' + num('x', 'X (มม.)') + num('y', 'Y (มม.)') + num('w', 'กว้าง (มม.)') + (el.t === 'line' ? '<div></div>' : num('h', el.t === 'text' ? 'สูง (ว่าง = อัตโนมัติ)' : 'สูง (มม.)')) + '</div>';
     if (el.t !== 'stamp' && el.t !== 'stripe') h += rng('op', 'ความเข้ม-ใส', 0.1, 1, 0.05, 1);

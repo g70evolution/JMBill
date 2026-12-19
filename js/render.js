@@ -71,6 +71,7 @@
     });
     return out;
   }
+  function parsePass(v) { const m = /^(ตัวเลข|ตัวอักษร|วาด)\s*:\s*(.*)$/.exec(String(v || '').trim()); if (m) return { m: m[1], c: m[2].trim() }; if (String(v || '').trim() === 'ไม่มีรหัส') return { m: 'ไม่มีรหัส', c: '' }; return { m: v ? 'ตัวอักษร' : 'ตัวเลข', c: String(v || '') }; }
   function hexA(c, a) {
     if (/^#([0-9a-f]{6})$/i.test(c)) { const n = parseInt(c.slice(1), 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
     return c;
@@ -128,6 +129,20 @@
     } else if (el.t === 'box') {
       if (el.bg) { g.fillStyle = el.bg; g.fillRect(x, y, w, h); }
       g.strokeStyle = el.color || '#111'; g.lineWidth = (el.bw || 0.35) * k; g.strokeRect(x, y, w, h);
+    } else if (el.t === 'fpattern') {
+      const f = tpl.fields.find(f => f.label === el.field), pc = parsePass(f ? bill.v[f.id] : ''), side = Math.min(w, h);
+      g.strokeStyle = '#999'; g.lineWidth = 0.2 * k; if (el.border !== false) g.strokeRect(x, y, w, h);
+      if (pc.m === 'วาด' && pc.c) {
+        const seq = pc.c.split('-').map(Number).filter(n => n >= 1 && n <= 9), s = side / 3, ox = x + (w - side) / 2, oy = y + (h - side) / 2;
+        const P = n => [ox + ((n - 1) % 3 + 0.5) * s, oy + (Math.floor((n - 1) / 3) + 0.5) * s];
+        g.strokeStyle = el.color || '#111'; g.lineWidth = Math.max(0.35 * k, s * 0.07); g.lineCap = g.lineJoin = 'round';
+        g.beginPath(); seq.forEach((n, i) => { const p = P(n); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }); g.stroke();
+        for (let n = 1; n <= 9; n++) { const p = P(n), i = seq.indexOf(n); g.beginPath(); g.arc(p[0], p[1], s * (i === 0 ? 0.17 : 0.09), 0, 7); g.fillStyle = i === 0 ? '#16a34a' : i > 0 ? (el.color || '#111') : '#bbb'; g.fill(); }
+        g.fillStyle = '#fff'; g.font = 'bold ' + s * 0.2 + 'px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; const p0 = P(seq[0]); if (seq.length) g.fillText('1', p0[0], p0[1] + s * 0.01);
+      } else {
+        g.fillStyle = '#111'; g.font = (2.6 * k) + 'px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(pc.m === 'ไม่มีรหัส' ? 'ไม่มีรหัส' : pc.c ? pc.m + ': ' + pc.c : (bill.no ? '-' : 'ลายวาด'), x + w / 2, y + h / 2);
+      }
     } else if (el.t === 'image' || el.t === 'fimage') {
       let im = null;
       if (el.t === 'image') im = el.src && cache[el.src];
@@ -222,5 +237,5 @@
   }
   function openPdf(blob) { const url = URL.createObjectURL(blob), w = window.open(url, '_blank'); if (!w) location.href = url; setTimeout(() => URL.revokeObjectURL(url), 60000); }
 
-  window.BillRender = { PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
+  window.BillRender = { parsePass, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
 })();
