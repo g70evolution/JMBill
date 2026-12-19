@@ -90,7 +90,7 @@
       F('b_idc', 'เลขบัตรประชาชน', 'text'), F('b_tel', 'เบอร์โทร', 'phone', { req: true }),
       F('b_brand', 'ยี่ห้อ', 'select', { opts: clone(BRANDS), other: true, req: true }),
       F('b_model', 'รุ่น', 'text', { req: true, remember: true }), F('b_imei', 'IMEI', 'imei'), F('b_pass', 'รหัสปลดล็อก', 'passcode'),
-      F('b_flaw', 'ตำหนิ', 'multi', { opts: [C('จอสวย', '#16a34a'), C('มีรอย', '#ca8a04'), C('จอแตก', '#e11d48'), C('แบตเสื่อม', '#eab308'), C('มีกล่อง', '#0284c7')], other: true }),
+      F('b_flaw', 'ตำหนิ', 'multi', { opts: [C('ล็อก', '#7c3aed'), C('จอแตก', '#e11d48'), C('จอดวง', '#be123c'), C('จอเบิร์น', '#c2410c'), C('จอขน', '#a16207'), C('แบตเสื่อม', '#eab308'), C('แบตบวม', '#ca8a04'), C('บอดี้ถลอก', '#0f766e'), C('บอดี้งอ', '#0e7490'), C('ฝาหลังแตก-ลอก', '#1d4ed8'), C('สวิต', '#65a30d'), C('กล้อง', '#c026d3')], other: true }),   // ตรงกับรายการตำหนิในหน้าบันทึกจำนำของแอปหลัก (อื่นๆ = ช่องพิมพ์เพิ่ม)
       F('b_amt', 'ยอดจำนำ', 'money', { req: true }), F('b_fee', 'ค่าต่อสัญญา', 'calc', { calc: { base: ['b_amt'], pct: 10, plus: [], minus: [] } }), F('b_buy', 'ราคาซื้อคืน', 'calc', { calc: { base: ['b_amt'], plus: ['b_fee'], minus: [] } }), F('b_due', 'ครบกำหนด', 'date', { def: 'today+30' }),
       F('b_idpic', 'รูปบัตร', 'image', { abbr: 'ID', max: 1, idcard: { id: 'b_idc', name: 'b_name', sur: 'b_sur', tel: 'b_tel' } }), F('b_dv', 'รูปเครื่อง', 'image', { abbr: 'DV', max: 3 }),
       F('b_note', 'หมายเหตุ', 'textarea')

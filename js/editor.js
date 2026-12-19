@@ -202,6 +202,8 @@
       '<div class="hint">ตัวเลขข้างตัวเลือก = 3 เดือน · 6 เดือน · ทั้งหมด · ชื่อต้องตรงกับในแอปซ่อมถึงจะนับได้</div></div>';
   }
   let symInOpts = () => false;
+  // ตัวเลือกของหัวข้อเดียวกันในแม่แบบเริ่มต้น (เช่น ตำหนิ ให้ตรงแอปหลัก) · ไม่มี/เหมือนเดิม = null
+  function defOpts(t, f) { const d = (window.BILL_DEFAULTS || []).find(x => x.code === t.code), df = d && d.fields.find(x => x.id === f.id || x.label === f.label); if (!df || !df.opts || !df.opts.length) return null; return JSON.stringify(df.opts.map(o => o.v)) === JSON.stringify((f.opts || []).map(o => o.v)) ? null : df.opts; }
   function fieldPop(t, f0, redraw, isNew) {
     const f = clone(f0), stNames = t.statuses.map(s => s.name);
     const o = window.App.ov('<h3>' + (isNew ? 'เพิ่มหัวข้อ' : 'แก้หัวข้อ') + '<button class="x" data-close>✕</button></h3><div id="fp"></div>', 'prop');
@@ -220,7 +222,7 @@
           return '<label class="chip sm" style="margin-bottom:8px"><input type="checkbox" id="pidc"' + (m ? ' checked' : '') + '> 🪪 รูปบัตรประชาชน (อ่านเลขบัตร/ชื่อให้อัตโนมัติ)</label>' +
             (m ? '<div class="grid2">' + sel('id', 'เลขบัตร → ช่อง') + sel('name', 'ชื่อ → ช่อง') + sel('sur', 'นามสกุล → ช่อง') + sel('tel', 'เบอร์ (จากลูกค้าเดิม) → ช่อง') + '</div><div class="hint" style="margin:-4px 0 8px">อ่านในเครื่อง ไม่ส่งรูปออกไป · ได้เลขบัตรแล้วค้นในชีทลูกค้าจำนำของแอปหลัก ถ้าเคยมาแล้วใช้ชื่อเดิม ถ้าไม่เคยใช้ชื่อจากรูป (ชื่อไทยอาจอ่านพลาด ให้ผู้ใช้แก้เอง) · ไม่ทับช่องที่พิมพ์เองแล้ว</div>' : ''); })() : '') +
         (isOpt ? '<div class="f"><label>ตัวเลือก + สีประจำ (ใช้ในแถบสี)</label><div id="opts">' + (f.opts || []).map((op, i) => '<div class="optrow"><input type="color" data-oc="' + i + '" value="' + esc(op.c || '#888888') + '"><input type="text" data-ov="' + i + '" value="' + esc(op.v) + '">' + symCnt(op.v) + '<button class="mv" data-oup="' + i + '">▲</button><button class="mv" data-odel="' + i + '">✕</button></div>').join('') + '</div>' +
-          '<div class="row"><button class="btn sm" id="oadd">+ ตัวเลือก</button><button class="btn sm" id="ornd">🎲 สุ่มสีใหม่</button><button class="btn sm" id="osym">📊 สถิติจากแอปซ่อม</button></div><div id="owarn"></div>' + symPanel() +
+          '<div class="row"><button class="btn sm" id="oadd">+ ตัวเลือก</button><button class="btn sm" id="ornd">🎲 สุ่มสีใหม่</button><button class="btn sm" id="osym">📊 สถิติจากแอปซ่อม</button>' + (defOpts(t, f) ? '<button class="btn sm" id="odef">↺ ใช้ตัวเลือกจากแม่แบบเริ่มต้น (' + defOpts(t, f).length + ')</button>' : '') + '</div><div id="owarn"></div>' + symPanel() +
           '<label class="chip sm" style="margin-top:6px"><input type="checkbox" id="poth"' + (f.other ? ' checked' : '') + '> ให้พิมพ์ค่าอื่นเองได้ (สีสุ่มคงที่ตามชื่อ)</label></div>' : '') +
         (f.type === 'model' ? '<div class="hint" style="margin:-4px 0 8px">ช่องยี่ห้อ + ช่องรุ่น มีชิปให้เลือกจากแท็บ "รุ่น" ของแอปซ่อมหลัก (เรียงตามที่ใช้บ่อย) รุ่นใหม่จะถูกเพิ่มเข้าแท็บนั้นให้อัตโนมัติ · ในหน้าปริ้นใช้ {' + esc(f.label) + '|ยี่ห้อ} หรือ {' + esc(f.label) + '|รุ่น} แยกได้</div>' : '') +
         (f.type === 'money' ? '<div class="grid2"><div class="f"><label>ราคาแนะนำจากรุ่น</label><select id="psm"><option value="">ไม่ใช้ราคาแนะนำ</option>' + others.filter(x => x.type === 'model').map(x => '<option value="' + x.id + '"' + (f.sug && f.sug.m === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div>' +
@@ -261,6 +263,7 @@
         box.querySelectorAll('[data-ov]').forEach(x => x.oninput = () => { f.opts[+x.dataset.ov].v = x.value.trim(); });
         box.querySelectorAll('[data-odel]').forEach(x => x.onclick = () => { f.opts.splice(+x.dataset.odel, 1); render(); });
         box.querySelectorAll('[data-oup]').forEach(x => x.onclick = () => { const i = +x.dataset.oup; if (i > 0) { const [a] = f.opts.splice(i, 1); f.opts.splice(i - 1, 0, a); render(); } });
+        if ($q('#odef')) $q('#odef').onclick = () => { if (f.opts.length && !confirm('แทนตัวเลือกเดิม ' + f.opts.length + ' ตัว ด้วยตัวเลือกจากแม่แบบเริ่มต้น?')) return; f.opts = JSON.parse(JSON.stringify(defOpts(t, f))); render(); };
         $q('#oadd').onclick = () => { f.opts.push({ v: '', c: freeColor(f.opts.map(o => o.c)) }); render(); const ins = box.querySelectorAll('[data-ov]'); ins[ins.length - 1].focus(); };
         $q('#osym').onclick = async () => { if (!E.sym) { const b = $q('#osym'); b.textContent = 'กำลังโหลด…'; try { E.sym = await API.call('symStats'); } catch (e) { toast('โหลดสถิติไม่ได้: ' + e.message, 4000); b.textContent = '📊 สถิติจากแอปซ่อม'; return; } } E.symOn = !E.symOn; render(); };
         if ($q('#osort')) $q('#osort').onclick = () => { const n = v => (symOf(v) || {}).m6 || 0; f.opts.sort((x, y) => n(y.v) - n(x.v) || ((symOf(y.v) || {}).all || 0) - ((symOf(x.v) || {}).all || 0)); render(); };
