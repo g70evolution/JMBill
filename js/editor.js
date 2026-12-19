@@ -140,7 +140,12 @@
     body.innerHTML = '<div class="ecol"><div class="panel" style="width:560px"><h4>หัวข้อในฟอร์ม (ลาก ⋮⋮ หรือกด ▲▼ เพื่อเรียง · แตะเพื่อแก้)</h4><div id="flist">' +
       t.fields.map((f, i) => '<div class="fl" draggable="true" data-i="' + i + '"><span class="h">⋮⋮</span><span>' + esc(f.label) + (f.req ? ' <b style="color:#dc2626">*</b>' : '') + '</span><span class="t">' + esc(TNAME[f.type] || f.type) + (f.abbr ? ' · ' + esc(f.abbr) : '') + '</span><span class="at">' + esc(atText(t, f)) + '</span><span class="sp"></span><button class="mv" data-up="' + i + '">▲</button><button class="mv" data-dn="' + i + '">▼</button></div>').join('') +
       '</div><button class="btn p" id="fadd" style="margin-top:6px;width:100%">+ เพิ่มหัวข้อ</button></div>' +
-      '<div class="panel" style="flex:1"><h4>ชีทเปลี่ยนตามฟอร์มเมื่อกดบันทึกแม่แบบ</h4><div class="hint" style="line-height:1.8">• เพิ่มหัวข้อ = เพิ่มคอลัมน์ในแท็บ บิล_' + t.code + '<br>• เปลี่ยนชื่อ = เปลี่ยนหัวคอลัมน์ (ข้อมูลเดิมอยู่ครบ)<br>• เรียงใหม่ = ย้ายคอลัมน์ตาม<br>• ลบหัวข้อ = หัวคอลัมน์ขึ้น (เลิกใช้) ข้อมูลเก่ายังอยู่<br>• "กรอกตอน" เลือกได้ว่ากรอกตอนออกบิล หรือตอนเปลี่ยนเป็นสถานะไหน</div></div></div>';
+      '<div class="panel ecside" style="flex:1;min-width:0;background:#d9dee6"><h4>ตัวอย่างฟอร์มบนมือถือ <span class="hint">(ลองกดได้ ไม่บันทึก)</span></h4>' +
+      '<div class="chips" style="margin-bottom:8px">' + ['@issue'].concat(t.statuses.map(s => s.name)).filter(a => a === '@issue' || t.fields.some(f => f.at.indexOf(a) >= 0)).map(a => '<button class="chip sm' + ((E.fpv || '@issue') === a ? ' on' : '') + '" data-fpv="' + esc(a) + '">' + esc(a === '@issue' ? 'ตอนออกบิล' : 'เปลี่ยนเป็น ' + a) + '</button>').join('') + '</div>' +
+      '<div class="phone"><div id="fpv"></div></div>' +
+      '<details style="margin-top:10px"><summary class="hint">ชีทเปลี่ยนตามฟอร์มอย่างไร</summary><div class="hint" style="line-height:1.8">• เพิ่มหัวข้อ = เพิ่มคอลัมน์ในแท็บ บิล_' + t.code + '<br>• เปลี่ยนชื่อ = เปลี่ยนหัวคอลัมน์ (ข้อมูลเดิมอยู่ครบ)<br>• เรียงใหม่ = ย้ายคอลัมน์ตาม<br>• ลบหัวข้อ = หัวคอลัมน์ขึ้น (เลิกใช้) ข้อมูลเก่ายังอยู่<br>• "กรอกตอน" เลือกได้ว่ากรอกตอนออกบิล หรือตอนเปลี่ยนเป็นสถานะไหน</div></details></div></div>';
+    try { window.App.formPreview(body.querySelector('#fpv'), t, E.fpv || '@issue'); } catch (e) { body.querySelector('#fpv').innerHTML = '<div class="hint">แสดงตัวอย่างไม่ได้: ' + esc(e.message) + '</div>'; }
+    body.querySelectorAll('[data-fpv]').forEach(b => b.onclick = () => { E.fpv = b.dataset.fpv; drawForm(body, t); });
     const move = (i, j) => { if (j < 0 || j >= t.fields.length) return; const [f] = t.fields.splice(i, 1); t.fields.splice(j, 0, f); dirty(); drawForm(body, t); };
     body.querySelectorAll('[data-up]').forEach(b => b.onclick = e => { e.stopPropagation(); move(+b.dataset.up, +b.dataset.up - 1); });
     body.querySelectorAll('[data-dn]').forEach(b => b.onclick = e => { e.stopPropagation(); move(+b.dataset.dn, +b.dataset.dn + 1); });
@@ -284,46 +289,57 @@
     if (E.page >= t.pages.length) E.page = 0;
     const p = t.pages[E.page], els = p.same ? [] : p.els, el = els[E.sel];
     const labels = t.fields.map(f => f.label);
+    const ICON = { text: 'T', image: '🖼', fimage: '📷', fpattern: '⣿', stripe: '▌', stamp: '⧄', line: '—', box: '▢' };
+    const elName = e => e.t === 'text' ? (e.role === 'head' ? 'หัวบิล: ' : e.role === 'title' ? 'หัวเรื่อง: ' : '') + String(e.text || '').split('\n')[0] : e.t === 'stripe' ? 'แถบสี ' + (e.parts || []).map(x => x === '@แบบบิล' ? 'แบบบิล' : x).join(' · ') : e.t === 'stamp' ? 'แถบคาด ' + (e.status || []).join(', ') : ELN[e.t] + (e.field ? ' ' + e.field : '');
     body.innerHTML = '<div class="ecol">' +
-      '<div class="panel ecside" style="width:270px"><h4>ใบที่จะปริ้น</h4>' + t.pages.map((q, i) => '<div class="fl" data-pg="' + i + '" style="cursor:pointer;' + (i === E.page ? 'border-color:#ea580c;background:#fff7ed' : '') + '"><span>' + esc(q.name) + '</span><span class="sp"></span><span class="at">' + esc((q.at || []).map(a => a === '@issue' ? 'ออกบิล' : a).join(', ') || 'ปริ้นซ้ำ/ตามสถานะ') + '</span></div>').join('') +
-      '<button class="btn sm" id="padd">+ เพิ่มแผ่น</button>' +
-      '<h4 style="margin-top:12px">แผ่นนี้</h4><div class="f"><label>ชื่อแผ่น</label><input type="text" id="pgn" value="' + esc(p.name) + '"></div>' +
-      '<div class="f"><label>ปริ้นอัตโนมัติตอนออกบิล</label><label class="chip sm"><input type="checkbox" id="pgi"' + ((p.at || []).indexOf('@issue') >= 0 ? ' checked' : '') + '> ปริ้นตอนออกบิล</label></div>' +
-      '<div class="f"><label>รูปแบบแผ่น</label><select id="pgs"><option value="">ออกแบบเอง</option>' + t.pages.filter(q => q !== p && !q.same).map(q => '<option value="' + q.id + '"' + (p.same === q.id ? ' selected' : '') + '>เหมือนแผ่น ' + esc(q.name) + '</option>').join('') + '</select></div>' +
-      (p.same ? '<div class="f"><label>เปลี่ยนหัวเรื่องเป็น</label><input type="text" id="pgt" value="' + esc(p.title || '') + '"></div><div class="hint">ข้อความที่ตั้งเป็น "หัวเรื่อง" ในแผ่นต้นแบบจะถูกแทนด้วยข้อความนี้</div>' : '') +
-      '<div class="row" style="margin-top:6px"><button class="btn sm" id="pdup">คัดลอกแผ่น</button>' + (t.pages.length > 1 ? '<button class="btn sm r" id="pdel">ลบแผ่น</button>' : '') + '</div>' +
-      (p.same ? '' : '<h4 style="margin-top:12px">เพิ่มชิ้นส่วน</h4><div class="chips">' + Object.keys(ELN).map(k => '<button class="chip sm" data-add="' + k + '">+ ' + ELN[k] + '</button>').join('') + '</div><input type="file" id="pimg" accept="image/*" hidden>' +
-        '<h4 style="margin-top:12px">ข้อมูล (แตะเพื่อใส่ในข้อความที่เลือก)</h4><div class="chips">' + SPECIAL.concat(labels).map(l => '<button class="chip sm" data-ph="' + esc(l) + '">{' + esc(l) + '}</button>').join('') + '</div>' +
-        '<h4 style="margin-top:12px">ชิ้นในแผ่น</h4>' + els.map((e, i) => '<div class="fl" data-el="' + i + '" style="cursor:pointer;padding:5px 8px;' + (i === E.sel ? 'border-color:#1d4ed8;background:#eff6ff' : '') + '"><span class="t">' + ELN[e.t] + '</span><span style="font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">' + esc(e.text || e.field || (e.parts || []).join(' · ') || '') + '</span></div>').join('')) +
+      '<div class="panel ecside" style="width:240px"><h4>ชิ้นในแผ่น <span class="hint">(' + els.length + ')</span></h4>' +
+        (p.same ? '<div class="hint">แผ่นนี้ใช้แบบเดียวกับแผ่น "' + esc((t.pages.find(q => q.id === p.same) || {}).name || '') + '" แก้ที่แผ่นนั้น</div>' :
+        els.map((e, i) => '<div class="lyr' + (i === E.sel ? ' on' : '') + '" data-el="' + i + '"><span class="ic">' + ICON[e.t] + '</span><span class="nm">' + esc(elName(e)) + '</span></div>').join('') || '<div class="hint">ยังไม่มีชิ้น กดเพิ่มจากแถบด้านบน</div>') +
       '</div>' +
-      '<div class="panel" style="flex:1;background:#d9dee6;min-width:0"><div class="srow" style="justify-content:center"><span class="hint">ดูเป็นสถานะ</span><select id="pvst"><option value="">' + esc(t.statuses[0].name) + ' (ออกบิล)</option>' + t.statuses.slice(1).map(s => '<option' + (E.pvst === s.name ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('') + '</select>' +
-      '<label class="chip sm"><input type="checkbox" id="pvreal"' + (E.useReal ? ' checked' : '') + '> ข้อมูลบิลล่าสุด</label><label class="chip sm"><input type="checkbox" id="pvgrid"' + (E.grid !== false ? ' checked' : '') + '> เส้นตาราง</label><button class="btn sm" id="ptest">🖨 ปริ้นทดสอบ</button></div>' +
-      '<div class="stage' + (E.grid !== false ? ' grid' : '') + '" id="stage"></div><div class="hint" style="text-align:center;margin-top:8px">A6 105×148 มม. · ลากเพื่อย้าย · มุมขวาล่างเพื่อย่อขยาย · ปุ่มลูกศรเลื่อนทีละ 0.5 มม.' + (p.same ? ' · แผ่นนี้ใช้แบบเดียวกับแผ่นต้นแบบ แก้ที่แผ่นต้นแบบ' : '') + '</div></div>' +
+      '<div class="panel" style="flex:1;background:#d9dee6;min-width:0">' +
+        '<div class="ptabs">' + t.pages.map((q, i) => '<button class="ptab' + (i === E.page ? ' on' : '') + '" data-pg="' + i + '">' + esc(q.name) + ((q.at || []).indexOf('@issue') >= 0 ? ' <small>ออกบิล</small>' : '') + '</button>').join('') +
+          '<button class="ptab add" id="padd" title="เพิ่มแผ่น">+ แผ่น</button><span class="sp"></span><button class="btn sm" id="pset">⚙ ตั้งค่าแผ่นนี้</button></div>' +
+        (p.same ? '' : '<div class="tbar"><span class="hint">เพิ่ม</span>' + Object.keys(ELN).map(k => '<button class="tb" data-add="' + k + '" title="เพิ่ม' + ELN[k] + '"><b>' + ICON[k] + '</b>' + ELN[k] + '</button>').join('') + '</div><input type="file" id="pimg" accept="image/*" hidden>') +
+        '<div class="stage' + (E.grid !== false ? ' grid' : '') + '" id="stage"></div>' +
+        '<div class="srow" style="justify-content:center;margin-top:8px"><span class="hint">ดูเป็นสถานะ</span><select id="pvst"><option value="">' + esc(t.statuses[0].name) + ' (ออกบิล)</option>' + t.statuses.slice(1).map(s => '<option' + (E.pvst === s.name ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('') + '</select>' +
+        '<label class="chip sm"><input type="checkbox" id="pvreal"' + (E.useReal ? ' checked' : '') + '> ข้อมูลบิลล่าสุด</label><label class="chip sm"><input type="checkbox" id="pvgrid"' + (E.grid !== false ? ' checked' : '') + '> เส้นตาราง</label><button class="btn sm" id="ptest">🖨 ปริ้นทดสอบ</button></div>' +
+        '<div class="hint" style="text-align:center;margin-top:6px">A6 105×148 มม. · ลากเพื่อย้าย · มุมขวาล่างเพื่อย่อขยาย · ปุ่มลูกศรเลื่อนทีละ 0.5 มม. · Delete ลบชิ้น</div></div>' +
       '<div class="panel prop ecside" style="width:300px" id="props"></div></div>';
     const $q = s => body.querySelector(s);
     body.querySelectorAll('[data-pg]').forEach(x => x.onclick = () => { E.page = +x.dataset.pg; E.sel = -1; drawPrint(body, t); });
     body.querySelectorAll('[data-el]').forEach(x => x.onclick = () => { E.sel = +x.dataset.el; const e = els[E.sel]; if (e.t === 'stamp' && e.status && e.status.length && e.status.indexOf(E.pvst) < 0) E.pvst = e.status[0]; drawPrint(body, t); });
     $q('#padd').onclick = () => { t.pages.push({ id: uid('p'), name: 'แผ่นใหม่', at: [], els: [] }); E.page = t.pages.length - 1; E.sel = -1; dirty(); drawPrint(body, t); };
-    $q('#pgn').oninput = e => { p.name = e.target.value; dirty(); };
-    $q('#pgi').onchange = e => { p.at = (p.at || []).filter(a => a !== '@issue'); if (e.target.checked) p.at.push('@issue'); dirty(); };
-    $q('#pgs').onchange = e => { if (e.target.value) { if (p.els && p.els.length && !confirm('แผ่นนี้จะใช้แบบของแผ่นอื่น ชิ้นที่วางไว้จะถูกลบ ตกลงไหม?')) { e.target.value = ''; return; } p.same = e.target.value; p.els = []; } else { const src = t.pages.find(q => q.id === p.same); p.els = src ? clone(R.pageEls(t, p)) : []; delete p.same; delete p.title; } E.sel = -1; dirty(); drawPrint(body, t); };
-    if ($q('#pgt')) $q('#pgt').oninput = e => { p.title = e.target.value; dirty(); paint(); };
-    $q('#pdup').onclick = () => { const c = clone(p); c.id = uid('p'); c.name += ' (สำเนา)'; c.at = []; if (c.same) { c.els = clone(R.pageEls(t, p)); delete c.same; delete c.title; } t.pages.push(c); E.page = t.pages.length - 1; dirty(); drawPrint(body, t); };
-    if ($q('#pdel')) $q('#pdel').onclick = () => { if (!confirm('ลบแผ่น "' + p.name + '"?')) return; t.pages.forEach(q => { if (q.same === p.id) { q.els = clone(R.pageEls(t, q)); delete q.same; } }); t.statuses.forEach(s => s.print = (s.print || []).filter(x => x !== p.id)); t.pages.splice(E.page, 1); E.page = 0; E.sel = -1; dirty(); drawPrint(body, t); };
+    $q('#pset').onclick = () => pageSet(t, p, body);
     $q('#pvst').onchange = e => { E.pvst = e.target.value; paint(); };
     $q('#pvreal').onchange = e => { E.useReal = e.target.checked; paint(); };
     $q('#pvgrid').onchange = e => { E.grid = e.target.checked; $q('#stage').classList.toggle('grid', E.grid); };
     $q('#ptest').onclick = () => R.print([lastCanvas()], 'test-' + t.code, (window.JMB_CONFIG || {}).PRINT);
     body.querySelectorAll('[data-add]').forEach(b => b.onclick = () => addEl(t, p, b.dataset.add, body));
-    body.querySelectorAll('[data-ph]').forEach(b => b.onclick = () => {
-      const ph = '{' + b.dataset.ph + '}', e = els[E.sel];
-      if (e && (e.t === 'text' || e.t === 'stamp')) { e.text = (e.text || '') + (e.text && !/\s$/.test(e.text) ? ' ' : '') + ph; }
-      else { els.push({ t: 'text', x: 6, y: 40, w: 60, text: ph, size: 9 }); E.sel = els.length - 1; }
-      dirty(); drawPrint(body, t);
-    });
-    $q('#pimg').onchange = async e => { const file = e.target.files[0]; if (!file) return; const src = await shrinkLogo(file); const cur = els[E.sel]; if (cur && cur.t === 'image' && E.replaceImg) { cur.src = src; } else { els.push({ t: 'image', x: 6, y: 4, w: 30, h: 12, src }); E.sel = els.length - 1; } E.replaceImg = false; dirty(); await R.prepare(t, CACHE); drawPrint(body, t); };
+    if ($q('#pimg')) $q('#pimg').onchange = async e => { const file = e.target.files[0]; if (!file) return; const src = await shrinkLogo(file); const cur = els[E.sel]; if (cur && cur.t === 'image' && E.replaceImg) { cur.src = src; } else { els.push({ t: 'image', x: 6, y: 4, w: 30, h: 12, src }); E.sel = els.length - 1; } E.replaceImg = false; dirty(); await R.prepare(t, CACHE); drawPrint(body, t); };
     drawStage(body, t, p);
     drawProps(body, t, p);
+  }
+  function pageSet(t, p, body) {
+    const o = window.App.ov('<h3>ตั้งค่าแผ่น <button class="x" data-close>✕</button></h3>' +
+      '<div class="f"><label>ชื่อแผ่น</label><input type="text" id="pgn" value="' + esc(p.name) + '"></div>' +
+      '<label class="chip" style="margin-bottom:10px"><input type="checkbox" id="pgi"' + ((p.at || []).indexOf('@issue') >= 0 ? ' checked' : '') + '> ปริ้นอัตโนมัติตอนออกบิล</label>' +
+      '<div class="f"><label>รูปแบบแผ่น</label><select id="pgs"><option value="">ออกแบบเอง</option>' + t.pages.filter(q => q !== p && !q.same).map(q => '<option value="' + q.id + '"' + (p.same === q.id ? ' selected' : '') + '>เหมือนแผ่น ' + esc(q.name) + '</option>').join('') + '</select></div>' +
+      '<div class="f" id="pgtw"' + (p.same ? '' : ' hidden') + '><label>เปลี่ยนหัวเรื่องเป็น</label><input type="text" id="pgt" value="' + esc(p.title || '') + '"><div class="hint">ข้อความที่ตั้งเป็น "หัวเรื่อง" ในแผ่นต้นแบบจะถูกแทนด้วยข้อความนี้</div></div>' +
+      '<div class="row" style="margin-top:10px"><button class="btn sm" id="pdup">คัดลอกแผ่น</button>' + (t.pages.length > 1 ? '<button class="btn sm r" id="pdel">ลบแผ่น</button>' : '') + '<span class="sp" style="flex:1"></span><button class="btn p" data-close>เสร็จ</button></div>', 'prop');
+    const $o = s => o.querySelector(s), close = () => { window.App.close(o); drawPrint(body, t); };
+    $o('#pgn').oninput = e => { p.name = e.target.value; dirty(); };
+    $o('#pgi').onchange = e => { p.at = (p.at || []).filter(a => a !== '@issue'); if (e.target.checked) p.at.push('@issue'); dirty(); };
+    $o('#pgs').onchange = e => { if (e.target.value) { if (p.els && p.els.length && !confirm('แผ่นนี้จะใช้แบบของแผ่นอื่น ชิ้นที่วางไว้จะถูกลบ ตกลงไหม?')) { e.target.value = ''; return; } p.same = e.target.value; p.els = []; } else { const src = t.pages.find(q => q.id === p.same); p.els = src ? clone(R.pageEls(t, p)) : []; delete p.same; delete p.title; } E.sel = -1; dirty(); $o('#pgtw').hidden = !p.same; };
+    $o('#pgt').oninput = e => { p.title = e.target.value; dirty(); };
+    $o('#pdup').onclick = () => { const c = clone(p); c.id = uid('p'); c.name += ' (สำเนา)'; c.at = []; if (c.same) { c.els = clone(R.pageEls(t, p)); delete c.same; delete c.title; } t.pages.push(c); E.page = t.pages.length - 1; dirty(); close(); };
+    if ($o('#pdel')) $o('#pdel').onclick = () => { if (!confirm('ลบแผ่น "' + p.name + '"?')) return; t.pages.forEach(q => { if (q.same === p.id) { q.els = clone(R.pageEls(t, q)); delete q.same; } }); t.statuses.forEach(s => s.print = (s.print || []).filter(x => x !== p.id)); t.pages.splice(E.page, 1); E.page = 0; E.sel = -1; dirty(); close(); };
+    o.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => setTimeout(() => drawPrint(body, t))));
+  }
+  // พื้นที่วางของบนกระดาษ (หักแถบสีที่ขอบ) ใช้จัดชิดซ้าย/กลาง/ขวา
+  function area(p, t) {
+    const M = 6; let l = 0, r = R.PAPER.w, tp = 0;
+    R.pageEls(t, p).forEach(e => { if (e.t !== 'stripe') return; const k = e.thick || 8; if ((e.side || 'r') === 'r') r = Math.min(r, R.PAPER.w - k); else if (e.side === 'l') l = Math.max(l, k); else tp = Math.max(tp, k); });
+    return { l: l + M, r: r - M, t: tp + 4, b: R.PAPER.h - 4 };
   }
   const CACHE = {};
   let _lastCanvas = null;
@@ -352,7 +368,7 @@
     const t = T(), p = t.pages[E.page], st = E.stage, sc = E.sc;
     await R.prepare(t, CACHE);
     const b = sample(t, E.pvst || t.statuses[0].name), bounds = [];
-    const c = R.drawPage(p, t, b, {}, CACHE, { px: Math.min(8, sc * 2), bounds });
+    const c = R.drawPage(p, t, b, {}, CACHE, { px: Math.min(8, sc * 2), bounds }); E.bounds = bounds;
     _lastCanvas = R.drawPage(p, t, b, {}, CACHE);
     c.style.opacity = E.grid !== false ? 0.93 : 1;
     st.innerHTML = ''; st.appendChild(c);
@@ -382,7 +398,7 @@
     };
   }
   function refreshProps() { const body = document.getElementById('ebody'), t = T(); drawProps(body, t, t.pages[E.page]); }
-  function refreshList() { document.querySelectorAll('[data-el]').forEach(x => { const on = +x.dataset.el === E.sel; x.style.borderColor = on ? '#1d4ed8' : ''; x.style.background = on ? '#eff6ff' : ''; }); }
+  function refreshList() { document.querySelectorAll('[data-el]').forEach(x => x.classList.toggle('on', +x.dataset.el === E.sel)); }
   function onKey(e) {
     if (E && (e.ctrlKey || e.metaKey) && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !document.querySelector('#layer .ov')) {
       const k = e.key.toLowerCase();
@@ -398,14 +414,25 @@
   function drawProps(body, t, p) {
     const box = body.querySelector('#props'); if (!box) return;
     const el = p.same ? null : p.els[E.sel];
-    if (!el) { box.innerHTML = '<h4>คุณสมบัติ</h4><div class="hint">แตะชิ้นบนบิล หรือเลือกจาก "ชิ้นในแผ่น" เพื่อแก้<br><br>รูปแบบข้อมูลในข้อความ: {หัวข้อ|รูปแบบ}<br>' + FMTS.filter(Boolean).map(f => '<span class="mono">|' + f + '</span>').join(' ') + '<br>เช่น {เบอร์โทร|ปิดกลาง} → 081-xxx-5678</div>'; return; }
+    const labels = SPECIAL.concat(t.fields.map(f => f.label));
+    const phChips = '<details class="phd"' + (el ? '' : ' open') + '><summary>ใส่ข้อมูลจากบิล {…}</summary><div class="chips">' + labels.map(l => '<button class="chip sm" data-ph="' + esc(l) + '">' + esc(l) + '</button>').join('') + '</div></details>';
+    const bindPh = () => box.querySelectorAll('[data-ph]').forEach(b => b.onclick = () => {
+      const ph = '{' + b.dataset.ph + '}', e = p.els[E.sel];
+      if (e && (e.t === 'text' || e.t === 'stamp')) {
+        const ta = box.querySelector('textarea[data-k=text]'), v = e.text || '';
+        if (ta && document.activeElement === ta || (ta && ta.dataset.cur)) { const i = +(ta.dataset.cur || ta.selectionStart); e.text = v.slice(0, i) + ph + v.slice(i); }
+        else e.text = v + (v && !/\s$/.test(v) ? ' ' : '') + ph;
+      } else { p.els.push({ t: 'text', x: 6, y: 40, w: 60, text: ph, size: 9 }); E.sel = p.els.length - 1; }
+      dirty(); drawPrint(document.getElementById('ebody'), t);
+    });
+    if (!el) { box.innerHTML = '<h4>คุณสมบัติ</h4><div class="hint">แตะชิ้นบนบิล หรือเลือกจาก "ชิ้นในแผ่น" ทางซ้ายเพื่อแก้</div>' + (p.same ? '' : '<div class="hint" style="margin-top:8px">แตะข้อมูลด้านล่าง = เพิ่มข้อความใหม่</div>' + phChips) + '<div class="hint" style="margin-top:10px">รูปแบบข้อมูลในข้อความ: {หัวข้อ|รูปแบบ}<br>' + FMTS.filter(Boolean).map(f => '<span class="mono">|' + f + '</span>').join(' ') + '<br>เช่น {เบอร์โทร|ปิดกลาง} → 081-xxx-5678</div>'; bindPh(); return; }
     const num = (k, label, step, min, max) => '<div class="f"><label>' + label + '</label><input type="number" data-k="' + k + '" step="' + (step || 0.5) + '"' + (min != null ? ' min="' + min + '"' : '') + (max != null ? ' max="' + max + '"' : '') + ' value="' + (el[k] == null ? '' : el[k]) + '"></div>';
     const chk = (k, label, def) => '<label class="chip sm"><input type="checkbox" data-c="' + k + '"' + ((el[k] == null ? def : el[k]) ? ' checked' : '') + '> ' + label + '</label>';
     const col = (k, label, def) => '<div class="f"><label>' + label + '</label><input type="color" data-k="' + k + '" value="' + esc(el[k] || def) + '"></div>';
     const rng = (k, label, min, max, step, def, unit) => '<div class="f"><label>' + label + ' <b id="rv_' + k + '">' + (el[k] == null ? def : el[k]) + (unit || '') + '</b></label><input type="range" data-r="' + k + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + (el[k] == null ? def : el[k]) + '"></div>';
     let h = '<h4>ชิ้นที่เลือก: ' + ELN[el.t] + '</h4>';
-    if (el.t === 'text') h += '<div class="f"><label>ข้อความ (ใส่ {หัวข้อ} ได้ · Enter = ขึ้นบรรทัด)</label><textarea data-k="text" rows="4">' + esc(el.text) + '</textarea></div><div class="grid2">' + num('size', 'ขนาดอักษร (pt)', 0.5, 4, 40) + num('lh', 'ระยะบรรทัด', 0.05, 1, 2.5) + '</div>' +
-      '<div class="chips" style="margin-bottom:8px">' + chk('bold', 'ตัวหนา') + chk('border', 'กรอบ') + ['l', 'c', 'r'].map(a => '<button class="chip sm' + ((el.align || 'l') === a ? ' on' : '') + '" data-al="' + a + '">' + { l: 'ชิดซ้าย', c: 'กลาง', r: 'ชิดขวา' }[a] + '</button>').join('') + '</div>' +
+    if (el.t === 'text') h += '<div class="f"><label>ข้อความ (Enter = ขึ้นบรรทัด)</label><textarea data-k="text" rows="4">' + esc(el.text) + '</textarea></div>' + phChips + '<div class="grid2">' + num('size', 'ขนาดอักษร (pt)', 0.5, 4, 40) + num('lh', 'ระยะบรรทัด', 0.05, 1, 2.5) + '</div>' +
+      '<div class="f"><label>ตัวอักษรในกล่อง</label><div class="chips">' + chk('bold', 'ตัวหนา') + chk('border', 'กรอบ') + ['l', 'c', 'r'].map(a => '<button class="chip sm' + ((el.align || 'l') === a ? ' on' : '') + '" data-al="' + a + '">' + { l: '⫷ ซ้าย', c: '☰ กลาง', r: '⫸ ขวา' }[a] + '</button>').join('') + '</div></div>' +
       '<div class="grid2">' + col('color', 'สีตัวอักษร', '#111111') + '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div></div>' +
       '<div class="f"><label>บทบาท</label><select data-k="role"><option value="">ทั่วไป</option><option value="title"' + (el.role === 'title' ? ' selected' : '') + '>หัวเรื่อง (แผ่นที่ "เหมือนแผ่นนี้" เปลี่ยนข้อความได้)</option><option value="head"' + (el.role === 'head' ? ' selected' : '') + '>หัวบิล</option></select></div>' +
       '<div class="f"><label>แสดงเมื่อหัวข้อนี้มีค่า (เช่น ช่องติ้ก)</label><select data-k="ifField"><option value="">แสดงเสมอ</option>' + t.fields.filter(f => f.type !== 'image' && f.type !== 'signature').map(f => '<option' + (el.ifField === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>';
@@ -424,6 +451,8 @@
       col('color', 'สีแถบ', '#16a34a') + rng('op', 'ความเข้ม-ใส', 0.1, 1, 0.05, 0.85) + rng('angle', 'มุมเอียง', -60, 60, 1, -28, '°') + rng('size', 'ขนาดอักษร', 8, 30, 0.5, 16, ' pt') + rng('y', 'ตำแหน่งแนวตั้ง', 10, 140, 0.5, 72, ' มม.');
     if (el.t === 'fpattern') h += '<div class="f"><label>รหัสจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'passcode').map(f => '<option' + (el.field === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + col('color', 'สีเส้น', '#111111') + '<div class="chips" style="margin-bottom:8px">' + chk('border', 'กรอบ', true) + '</div><div class="hint">ถ้าเป็นรหัสตัวเลข/ตัวอักษร จะพิมพ์เป็นข้อความแทน</div>';
     if (el.t === 'line' || el.t === 'box') h += col('color', 'สีเส้น', '#111111') + num('bw', 'ความหนาเส้น (มม.)', 0.05, 0.1, 3) + (el.t === 'box' ? '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div>' : '');
+    if (el.t !== 'stripe' && el.t !== 'stamp') h += '<div class="f"><label>จัดตำแหน่งบนกระดาษ</label><div class="algn">' +
+      [['l', '⇤', 'ชิดซ้าย'], ['c', '↔', 'กลาง'], ['r', '⇥', 'ชิดขวา'], ['fw', '⟷', 'เต็มกว้าง'], ['t', '⤒', 'ชิดบน'], ['m', '↕', 'กลางตั้ง'], ['b', '⤓', 'ชิดล่าง'], ['ct', '✛', 'กลางหน้า']].map(a => '<button class="ab" data-pos="' + a[0] + '" title="' + a[2] + '"><b>' + a[1] + '</b>' + a[2] + '</button>').join('') + '</div><div class="hint">เว้นขอบ 6 มม. และหลบแถบสีให้เอง</div></div>';
     if (el.t !== 'stripe' && el.t !== 'stamp') h += '<div class="grid2">' + num('x', 'X (มม.)') + num('y', 'Y (มม.)') + num('w', 'กว้าง (มม.)') + (el.t === 'line' ? '<div></div>' : num('h', el.t === 'text' ? 'สูง (ว่าง = อัตโนมัติ)' : 'สูง (มม.)')) + '</div>';
     if (el.t !== 'stamp' && el.t !== 'stripe') h += rng('op', 'ความเข้ม-ใส', 0.1, 1, 0.05, 1);
     h += '<div class="row" style="margin-top:8px"><button class="btn sm" id="edup">ทำซ้ำ</button><button class="btn sm" id="eup">ไว้ข้างหน้า</button><button class="btn sm r" id="edel">ลบชิ้นนี้</button></div>';
@@ -432,6 +461,15 @@
     box.querySelectorAll('[data-k]').forEach(x => x.oninput = () => { const k = x.dataset.k; let v = x.value; if (x.type === 'number') v = v === '' ? (k === 'h' ? undefined : 0) : +v; if ((k === 'role' || k === 'ifField') && !v) v = undefined; el[k] = v; upd(); if (k === 'text') refreshListText(); });
     box.querySelectorAll('[data-c]').forEach(x => x.onchange = () => { el[x.dataset.c] = x.checked; upd(); });
     box.querySelectorAll('[data-r]').forEach(x => x.oninput = () => { const k = x.dataset.r; el[k] = +x.value; const lb = box.querySelector('#rv_' + k); if (lb) lb.textContent = x.value + ({ thick: ' มม.', angle: '°', size: ' pt', y: ' มม.' }[k] || ''); upd(); });
+    bindPh();
+    const ta = box.querySelector('textarea[data-k=text]'); if (ta) ['keyup', 'click', 'blur'].forEach(ev => ta.addEventListener(ev, () => { ta.dataset.cur = ta.selectionStart; }));
+    box.querySelectorAll('[data-pos]').forEach(x => x.onclick = () => {
+      const A = area(p, t), bd = (E.bounds || [])[E.sel] || {}, w = el.w || bd.w || 10, hh = el.h || bd.h || 10, k = x.dataset.pos, r2 = v => Math.round(v * 2) / 2;
+      if (k === 'l') el.x = A.l; if (k === 'r') el.x = r2(A.r - w); if (k === 'c' || k === 'ct') el.x = r2((A.l + A.r - w) / 2);
+      if (k === 'fw') { el.x = A.l; el.w = r2(A.r - A.l); }
+      if (k === 't') el.y = A.t; if (k === 'b') el.y = r2(A.b - hh); if (k === 'm' || k === 'ct') el.y = r2((A.t + A.b - hh) / 2);
+      dirty(); paint(); refreshProps();
+    });
     box.querySelectorAll('[data-al]').forEach(x => x.onclick = () => { el.align = x.dataset.al; upd(); refreshProps(); });
     box.querySelectorAll('[data-nobg]').forEach(x => x.onclick = () => { delete el.bg; upd(); refreshProps(); });
     box.querySelectorAll('[data-side]').forEach(x => x.onclick = () => { el.side = x.dataset.side; upd(); refreshProps(); });

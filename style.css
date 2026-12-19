@@ -146,3 +146,27 @@ input[type=range]{width:100%;accent-color:var(--c)}
 .mny{display:grid;grid-template-columns:48px 1fr 48px;gap:6px}
 .mny .pm{border:1px solid #cfd5df;background:#fff;border-radius:10px;font-size:22px;line-height:1;color:#333}
 .mny .pm:active{background:#eef2f7}
+/* แถบบนของหน้าแม่แบบ: ปุ่มขาวตัวเข้ม อ่านง่ายบนพื้นส้มเข้ม */
+#ed .etop .btn{background:#fff;color:#7c2d12;border:1px solid #fff}
+#ed .etop .btn:disabled{background:transparent;color:#fed7aa;border-color:#fdba74;opacity:.7}
+#ed .etop .btn.p{background:#16a34a;color:#fff;border-color:#bbf7d0;box-shadow:0 0 0 2px #bbf7d0}
+#ed .etop #eclose{background:transparent;color:#fff;border-color:#fdba74}
+/* หน้าปริ้น */
+.lyr{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:13px;border:1px solid transparent}
+.lyr:hover{background:#f3f4f6}.lyr.on{background:#eff6ff;border-color:#1d4ed8}
+.lyr .ic{width:22px;height:22px;flex:none;display:flex;align-items:center;justify-content:center;background:#eef2ff;color:#1d4ed8;border-radius:6px;font-weight:700;font-size:12px}
+.lyr .nm{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ptabs{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:8px}
+.ptab{background:#eef1f5;border:1px solid #c7ced8;border-radius:9px;padding:6px 12px;font-size:14px;color:#334155}
+.ptab small{font-size:10px;color:#64748b}
+.ptab.on{background:#fff;border-color:#ea580c;color:#9a3412;font-weight:700;box-shadow:0 1px 3px #0002}
+.ptab.add{background:transparent;border-style:dashed}
+.ptabs .sp{flex:1}
+.tbar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;background:#fff;border-radius:10px;padding:5px 8px;margin-bottom:10px}
+.tb{display:inline-flex;align-items:center;gap:5px;padding:5px 8px;border-radius:7px;font-size:12.5px;color:#334155}
+.tb:hover{background:#f1f5f9}.tb b{font-size:14px;color:#1d4ed8}
+.algn{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.ab{display:flex;flex-direction:column;align-items:center;gap:1px;border:1px solid #d6dbe3;background:#fff;border-radius:8px;padding:5px 2px;font-size:10.5px;color:#475569;line-height:1.2}
+.ab b{font-size:16px;color:#111}.ab:hover{background:#f1f5f9}
+.phd{margin:-2px 0 10px}.phd summary{cursor:pointer;font-size:13px;color:#1d4ed8;margin-bottom:6px}
+.phone{width:390px;max-width:100%;margin:0 auto;background:var(--bg);border:10px solid #1f2937;border-radius:28px;padding:14px 12px;max-height:calc(100vh - 210px);overflow:auto}

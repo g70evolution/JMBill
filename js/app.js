@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.6';   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.7';   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -507,7 +507,9 @@
     $('older').onclick = async () => { const b = $('older'); busy(b, 1, 'กำลังโหลด…'); try { const r = await API.call('older', { before: S.since }); r.bills.forEach(x => { if (!S.bills.find(y => y.no === x.no)) S.bills.push(x); }); S.since = r.since; drawHistory(m); toast('โหลดเพิ่ม ' + r.bills.length + ' บิล'); } catch (e) { busy(b, 0); toast(e.message); } };
   }
 
-  window.App = { S, toast, ov, close, esc, busy, draw, tpl };
+  // ตัวอย่างฟอร์มในหน้าแก้แม่แบบ (กดเล่นได้ ไม่บันทึก)
+  function formPreview(root, t, stage) { const st = newForm(t), list = fieldsFor(t, stage); root.innerHTML = list.map(f => fieldHtml(t, f, st)).join('') || '<div class="hint">ไม่มีหัวข้อที่กรอกตอนนี้</div>'; bindFields(root, t, st, list); }
+  window.App = { S, toast, ov, close, esc, busy, draw, tpl, formPreview };
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   document.addEventListener('DOMContentLoaded', boot);
 })();
