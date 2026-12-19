@@ -1,5 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
+  const VERSION = 'v0.1.4';   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -51,7 +52,7 @@
 
   // ---------- boot ----------
   async function boot() {
-    if (window.API.DEMO) $('demo').hidden = false;
+    $('ver').textContent = VERSION; if (window.API.DEMO) $('demo').hidden = false;
     try { const c = JSON.parse(localStorage.getItem('jmb.cache') || 'null'); if (c && c.tpls) { S.tpls = c.tpls; S.bills = c.bills || []; S.since = c.since; S.loaded = true; } } catch (e) {}
     bindChrome(); draw();
     await reload();
