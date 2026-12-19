@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.35';
+  const VERSION = 'v0.1.36';
   const NEED_SCRIPT = 'v0.1.32';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -223,7 +223,7 @@
         });
         if (inp) inp.oninput = () => { if (f.type === 'select' && inp.value) box.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); readField(box, f, st); refreshReq(root, t, st, list); };
       } else if (f.type === 'image') {
-        box.querySelectorAll('input[type=file]').forEach(fi => fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { const d = await shrink(file); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); });
+        box.querySelectorAll('input[type=file]').forEach(fi => fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { const d = await shrink(file); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); });
         box.querySelectorAll('.pic .x').forEach(x => x.onclick = e => { e.preventDefault(); const i = +x.parentNode.dataset.i; st.img[f.id].splice(i, 1); rerenderField(root, t, st, list, f); });
       } else if (f.type === 'passcode') {
         box.querySelectorAll('[data-pm]').forEach(c => c.onclick = () => { const pc = parsePass(st.v[f.id]), m = c.dataset.pm; st.v[f.id] = m === 'ไม่มีรหัส' ? m : (pc.m === m ? st.v[f.id] : m + ': '); rerenderField(root, t, st, list, f); const i = root.querySelector('#f_' + f.id); if (i) i.focus(); });
@@ -665,7 +665,12 @@
   }
 
   // ตัวอย่างฟอร์มในหน้าแก้แม่แบบ (กดเล่นได้ ไม่บันทึก)
-  function formPreview(root, t, stage) { const st = newForm(t), list = fieldsFor(t, stage); root.innerHTML = rowsHtml(t, list, st) || '<div class="hint">ไม่มีหัวข้อที่กรอกตอนนี้</div>'; bindFields(root, t, st, list); }
+  function formPreview(root, t, stage, onCh) {
+    const st = newForm(t), list = fieldsFor(t, stage); root.innerHTML = rowsHtml(t, list, st) || '<div class="hint">ไม่มีหัวข้อที่กรอกตอนนี้</div>'; bindFields(root, t, st, list);
+    if (onCh) { let tm = 0; const fire = () => { clearTimeout(tm); tm = setTimeout(() => { list.forEach(f => { const box = root.querySelector('[data-f="' + f.id + '"]'); if (box && f.type !== 'image' && f.type !== 'signature') readField(box, f, st); }); onCh(st); }, 120); };
+      ['input', 'change', 'click'].forEach(ev => root.addEventListener(ev, fire)); root.addEventListener('jmb-img', fire); onCh(st); }
+    return st;
+  }
   window.App = { S, toast, ov, close, esc, busy, draw, tpl, formPreview };
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   document.addEventListener('gesturestart', e => e.preventDefault());   // กันซูมสองนิ้วบน iPhone (iPhone ไม่สนค่าใน viewport) · แตะสองครั้งกันด้วย touch-action ใน CSS

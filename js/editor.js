@@ -149,9 +149,24 @@
       '</div><button class="btn p" id="fadd" style="margin-top:6px;width:100%">+ เพิ่มหัวข้อ</button></div>' +
       '<div class="panel ecside" style="flex:1;min-width:0;background:#d9dee6"><h4>ตัวอย่างฟอร์มบนมือถือ <span class="hint">(ลองกดได้ ไม่บันทึก)</span></h4>' +
       '<div class="chips" style="margin-bottom:8px">' + ['@issue'].concat(t.statuses.map(s => s.name)).filter(a => a === '@issue' || t.fields.some(f => f.at.indexOf(a) >= 0)).map(a => '<button class="chip sm' + ((E.fpv || '@issue') === a ? ' on' : '') + '" data-fpv="' + esc(a) + '">' + esc(a === '@issue' ? 'ตอนออกบิล' : 'เปลี่ยนเป็น ' + a) + '</button>').join('') + '</div>' +
-      '<div class="phone"><div id="fpv"></div></div>' +
+      (() => { const stg = E.fpv || '@issue', sto = t.statuses.find(x => x.name === stg) || {}, def = t.pages.filter(p => stg === '@issue' ? (p.at || []).indexOf('@issue') >= 0 : (sto.print || []).indexOf(p.id) >= 0).map(p => p.id);
+        if (!E.fpp || E.fpp.stg !== stg) E.fpp = { stg, sel: def.length ? def : [t.pages[0] && t.pages[0].id].filter(Boolean) };
+        return '<div class="fpwrap"><div class="phone"><div id="fpv"></div></div><div class="fppr"><div class="hint" style="margin-bottom:4px">ตัวอย่างหน้าปริ้น (ใช้ข้อมูลที่กรอกในฟอร์มซ้าย)</div><div class="chips" style="margin-bottom:6px">' +
+          t.pages.map(p => '<button class="chip sm' + (E.fpp.sel.indexOf(p.id) >= 0 ? ' on' : '') + '" data-fpp="' + p.id + '">' + esc(p.name) + (def.indexOf(p.id) >= 0 ? ' 🖨' : '') + '</button>').join('') + '</div><div id="fppc"></div></div></div>'; })() +
       '<details style="margin-top:10px"><summary class="hint">ชีทเปลี่ยนตามฟอร์มอย่างไร</summary><div class="hint" style="line-height:1.8">• เพิ่มหัวข้อ = เพิ่มคอลัมน์ในแท็บ บิล_' + t.code + '<br>• เปลี่ยนชื่อ = เปลี่ยนหัวคอลัมน์ (ข้อมูลเดิมอยู่ครบ)<br>• เรียงใหม่ = ย้ายคอลัมน์ตาม<br>• ลบหัวข้อ = หัวคอลัมน์ขึ้น (เลิกใช้) ข้อมูลเก่ายังอยู่<br>• "กรอกตอน" เลือกได้ว่ากรอกตอนออกบิล หรือตอนเปลี่ยนเป็นสถานะไหน</div></details></div></div>';
-    try { window.App.formPreview(body.querySelector('#fpv'), t, E.fpv || '@issue'); } catch (e) { body.querySelector('#fpv').innerHTML = '<div class="hint">แสดงตัวอย่างไม่ได้: ' + esc(e.message) + '</div>'; }
+    const drawPP = async st => {
+      const box = body.querySelector('#fppc'); if (!box) return; const stg = E.fpv || '@issue';
+      const b = sample(t, stg === '@issue' ? t.statuses[0].name : stg); if (stg === '@issue') b.v = {};
+      Object.keys(st.v).forEach(k => { const x = st.v[k]; if (x != null && x !== '' && !(Array.isArray(x) && !x.length)) b.v[k] = x; else if (stg !== '@issue') b.v[k] = x; });
+      const imgs = {}; b.img = {};
+      await Promise.all(Object.keys(st.img || {}).map(async fid => { const a = (st.img[fid] || []).filter(p => p.data); if (!a.length) return; b.img[fid] = a.map((p, i) => 'pv' + i); imgs[fid] = await Promise.all(a.map(p => R.loadImg(p.data))); }));
+      await R.prepare(t, CACHE);
+      if (!body.contains(box)) return; box.innerHTML = '';
+      t.pages.filter(p => E.fpp.sel.indexOf(p.id) >= 0).forEach(p => { const c = R.drawPage(p, t, b, imgs, CACHE); c.className = 'fppcv'; box.appendChild(c); });
+      if (!box.children.length) box.innerHTML = '<div class="hint">เลือกแผ่นที่จะดู</div>';
+    };
+    body.querySelectorAll('[data-fpp]').forEach(c => c.onclick = () => { const id = c.dataset.fpp, a = E.fpp.sel, i = a.indexOf(id); i >= 0 ? a.splice(i, 1) : a.push(id); c.classList.toggle('on', i < 0); drawPP(E.fppSt || { v: {}, img: {} }); });
+    try { window.App.formPreview(body.querySelector('#fpv'), t, E.fpv || '@issue', st => { E.fppSt = st; drawPP(st); }); } catch (e) { body.querySelector('#fpv').innerHTML = '<div class="hint">แสดงตัวอย่างไม่ได้: ' + esc(e.message) + '</div>'; }
     body.querySelectorAll('[data-fpv]').forEach(b => b.onclick = () => { E.fpv = b.dataset.fpv; drawForm(body, t); });
     const move = (i, j) => { if (j < 0 || j >= t.fields.length) return; const [f] = t.fields.splice(i, 1); t.fields.splice(j, 0, f); dirty(); drawForm(body, t); };
     body.querySelectorAll('[data-inl]').forEach(b => b.onclick = e => { e.stopPropagation(); const f = t.fields[+b.dataset.inl]; if (f.inl) { delete f.inl; delete f.fw; } else f.inl = true; dirty(); drawForm(body, t); });

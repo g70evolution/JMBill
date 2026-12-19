@@ -143,9 +143,9 @@ input[type=range]{width:100%;accent-color:var(--c)}
 .mchips .chips{margin-bottom:4px}.mchips .chip small{color:#888;font-size:11px}
 .ckrow{display:flex;align-items:center;gap:10px;border:1px solid #cfd5df;border-radius:10px;padding:10px 12px;background:#fff;font-size:15px}
 .ckrow input{width:22px;height:22px;flex:none}
-.mny{position:relative}.mny.on>input{padding-right:84px}
-.mny .pm{position:absolute;top:50%;transform:translateY(-50%);width:36px;height:34px;border:1px solid #cfd5df;background:#f8fafc;border-radius:8px;font-size:17px;line-height:1;color:#333}
-.mny .pm[data-step^="-"]{right:44px}.mny .pm:not([data-step^="-"]){right:5px}
+.mny{position:relative}.mny.on>input{padding-left:40px;padding-right:40px;text-align:center}
+.mny .pm{position:absolute;top:50%;transform:translateY(-50%);width:36px;height:34px;border:0;background:none;border-radius:8px;font-size:20px;line-height:1;color:#555}
+.mny .pm[data-step^="-"]{left:3px}.mny .pm:not([data-step^="-"]){right:3px}
 .mny .pm:active{background:#eef2f7}
 /* แถบบนของหน้าแม่แบบ: ปุ่มขาวตัวเข้ม อ่านง่ายบนพื้นส้มเข้ม */
 #ed .etop .btn{background:#fff;color:#7c2d12;border:1px solid #fff}
@@ -195,3 +195,6 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 .fl.inrow{border-left:4px solid #f97316;margin-bottom:3px}
 .fl .ib{font-size:11px;border:1px solid var(--line);border-radius:6px;padding:2px 6px;color:var(--mut);background:#fff;white-space:nowrap}.fl .ib.on{background:#fff7ed;border-color:#f97316;color:#c2410c}
 .fl .fw{display:inline-flex;align-items:center;gap:2px;font-size:12px;white-space:nowrap}
+.fpwrap{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;justify-content:center}.fpwrap .phone{margin:0;flex:0 0 auto}
+.fppr{flex:1;min-width:260px;max-width:420px;max-height:calc(100vh - 210px);overflow:auto}
+.fppcv{width:100%;height:auto;display:block;margin-bottom:10px;box-shadow:0 2px 8px rgba(0,0,0,.18);background:#fff}
