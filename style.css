@@ -231,3 +231,6 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 .dshow{position:absolute;left:11px;top:50%;transform:translateY(-50%);pointer-events:none;font-size:16px;color:#111}
 .dwrap input:disabled+.dshow{color:var(--mut)}
 .f .dwrap input[type=date]::-webkit-datetime-edit{opacity:0}
+/* ปุ่มสลับแบบบิลซ้ายล่าง: แสดงแบบที่จะสลับไป */
+#nav .modeb{flex:0 0 auto;min-width:76px;max-width:96px;border-right:1px solid var(--line);color:#374151}
+#nav .modeb .mtag{display:inline-block;min-width:26px;padding:1px 6px;border-radius:7px;color:#fff;font-size:14px;font-weight:700;line-height:1.5}

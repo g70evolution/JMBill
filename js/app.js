@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.51';
+  const VERSION = 'v0.1.52';
   const NEED_SCRIPT = 'v0.1.50';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -88,7 +88,8 @@
     try { const m = await API.call('models'); if (Array.isArray(m)) { MODELS = m; localStorage.setItem('jmb.models', JSON.stringify(m)); document.querySelectorAll('.mchips').forEach(x => { const i = x.parentNode.querySelector('.mm'); if (i) i.dispatchEvent(new Event('input')); }); } } catch (e) {}
   }
   function bindChrome() {
-    document.querySelectorAll('#nav button').forEach(b => b.onclick = () => { S.view = b.dataset.v; draw(); window.scrollTo(0, 0); });
+    document.querySelectorAll('#nav button[data-v]').forEach(b => b.onclick = () => { S.view = b.dataset.v; draw(); window.scrollTo(0, 0); });
+    $('modeBtn').onclick = () => { const n = modeNext(); if (!n) return; S.cur = n.code; localStorage.setItem('jmb.cur', S.cur); form = null; draw(); window.scrollTo(0, 0); };   // ปุ่มสลับแบบบิล (จำนำ ↔ ซ่อม) ซ้ายล่าง
     $('tplBtn').onclick = e => tplMenu(e.currentTarget);
     $('gear').onclick = () => askPin(pin => window.Editor.open({ S, pin, tpls: S.tpls, cur: S.cur, onSaved: (t, removed) => {
       if (removed) S.tpls = S.tpls.filter(x => x.code !== removed); else S.tpls = S.tpls.filter(x => x.code !== t.code).concat([t]).sort((a, b) => a.code < b.code ? -1 : 1);
@@ -124,11 +125,18 @@
   }
 
   // ---------- draw ----------
+  // ปุ่มสลับซ้ายล่าง: สลับระหว่างแบบซ่อม (ส่งแอปซ่อม หรือรหัส A) กับแบบจำนำ (ส่งแอปจำนำ หรือรหัส B) · อยู่แบบอื่นกด = ไปจำนำ
+  function modeNext() {
+    const by = (to, code) => S.tpls.find(x => x.sync && x.sync.to === to) || S.tpls.find(x => x.code === code);
+    const rep = by('repair', 'A'), pawn = by('pawn', 'B'), n = S.cur === (pawn && pawn.code) ? rep : pawn || rep;
+    return n && n.code !== S.cur ? n : null;
+  }
   function draw() {
     const t = tpl();
     $('tplBtn').innerHTML = t ? esc(t.code + ' ' + t.name) + ' ▾' : 'ไม่มีแม่แบบ';
     $('tplBtn').style.color = t ? t.color : ''; document.documentElement.style.setProperty('--c', '#ea580c');
-    document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === S.view));
+    document.querySelectorAll('#nav button[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === S.view));
+    { const mb = $('modeBtn'), n = modeNext(); mb.hidden = !n; if (n) mb.innerHTML = '<b><span class="mtag" style="background:' + esc(n.color) + '">' + esc(n.code) + '</span></b>⇄ ' + esc(n.name); }
     const pend = t && t.manage ? S.bills.filter(b => b.tpl === t.code && !b.done).length : 0;
     $('cnt').hidden = !pend; $('cnt').textContent = pend;
     $('ttl').textContent = { issue: 'ออกบิล' + (t ? t.name : ''), manage: 'จัดการบิล', history: 'ประวัติบิล' }[S.view];
