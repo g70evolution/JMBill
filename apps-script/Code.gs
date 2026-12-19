@@ -7,7 +7,7 @@
  *  4) เอาลิงก์ /exec ไปใส่ใน config.js (API_URL)
  */
 const CFG = {
-  EDIT_PIN: '',                  // รหัสแก้แม่แบบ (กันกดผิด) · เว้นว่าง = ไม่ต้องใส่รหัส · อยากเปิดใช้ใส่ '081199' และตั้ง EDIT_PIN: true ใน config.js
+  EDIT_PIN: '',                  // รหัสแก้แม่แบบ (กันกดผิด) · เว้นว่าง = ไม่ต้องใส่รหัส · อยากเปิดใช้ใส่รหัสที่นี่ และตั้ง EDIT_PIN: true ใน config.js
   KEY: 'jmbill',                 // ต้องตรงกับ API_KEY ใน config.js
   ROOT_FOLDER: 'บิล JMB',        // โฟลเดอร์หลักใน Drive
   SHEET_NAME: 'บิล JMB',         // ชื่อไฟล์ชีทที่ setup สร้าง
@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.48';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.49';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -31,12 +31,35 @@ function doPost(e) {
   try {
     const d = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (d.key !== CFG.KEY) throw new Error('รหัสแอปไม่ตรง (API_KEY)');
+    if (d.a === 'login') return out_({ ok: true, r: login_(d) });
+    if (!tokOk_(d.tok)) throw new Error('NEED_LOGIN');
     const fn = API[d.a];
     if (!fn) throw new Error('ไม่รู้จักคำสั่ง ' + d.a);
     return out_({ ok: true, r: fn(d) });
   } catch (err) {
     return out_({ ok: false, error: String(err && err.message || err) });
   }
+}
+// ===== รหัสเข้าใช้ต่อเครื่อง =====
+// รหัสเก็บใน Script Properties ชื่อ DEVICE_PIN (ไม่อยู่ในโค้ด) · ใส่รหัสถูก = ได้ token เก็บในเครื่องนั้น ใช้ได้ตลอด
+// token = รหัสสุ่ม + ลายเซ็น HMAC ด้วย TOKEN_SECRET (สร้างเองครั้งแรก) + DEVICE_PIN → เปลี่ยน DEVICE_PIN หรือลบ TOKEN_SECRET = ทุกเครื่องต้องใส่รหัสใหม่
+function tokKey_() {
+  const P = PropertiesService.getScriptProperties(), pin = s_(P.getProperty('DEVICE_PIN'));
+  if (!pin) return '';
+  let sec = P.getProperty('TOKEN_SECRET'); if (!sec) { sec = Utilities.getUuid() + Utilities.getUuid(); P.setProperty('TOKEN_SECRET', sec); }
+  return sec + '|' + pin;
+}
+function tokSig_(id, k) { return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(id, k)).replace(/=+$/, ''); }
+function tokOk_(tok) {
+  const k = tokKey_(); if (!k) throw new Error('ยังไม่ได้ตั้งรหัสเข้าใช้ (Script Properties: DEVICE_PIN)');
+  const p = String(tok || '').split('.'); return p.length === 2 && p[0].length > 20 && tokSig_(p[0], k) === p[1];
+}
+function login_(d) {
+  const k = tokKey_(); if (!k) throw new Error('ยังไม่ได้ตั้งรหัสเข้าใช้ (Script Properties: DEVICE_PIN)');
+  const c = CacheService.getScriptCache(), n = +c.get('loginFail') || 0;
+  if (n >= 10) throw new Error('ใส่รหัสผิดหลายครั้ง รอ 10 นาทีแล้วลองใหม่');
+  if (s_(d.pin) !== k.slice(k.indexOf('|') + 1)) { c.put('loginFail', String(n + 1), 600); throw new Error('รหัสไม่ถูกต้อง'); }
+  const id = Utilities.getUuid(); return { tok: id + '.' + tokSig_(id, k) };
 }
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 

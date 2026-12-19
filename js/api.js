@@ -3,11 +3,32 @@
   const cfg = window.JMB_CONFIG || {};
   const DEMO = !cfg.API_URL;
 
-  async function remote(a, d) {
-    const r = await fetch(cfg.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ a, key: cfg.API_KEY || '' }, d || {})) });
+  async function post(a, d) {
+    const r = await fetch(cfg.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ a, key: cfg.API_KEY || '', tok: localStorage.getItem('jmb.tok') || '' }, d || {})) });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'ผิดพลาด');
     return j.r;
+  }
+  async function remote(a, d) {
+    try { return await post(a, d); }
+    catch (e) { if (e.message !== 'NEED_LOGIN') throw e; await login(); return post(a, d); }   // เครื่องนี้ยังไม่ได้ใส่รหัส → ถามรหัสแล้วลองใหม่
+  }
+  // หน้าใส่รหัสเข้าใช้ (ครั้งแรกของเครื่อง) · ตรวจรหัสที่ Apps Script เท่านั้น รหัสไม่อยู่ในโค้ดนี้
+  let LOGIN = null;
+  function login() {
+    if (LOGIN) return LOGIN;
+    return LOGIN = new Promise(res => {
+      const o = document.createElement('div');
+      o.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#f6f7fb;display:flex;align-items:center;justify-content:center;padding:20px';
+      o.innerHTML = '<form style="background:#fff;border-radius:14px;padding:22px 18px;width:100%;max-width:320px;box-shadow:0 6px 24px #0002;text-align:center"><div style="font-size:34px">🔒</div><h3 style="margin:6px 0 4px">ใส่รหัสเข้าใช้</h3><div class="hint">ใส่ครั้งเดียวต่อเครื่อง</div><input type="password" inputmode="numeric" autocomplete="off" style="width:100%;margin:14px 0 6px;padding:10px;font-size:22px;text-align:center;letter-spacing:6px;border:1px solid #cfd5df;border-radius:10px"><div class="lerr" style="color:#dc2626;font-size:13px;min-height:18px"></div><button style="width:100%;background:#ea580c;color:#fff;border-radius:10px;padding:10px;font-weight:700;font-size:16px">เข้าใช้</button></form>';
+      document.body.appendChild(o);
+      const f = o.querySelector('form'), i = f.querySelector('input'), er = f.querySelector('.lerr'), bt = f.querySelector('button'); setTimeout(() => i.focus(), 50);
+      f.onsubmit = async e => {
+        e.preventDefault(); if (!i.value.trim()) return; bt.disabled = true; bt.textContent = 'กำลังตรวจ…'; er.textContent = '';
+        try { const r = await post('login', { pin: i.value.trim() }); localStorage.setItem('jmb.tok', r.tok); o.remove(); LOGIN = null; res(); }
+        catch (x) { er.textContent = x.message; i.select(); bt.disabled = false; bt.textContent = 'เข้าใช้'; }
+      };
+    });
   }
 
   // ---------- โหมดทดลอง (เลียนแบบ Code.gs) ----------
@@ -15,7 +36,7 @@
   const db = () => JSON.parse(localStorage.getItem(LS) || '{"tpls":[],"bills":[],"num":{},"files":{}}');
   const put = x => { try { localStorage.setItem(LS, JSON.stringify(x)); } catch (e) { throw new Error('พื้นที่ในเครื่องเต็ม (โหมดทดลองเก็บรูปในเครื่อง)'); } };
   const be = () => { const d = new Date(); return { y: d.getFullYear() + 543, m: String(d.getMonth() + 1).padStart(2, '0'), d: String(d.getDate()).padStart(2, '0') }; };
-  const PIN = cfg.EDIT_PIN ? '081199' : '';
+  const PIN = cfg.EDIT_PIN ? '1234' : '';   // โหมดทดลองเท่านั้น
   function saveImgs(D, t, b, list, f) {
     const out = [], k = be();
     (list || []).slice(0, f.max || 4).forEach(x => {
