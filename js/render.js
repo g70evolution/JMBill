@@ -161,7 +161,7 @@
       g.strokeStyle = el.color || '#111'; g.lineWidth = (el.bw || 0.35) * k; dashOf(g, el, k); g.strokeRect(x, y, w, h);
     } else if (el.t === 'fpattern') {
       const f = tpl.fields.find(f => f.label === el.field), pc = parsePass(f ? bill.v[f.id] : ''), side = Math.min(w, h);
-      g.strokeStyle = '#999'; g.lineWidth = 0.2 * k; if (el.border !== false) g.strokeRect(x, y, w, h);
+      g.strokeStyle = '#999'; g.lineWidth = 0.2 * k; if (el.border !== false && !(pc.c && pc.m !== 'วาด')) g.strokeRect(x, y, w, h);
       if (pc.m === 'วาด' && pc.c) {
         const seq = pc.c.split('-').map(Number).filter(n => n >= 1 && n <= 9), s = side / 3, ox = x + (w - side) / 2, oy = y + (h - side) / 2;
         const P = n => [ox + ((n - 1) % 3 + 0.5) * s, oy + (Math.floor((n - 1) / 3) + 0.5) * s];
@@ -170,8 +170,9 @@
         for (let n = 1; n <= 9; n++) { const p = P(n), i = seq.indexOf(n); g.beginPath(); g.arc(p[0], p[1], s * (i === 0 ? 0.17 : 0.09), 0, 7); g.fillStyle = i === 0 ? '#16a34a' : i > 0 ? (el.color || '#111') : '#bbb'; g.fill(); }
         g.fillStyle = '#fff'; g.font = 'bold ' + s * 0.2 + 'px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; const p0 = P(seq[0]); if (seq.length) g.fillText('1', p0[0], p0[1] + s * 0.01);
       } else if (pc.c) {
-        g.fillStyle = '#111'; g.font = (2.6 * k) + 'px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText(pc.m + ': ' + pc.c, x + w / 2, y + h / 2);
+        // ตัวเลข/ตัวอักษร: ไม่มีกรอบ แสดง "รหัส : 1234"
+        const txt = 'รหัส : ' + pc.c; let fs = 3.6 * k; g.font = 'bold ' + fs + 'px ' + FONT; const tw = g.measureText(txt).width; if (tw > w) { fs *= w / tw; g.font = 'bold ' + fs + 'px ' + FONT; }
+        g.fillStyle = el.color || '#111'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(txt, x, y);
       } else { // ไม่มีรหัส = จุดว่าง 9 จุด ให้ลูกค้าวาดลงกระดาษเองได้
         const s = side / 3, ox = x + (w - side) / 2, oy = y + (h - side) / 2;
         g.fillStyle = el.color || '#111';
