@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.23';
+  const VERSION = 'v0.1.24';
   const NEED_SCRIPT = 'v0.1.21';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -189,6 +189,7 @@
         h += '<div class="mrow"><input type="text" class="mb" id="' + id + '" value="' + esc(p.b) + '" placeholder="ยี่ห้อ" autocapitalize="characters" autocomplete="off"><input type="text" class="mm" value="' + esc(p.m) + '" placeholder="รุ่น" autocapitalize="characters" autocomplete="off"></div><div class="mchips"></div>';
         break;
       }
+      case 'calc': h += '<div class="calcv" id="' + id + '"></div>'; break;
       case 'check': h += '<label class="ckrow"><input type="checkbox" id="' + id + '"' + (val && val !== 'ไม่' ? ' checked' : '') + '><span>' + esc(f.hint || 'ใช่') + '</span></label>'; break;
       case 'signature': {
         const has = (st.img[f.id] || [])[0];
@@ -239,8 +240,8 @@
       } else if (f.type === 'signature') {
         sigPad(box.querySelector('.sig'), d => { st.img[f.id] = d ? [{ data: d }] : (st.bill && st.bill.img[f.id] ? st.bill.img[f.id].map(id => ({ id })) : []); });
       } else if (inp) {
-        inp.oninput = () => readField(box, f, st);
-        if (f.type === 'money') box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const n = Math.max(0, (+inp.value.replace(/,/g, '') || 0) + +b.dataset.step); inp.value = R.money(n); readField(box, f, st); (st.man = st.man || {})[f.id] = 1; priceSug(root, t, st, list); });
+        inp.oninput = () => { readField(box, f, st); refreshCalc(root, t, st); };
+        if (f.type === 'money') box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const n = Math.max(0, (+inp.value.replace(/,/g, '') || 0) + +b.dataset.step); inp.value = R.money(n); readField(box, f, st); (st.man = st.man || {})[f.id] = 1; priceSug(root, t, st, list); refreshCalc(root, t, st); });
         if (f.type === 'money' && f.sug) inp.addEventListener('input', () => { (st.man = st.man || {})[f.id] = inp.value.trim() !== ''; priceSug(root, t, st, list); });
         if (f.type === 'money') inp.onblur = () => { if (inp.value.trim() !== '' && !isNaN(+inp.value.replace(/,/g, ''))) inp.value = R.money(inp.value.replace(/,/g, '')); };
         if (f.type === 'phone') inp.onblur = () => { const d = inp.value.replace(/\D/g, ''); if (d.length === 10) inp.value = d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6); readField(box, f, st); };
@@ -250,7 +251,7 @@
   }
   function rerenderField(root, t, st, list, f) { const box = root.querySelector('[data-f="' + f.id + '"]'); const tmp = document.createElement('div'); tmp.innerHTML = fieldHtml(t, f, st); box.replaceWith(tmp.firstChild); bindFields(root, t, st, [f]); }
   function readField(box, f, st) {
-    if (f.type === 'passcode') return;
+    if (f.type === 'passcode' || f.type === 'calc') return;
     const inp = box.querySelector('#f_' + f.id);
     if (f.type === 'check') { st.v[f.id] = inp && inp.checked ? 'ใช่' : ''; return; }
     if (f.type === 'model') {
@@ -287,7 +288,11 @@
       const b = hint.querySelector('.psu'); if (b) b.onclick = () => { st.man[f.id] = 0; priceSug(root, t, st, list); };
     });
   }
-  function refreshReq(root, t, st, list) { priceSug(root, t, st, list); list.forEach(f => { if (!f.reqIf) return; const l = root.querySelector('[data-f="' + f.id + '"] > label'); if (l) l.innerHTML = esc(f.label) + (isReq(f, st) ? ' <i>*</i>' : ' <span class="hint">(ไม่บังคับ)</span>'); }); }
+  function refreshCalc(root, t, st) {
+    t.fields.filter(f => f.type === 'calc').forEach(f => { const el = root.querySelector('#f_' + f.id); if (!el) return; const x = R.calcVal(t, f, Object.assign({}, st.bill ? st.bill.v : {}, st.v)); el.textContent = x === '' ? '-' : x <= 0 ? '✓ จ่ายแล้ว' + (x < 0 ? ' (เกิน ' + R.money(-x) + ' บาท)' : '') : R.money(x) + ' บาท'; el.classList.toggle('paid', x !== '' && x <= 0); });
+  }
+  function applyCalc(t, v, base) { t.fields.filter(f => f.type === 'calc').forEach(f => { v[f.id] = R.calcVal(t, f, Object.assign({}, base || {}, v)); }); return v; }
+  function refreshReq(root, t, st, list) { priceSug(root, t, st, list); refreshCalc(root, t, st); list.forEach(f => { if (!f.reqIf) return; const l = root.querySelector('[data-f="' + f.id + '"] > label'); if (l) l.innerHTML = esc(f.label) + (isReq(f, st) ? ' <i>*</i>' : ' <span class="hint">(ไม่บังคับ)</span>'); }); }
   function validate(root, t, st, list) {
     let bad = null;
     list.forEach(f => {
@@ -390,6 +395,7 @@
     $('sv').onclick = async () => {
       if (!S.user) { askUser(); return; }
       if (!validate(root, t, form, editing ? list.filter(f => f.at.indexOf('@issue') >= 0) : list)) return;
+      applyCalc(t, form.v, form.bill ? form.bill.v : null);
       const no = !editing && rsvGet(t.code);
       if (no) { // ปริ้นก่อน บันทึกเบื้องหลัง
         rsvTake(t.code);
@@ -538,7 +544,7 @@
     o.querySelector('#sok').onclick = async () => {
       if (!validate(root, t, fs, list)) return;
       const btn = o.querySelector('#sok'); busy(btn, 1);
-      const v = {}; list.forEach(f => { if (f.type !== 'image' && f.type !== 'signature') v[f.id] = fs.v[f.id]; });
+      const v = {}; list.forEach(f => { if (f.type !== 'image' && f.type !== 'signature') v[f.id] = fs.v[f.id]; }); applyCalc(t, v, b.v);
       try {
         const nb = await API.call('status', { tpl: t.code, no: b.no, st: stName, v, images: payloadImgs(fs, list), by: S.user, note: o.querySelector('#snote').value.trim() });
         keepLocalFiles(fs, nb); upsert(nb); saveCache(); close(o); draw(); toast(b.no + ' → ' + stName);

@@ -13,6 +13,12 @@
   // สีตามเลขบิล: ลำดับติดกันได้สีต่างกันชัดเจน (หมุนเฉดสีทีละมุมทองคำ + สลับความสว่าง)
   function seqOf(no) { const m = /-(\d+)$/.exec(String(no || '')); return m ? +m[1] : 0; }
   function noColor(no) { const n = seqOf(no); if (!n) return '#9ca3af'; return 'hsl(' + Math.round((n * 137.508) % 360) + ',' + (62 + (n % 3) * 10) + '%,' + [40, 30, 50][n % 3] + '%)'; }
+  // ช่องคำนวณ เช่น ค้างจ่าย = (ราคาจริง หรือ ราคาประเมิน) - มัดจำ · f.calc = { base: [id ที่ใช้ค่าแรกที่มี], minus: [id ที่หักออก] }
+  function calcVal(t, f, v) {
+    const c = f.calc || {}, num = x => { const n = Number(String(x == null ? '' : x).replace(/,/g, '')); return x === '' || x == null || isNaN(n) ? null : n; };
+    const bid = (c.base || []).find(id => num(v[id]) != null); if (bid == null) return '';
+    return num(v[bid]) - (c.minus || []).reduce((a, id) => a + (num(v[id]) || 0), 0);
+  }
   function splitModel(v) { v = String(v || '').trim(); const i = v.indexOf(' '); return i < 0 ? { b: '', m: v } : { b: v.slice(0, i), m: v.slice(i + 1).trim() }; }
   function money(x) { const n = Number(String(x).replace(/,/g, '')); return isNaN(n) || x === '' || x == null ? String(x || '') : n.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
   function thDate(iso, short) {
@@ -24,6 +30,7 @@
   function fmtVal(f, x, fmt) {
     if (x == null || x === '') return '';
     if (f && f.type === 'check') return x ? (fmt || 'ใช่') : '';
+    if (f && f.type === 'calc' && !fmt) fmt = 'เงิน';
     if (f && f.type === 'model' && (fmt === 'ยี่ห้อ' || fmt === 'รุ่น')) { const p = splitModel(x); return fmt === 'ยี่ห้อ' ? p.b : p.m; }
     if (Array.isArray(x)) x = x.join(', ');
     x = String(x);
@@ -42,7 +49,7 @@
   }
   // แทน {หัวข้อ} หรือ {หัวข้อ|รูปแบบ}
   // ค่าว่าง (รหัสปลดล็อก "ไม่มีรหัส" ก็นับว่าว่าง)
-  function isEmpty(f, x) { if (x == null || x === '' || x === false || (Array.isArray(x) && !x.length)) return true; if (f && f.type === 'passcode') return !parsePass(x).c; return false; }
+  function isEmpty(f, x) { if (f && f.type === 'calc') return false; if (x == null || x === '' || x === false || (Array.isArray(x) && !x.length)) return true; if (f && f.type === 'passcode') return !parsePass(x).c; return false; }
   function fill(tpl, bill, text, hideEmpty) {
     const byL = {}; tpl.fields.forEach(f => byL[f.label] = f);
     if (hideEmpty) text = String(text || '').split('\n').filter(line => { // ซ่อนบรรทัดที่หัวข้อในบรรทัดว่างทั้งหมด
@@ -61,7 +68,7 @@
       if (k === 'ผู้เปลี่ยนสถานะ') return st ? st.by : '';
       if (k === 'แบบบิล') return tpl.name;
       const f = byL[k]; if (!f) return '';
-      return fmtVal(f, bill.v[f.id], fmt);
+      return fmtVal(f, f.type === 'calc' ? calcVal(tpl, f, bill.v) : bill.v[f.id], fmt);
     });
   }
 
@@ -102,6 +109,7 @@
     return parts;
   }
   function showFor(el, bill, tpl) {
+    if (el.ifPaid && tpl) { const f = tpl.fields.find(f => f.label === el.ifPaid && f.type === 'calc'); const x = f ? calcVal(tpl, f, bill.v) : ''; if (x === '' || x > 0) return false; }
     if (el.ifField && tpl) { const f = tpl.fields.find(f => f.label === el.ifField); if (!f || isEmpty(f, bill.v[f.id])) return false; }
     if (el.t === 'fpattern' && el.hideEmpty !== false && tpl) { const f = tpl.fields.find(f => f.label === el.field); if (f && isEmpty(f, bill.v[f.id])) return false; }
     return !el.status || !el.status.length ? true : el.status.indexOf(bill.st) >= 0 && !!bill.no;
@@ -260,5 +268,5 @@
   }
   function openPdf(blob) { const url = URL.createObjectURL(blob), w = window.open(url, '_blank'); if (!w) location.href = url; setTimeout(() => URL.revokeObjectURL(url), 60000); }
 
-  window.BillRender = { noColor, parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
+  window.BillRender = { calcVal, noColor, parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
 })();

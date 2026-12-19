@@ -4,7 +4,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clone = o => JSON.parse(JSON.stringify(o));
   const uid = p => (p || 'f') + Math.random().toString(36).slice(2, 8);
-  const TYPES = [['text', 'ข้อความสั้น'], ['textarea', 'ข้อความยาว'], ['number', 'ตัวเลข'], ['money', 'จำนวนเงิน'], ['phone', 'เบอร์โทร'], ['date', 'วันที่'], ['select', 'ตัวเลือกเดียว'], ['multi', 'หลายตัวเลือก'], ['image', 'รูปภาพ'], ['signature', 'ลายเซ็น'], ['imei', 'IMEI'], ['passcode', 'รหัสปลดล็อก'], ['model', 'ยี่ห้อ-รุ่น'], ['check', 'ติ้กเลือก']];
+  const TYPES = [['text', 'ข้อความสั้น'], ['textarea', 'ข้อความยาว'], ['number', 'ตัวเลข'], ['money', 'จำนวนเงิน'], ['phone', 'เบอร์โทร'], ['date', 'วันที่'], ['select', 'ตัวเลือกเดียว'], ['multi', 'หลายตัวเลือก'], ['image', 'รูปภาพ'], ['signature', 'ลายเซ็น'], ['imei', 'IMEI'], ['passcode', 'รหัสปลดล็อก'], ['model', 'ยี่ห้อ-รุ่น'], ['check', 'ติ้กเลือก'], ['calc', 'คำนวณ (เช่น ค้างจ่าย)']];
   const TNAME = Object.fromEntries(TYPES);
   const FMTS = ['', 'เงิน', 'วันที่', 'วันที่ย่อ', 'ปิดกลาง', '4ท้าย', '7ท้าย', 'ตัวใหญ่'];
   const SPECIAL = ['เลขบิล', 'วันที่ออกบิล', 'เวลาออกบิล', 'ผู้ออกบิล', 'สถานะ', 'วันเวลาสถานะ', 'ผู้เปลี่ยนสถานะ', 'แบบบิล'];
@@ -200,6 +200,10 @@
         (f.type === 'money' ? '<div class="grid2"><div class="f"><label>ราคาแนะนำจากรุ่น</label><select id="psm"><option value="">ไม่ใช้ราคาแนะนำ</option>' + others.filter(x => x.type === 'model').map(x => '<option value="' + x.id + '"' + (f.sug && f.sug.m === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div>' +
           '<div class="f"><label>+ อาการจากหัวข้อ</label><select id="pss">' + others.filter(x => x.type === 'multi' || x.type === 'select').map(x => '<option value="' + x.id + '"' + (f.sug && f.sug.s === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div></div>' +
           '<div class="hint" style="margin:-4px 0 8px">ดึงราคาจากชีทสรุปค่าซ่อม (ราคาที่ใช้บ่อย) หลายอาการจะรวมกัน พนักงานกด − / + ปรับทีละ 100 ได้ · ชื่ออาการในตัวเลือกต้องตรงกับชื่ออาการในแอปซ่อมหลัก</div>' : '') +
+        (f.type === 'calc' ? (() => { const nums = others.filter(x => x.type === 'money' || x.type === 'number'), c = f.calc = f.calc || { base: [], minus: [] };
+          return '<div class="f"><label>ยอดหลัก (ใช้ช่องแรกที่มีค่า เรียงตามที่กด)</label><div class="chips">' + nums.map(x => '<button class="chip sm' + (c.base.indexOf(x.id) >= 0 ? ' on' : '') + '" data-cb="' + x.id + '">' + (c.base.indexOf(x.id) >= 0 ? (c.base.indexOf(x.id) + 1) + '. ' : '') + esc(x.label) + '</button>').join('') + '</div></div>' +
+            '<div class="f"><label>หักออก</label><div class="chips">' + nums.map(x => '<button class="chip sm' + (c.minus.indexOf(x.id) >= 0 ? ' on' : '') + '" data-cm="' + x.id + '">− ' + esc(x.label) + '</button>').join('') + '</div></div>' +
+            '<div class="hint" style="margin:-4px 0 8px">ตัวอย่าง ค้างจ่าย: ยอดหลัก 1. ราคาจริง 2. ราคาประเมิน · หักออก มัดจำ → ถ้ายังไม่มีราคาจริงจะใช้ราคาประเมิน · ช่องนี้กรอกเองไม่ได้ คำนวณให้และบันทึกลงชีท</div>'; })() : '') +
         (f.type === 'check' ? '<div class="f"><label>ข้อความข้างช่องติ้ก</label><input type="text" id="phint" value="' + esc(f.hint || '') + '" placeholder="ใช่"></div><div class="hint" style="margin:-4px 0 8px">ติ้กแล้วเก็บในชีทเป็น "ใช่" · ในหน้าปริ้นใช้ข้อความที่ตั้ง "แสดงเมื่อหัวข้อนี้มีค่า" เพื่อโชว์เฉพาะตอนติ้ก</div>' : '') +
         '<div class="f"><label>กรอกตอน</label><div class="chips">' + ['@issue'].concat(stNames).map(a => '<button class="chip sm' + (f.at.indexOf(a) >= 0 ? ' on' : '') + '" data-at="' + esc(a) + '">' + esc(a === '@issue' ? 'ออกบิล' : 'สถานะ: ' + a) + '</button>').join('') + '</div></div>' +
         '<div class="chips" style="margin-bottom:8px"><label class="chip sm"><input type="checkbox" id="preq"' + (f.req ? ' checked' : '') + '> บังคับกรอก</label>' +
@@ -244,6 +248,8 @@
       };
       const sugUpd = () => { const m = $q('#psm').value, x = $q('#pss').value; f.sug = m && x ? { m, s: x } : undefined; };
       if ($q('#psm')) { $q('#psm').onchange = sugUpd; $q('#pss').onchange = sugUpd; }
+      box.querySelectorAll('[data-cb]').forEach(b => b.onclick = () => { const a = f.calc.base, i = a.indexOf(b.dataset.cb); i >= 0 ? a.splice(i, 1) : a.push(b.dataset.cb); render(); });
+      box.querySelectorAll('[data-cm]').forEach(b => b.onclick = () => { const a = f.calc.minus, i = a.indexOf(b.dataset.cm); i >= 0 ? a.splice(i, 1) : a.push(b.dataset.cm); render(); });
       if ($q('#phint')) $q('#phint').oninput = e => { f.hint = e.target.value.trim() || undefined; };
       $q('#pok').onclick = () => {
         f.label = f.label.trim(); if (!f.label) { toast('ใส่ชื่อหัวข้อ'); return; }
@@ -254,6 +260,7 @@
         if (f.opts) f.opts = f.opts.filter(o => o.v);
         if (f.type !== 'select' && f.type !== 'multi') { delete f.opts; delete f.other; }
         if (f.type !== 'money') delete f.sug;
+        if (f.type !== 'calc') delete f.calc; else { delete f.req; delete f.reqIf; }
         if (!isNew) renameRefs(t, f0.label, f.label);
         if (isNew) t.fields.push(f); else t.fields[t.fields.findIndex(x => x.id === f.id)] = f;
         dirty(); window.App.close(o); redraw();
@@ -299,7 +306,7 @@
     t.fields.forEach(f => {
       const L = f.label;
       v[f.id] = f.type === 'date' ? new Date().toISOString().slice(0, 10) : f.type === 'money' ? 1500 : f.type === 'number' ? 1 : f.type === 'phone' ? '081-234-5678' :
-        f.type === 'passcode' ? 'วาด: 1-2-3-5-7-8-9' : f.type === 'model' ? 'APPLE IPHONE 13' : f.type === 'check' ? 'ใช่' : f.type === 'select' ? ((f.opts || [])[0] || {}).v || L : f.type === 'multi' ? (f.opts || []).slice(0, 2).map(o => o.v) : f.type === 'imei' ? '354892101234567' :
+        f.type === 'passcode' ? 'วาด: 1-2-3-5-7-8-9' : f.type === 'model' ? 'APPLE IPHONE 13' : f.type === 'check' ? 'ใช่' : f.type === 'calc' ? undefined : f.type === 'select' ? ((f.opts || [])[0] || {}).v || L : f.type === 'multi' ? (f.opts || []).slice(0, 2).map(o => o.v) : f.type === 'imei' ? '354892101234567' :
         f.type === 'image' || f.type === 'signature' ? undefined : /ชื่อ/.test(L) ? 'สมชาย ใจดี' : /รุ่น/.test(L) ? 'Galaxy A54' : '(' + L + ')';
     });
     const now = new Date().toISOString(), s0 = st || t.statuses[0].name;
@@ -310,7 +317,7 @@
     const p = t.pages[E.page], els = p.same ? [] : p.els, el = els[E.sel];
     const labels = t.fields.map(f => f.label);
     const ICON = { text: 'T', image: '🖼', fimage: '📷', fpattern: '⣿', stripe: '▌', stamp: '⧄', line: '—', box: '▢' };
-    const elName = e => e.t === 'text' ? (e.role === 'head' ? 'หัวบิล: ' : e.role === 'title' ? 'หัวเรื่อง: ' : '') + String(e.text || '').split('\n')[0] : e.t === 'stripe' ? 'แถบสี ' + (e.parts || []).map(x => x === '@แบบบิล' ? 'แบบบิล' : x === '@เลขบิล' ? 'เลขบิล' : x).join(' · ') : e.t === 'stamp' ? 'แถบคาด ' + (e.status || []).join(', ') : ELN[e.t] + (e.field ? ' ' + e.field : '');
+    const elName = e => e.t === 'text' ? (e.role === 'head' ? 'หัวบิล: ' : e.role === 'title' ? 'หัวเรื่อง: ' : '') + String(e.text || '').split('\n')[0] : e.t === 'stripe' ? 'แถบสี ' + (e.parts || []).map(x => x === '@แบบบิล' ? 'แบบบิล' : x === '@เลขบิล' ? 'เลขบิล' : x).join(' · ') : e.t === 'stamp' ? 'แถบคาด ' + ((e.status || []).join(', ') || String(e.text || '').split('\n')[0]) : ELN[e.t] + (e.field ? ' ' + e.field : '');
     body.innerHTML = '<div class="ecol">' +
       '<div class="panel ecside" style="width:240px"><h4>ชิ้นในแผ่น <span class="hint">(' + els.length + ')</span></h4>' +
         (p.same ? '<div class="hint">แผ่นนี้ใช้แบบเดียวกับแผ่น "' + esc((t.pages.find(q => q.id === p.same) || {}).name || '') + '" แก้ที่แผ่นนั้น</div>' :
@@ -480,6 +487,7 @@
     if (el.t !== 'stripe' && el.t !== 'stamp') h += '<div class="f"><label>จัดตำแหน่งบนกระดาษ</label><div class="algn">' +
       [['l', '⇤', 'ชิดซ้าย'], ['c', '↔', 'กลาง'], ['r', '⇥', 'ชิดขวา'], ['fw', '⟷', 'เต็มกว้าง'], ['t', '⤒', 'ชิดบน'], ['m', '↕', 'กลางตั้ง'], ['b', '⤓', 'ชิดล่าง'], ['ct', '✛', 'กลางหน้า']].map(a => '<button class="ab" data-pos="' + a[0] + '" title="' + a[2] + '"><b>' + a[1] + '</b>' + a[2] + '</button>').join('') + '</div><div class="hint">เว้นขอบ 6 มม. และหลบแถบสีให้เอง</div></div>';
     if (el.t !== 'stripe' && el.t !== 'stamp') h += '<div class="grid2">' + num('x', 'X (มม.)') + num('y', 'Y (มม.)') + num('w', 'กว้าง (มม.)') + (el.t === 'line' ? '<div></div>' : num('h', el.t === 'text' ? 'สูง (ว่าง = อัตโนมัติ)' : 'สูง (มม.)')) + '</div>';
+    { const cf = t.fields.filter(f => f.type === 'calc'); if (cf.length && el.t !== 'stripe') h += '<div class="f"><label>แสดงเมื่อจ่ายครบ (ช่องคำนวณ = 0)</label><select data-k="ifPaid"><option value="">ไม่ใช้</option>' + cf.map(f => '<option' + (el.ifPaid === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select><div class="hint">เช่น แถบคาด "จ่ายแล้ว" เมื่อค้างจ่าย = 0 (มัดจำเท่าค่าซ่อม)</div></div>'; }
     if (el.t !== 'stamp' && el.t !== 'stripe') h += '<div class="f"><label>แสดงเมื่อหัวข้อนี้มีค่า</label><select data-k="ifField"><option value="">แสดงเสมอ</option>' + t.fields.map(f => '<option' + (el.ifField === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select><div class="hint">เช่น ช่องติ้ก หรือรหัสหน้าจอ (ไม่มีรหัส = ไม่แสดง)</div></div>';
     if (el.t !== 'stamp' && el.t !== 'stripe') h += rng('op', 'ความเข้ม-ใส', 0.1, 1, 0.05, 1);
     const dest = t.pages.filter(q => q !== p && !q.same);
@@ -487,7 +495,7 @@
     h += '<div class="row" style="margin-top:8px"><button class="btn sm" id="edup">ทำซ้ำ</button><button class="btn sm" id="eup">ไว้ข้างหน้า</button><button class="btn sm r" id="edel">ลบชิ้นนี้</button></div>';
     box.innerHTML = h;
     const upd = () => { dirty(); paint(); };
-    box.querySelectorAll('[data-k]').forEach(x => x.oninput = () => { const k = x.dataset.k; let v = x.value; if (x.type === 'number') v = v === '' ? (k === 'h' ? undefined : 0) : +v; if ((k === 'role' || k === 'ifField') && !v) v = undefined; el[k] = v; upd(); if (k === 'text') refreshListText(); });
+    box.querySelectorAll('[data-k]').forEach(x => x.oninput = () => { const k = x.dataset.k; let v = x.value; if (x.type === 'number') v = v === '' ? (k === 'h' ? undefined : 0) : +v; if ((k === 'role' || k === 'ifField' || k === 'ifPaid') && !v) v = undefined; el[k] = v; upd(); if (k === 'text') refreshListText(); });
     box.querySelectorAll('[data-c]').forEach(x => x.onchange = () => { el[x.dataset.c] = x.checked; upd(); });
     box.querySelectorAll('[data-r]').forEach(x => x.oninput = () => { const k = x.dataset.r; el[k] = +x.value; const lb = box.querySelector('#rv_' + k); if (lb) lb.textContent = x.value + ({ thick: ' มม.', angle: '°', size: ' pt', y: ' มม.', lh: ' เท่า' }[k] || ''); upd(); });
     bindPh();
