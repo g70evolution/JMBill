@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.42';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.43';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -327,6 +327,13 @@ const API = {
     for (let i = v.length - 1; i > 0; i--) if (s_(v[i][K['เลขบัตรประชาชน']]).replace(/\D/g, '') === idc) return { cid: s_(v[i][K['รหัสลูกค้า']]), name: s_(v[i][K['ชื่อ']]), sur: s_(v[i][K['นามสกุล']]), tel: s_(v[i][K['เบอร์โทร']]) };
     return null;
   },
+  pawnRef: d => pawnRef_(!!d.force), // ลูกค้าจำนำ + ราคาแนะนำต่อรุ่น (แบบย่อ ให้แอปค้นชื่อในเครื่อง) · ไม่มีเลขบัตร
+  custGet: d => { // ข้อมูลเต็มของลูกค้า 1 คนตามรหัสลูกค้า (ตอนจิ้มชื่อจากรายการ) · ไม่พบ = null
+    const cid = s_(d.cid); if (!cid) return null;
+    const cs = SpreadsheetApp.openById(CFG.PAWN_ID).getSheetByName('ลูกค้า'), v = cs.getDataRange().getValues(), K = hm_(v[0]);
+    for (let i = v.length - 1; i > 0; i--) if (s_(v[i][K['รหัสลูกค้า']]) === cid) return { cid: cid, name: s_(v[i][K['ชื่อ']]), sur: s_(v[i][K['นามสกุล']]), tel: s_(v[i][K['เบอร์โทร']]), idc: s_(v[i][K['เลขบัตรประชาชน']]).replace(/\D/g, '') };
+    return null;
+  },
   checkPin: d => { if (CFG.EDIT_PIN && String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
   files: d => (d.ids || []).slice(0, 12).map(id => {
     try { const b = DriveApp.getFileById(id).getBlob(); return { id: id, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; }
@@ -351,6 +358,42 @@ function fill_(t, b, tmpl) { // แทน {ชื่อหัวข้อ} ด�
     if (f.type === 'check') return x ? 'ใช่' : '';
     return [].concat(x).join(', ');
   }));
+}
+// c: [[รหัส, ชื่อ, สกุล, เบอร์, blacklist 0/1, เหตุผล, จำนำ, ไถ่, หลุด, ค้าง, วันล่าสุด yyyymmdd(พ.ศ.), [[ยี่ห้อ, รุ่น, ยอด, วัน]..4 รุ่นล่าสุด]]]
+// p: { คีย์รุ่น: [ราคาแนะนำ, เฉลี่ย, จำนวนครั้ง] } คิดแบบแอปหลัก: 10 ครั้งล่าสุดของรุ่นนั้น ราคาแนะนำ = ยอดที่ซ้ำบ่อยสุด (เท่ากันเอาครั้งล่าสุด)
+function pawnRef_(force) {
+  const c = CacheService.getScriptCache();
+  if (!force) { const n = +c.get('pref.n') || 0; if (n) { const parts = c.getAll(Array.from({ length: n }, (_, i) => 'pref.' + i)), s = Array.from({ length: n }, (_, i) => parts['pref.' + i] || '').join(''); try { if (s) return JSON.parse(s); } catch (e) {} } }
+  const ss = SpreadsheetApp.openById(CFG.PAWN_ID), cv = ss.getSheetByName('ลูกค้า').getDataRange().getValues(), K = hm_(cv[0]);
+  const pv = ss.getSheetByName('สัญญา').getDataRange().getValues(), H = hm_(pv[0]);
+  const ymd = x => { if (!(x instanceof Date)) return 0; const y = x.getFullYear(); return (y < 2400 ? y + 543 : y) * 10000 + (x.getMonth() + 1) * 100 + x.getDate(); };
+  const cu = {}, order = [];
+  for (let i = 1; i < cv.length; i++) {
+    const r = cv[i], id = s_(r[K['รหัสลูกค้า']]); if (!id || cu[id]) continue;
+    cu[id] = [id, s_(r[K['ชื่อ']]), s_(r[K['นามสกุล']]), s_(r[K['เบอร์โทร']]), K['Blacklist'] != null && s_(r[K['Blacklist']]) === 'Y' ? 1 : 0, K['เหตุผล Blacklist'] != null ? s_(r[K['เหตุผล Blacklist']]) : '', 0, 0, 0, 0, 0, []];
+    order.push(id);
+  }
+  const rows = [];
+  for (let i = 1; i < pv.length; i++) {
+    const r = pv[i], b = s_(r[H['ยี่ห้อ']]).toUpperCase(), m = s_(r[H['รุ่น']]).toUpperCase(), a = Math.round(Number(String(r[H['ยอดตอนรับ']]).replace(/,/g, '')) || 0), dt = ymd(r[H['วันที่รับ']]);
+    rows.push({ cid: s_(r[H['รหัสลูกค้า']]), b: b, m: m, a: a, d: dt, st: s_(r[H['สถานะ']]), i: i });
+  }
+  rows.sort((x, y) => y.d - x.d || y.i - x.i); // ใหม่สุดก่อน
+  const pr = {};
+  rows.forEach(r => {
+    const u = cu[r.cid];
+    if (u) {
+      u[6]++; if (/^ไถ่/.test(r.st)) u[7]++; else if (/หลุด/.test(r.st)) u[8]++; else if (/สัญญา/.test(r.st)) u[9]++;
+      if (!u[10]) u[10] = r.d;
+      if (u[11].length < 4 && (r.b || r.m) && !u[11].some(x => x[0] === r.b && x[1] === r.m)) u[11].push([r.b, r.m, r.a, r.d]);
+    }
+    const k = mkey_(r.b, r.m); if (k && r.a > 0) { const l = pr[k] = pr[k] || []; if (l.length < 10) l.push(r.a); }
+  });
+  const p = {};
+  Object.keys(pr).forEach(k => { const L = pr[k], fq = {}; L.forEach(x => fq[x] = (fq[x] || 0) + 1); const sug = L.reduce((a, x) => fq[x] > fq[a] ? x : a, L[0]); p[k] = [sug, Math.round(L.reduce((a, x) => a + x, 0) / L.length), L.length]; });
+  const out = { c: order.map(id => cu[id]).filter(u => u[1] || u[2]), p: p, at: new Date().toISOString() };
+  try { const s = JSON.stringify(out), parts = {}; let n = 0; for (let i = 0; i < s.length; i += 90000) parts['pref.' + n++] = s.slice(i, i + 90000); parts['pref.n'] = String(n); if (n < 90) c.putAll(parts, 600); } catch (e) {}
+  return out;
 }
 function mkey_(b, m) { return (s_(b) + s_(m)).toUpperCase().replace(/[\s\-_.()/]+/g, ''); }   // ตรงกับคีย์ค้นหาของแอปถามตอบ เช่น OPPOA15
 /** สถิติอาการซ่อมจากแท็บ ประวัติซ่อม ของแอปหลัก: [{s: อาการ, all, m12, m6, m3, last}] เรียงตาม 6 เดือน */
@@ -442,6 +485,7 @@ function syncPawn_(t, b) {
   const eid = 'E-' + pad_(maxNum_(es, 0) + 1, 6);
   es.appendRow([eid, pid, dt, Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'), 'รับจำนำ', amt, '', 'บิล ' + b.no, 'แอปบิล:' + b.by, '', '']);
   const er = es.getLastRow(); es.getRange(er, 3).setNumberFormat('dd/mm/yyyy'); es.getRange(er, 4).setNumberFormat('hh:mm');
+  try { CacheService.getScriptCache().remove('pref.n'); } catch (e) {} // ให้รายชื่อลูกค้า/ราคาแนะนำในแอปเห็นสัญญานี้ทันที
   return pid;
 }
 function syncRepair_(t, b) {

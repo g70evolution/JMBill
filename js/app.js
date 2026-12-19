@@ -1,12 +1,15 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.42';
-  const NEED_SCRIPT = 'v0.1.42';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.43';
+  const NEED_SCRIPT = 'v0.1.43';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const S = { tpls: [], bills: [], cur: localStorage.getItem('jmb.cur') || 'A', view: 'issue', user: localStorage.getItem('jmb.user') || '', since: '', loaded: false };
   let PRICE_ERR = '';
+  let PAWN = { c: [], p: {} }; try { PAWN = JSON.parse(localStorage.getItem('jmb.pawnref') || 'null') || PAWN; } catch (e) {}
+  let PAWN_AT = 0;
+  let CU_IDX = null;
   let PRICES = {}; try { PRICES = JSON.parse(localStorage.getItem('jmb.prices') || '{}'); } catch (e) {}
   let MODELS = []; try { MODELS = JSON.parse(localStorage.getItem('jmb.models') || '[]'); } catch (e) {}
   const FILES = {};      // id -> dataURL (รูปที่โหลดมาแล้ว)
@@ -79,6 +82,7 @@
     } catch (e) { S.loaded = true; draw(); toast('โหลดข้อมูลไม่สำเร็จ: ' + e.message, 4000); }
   }
   async function loadModels() {
+    loadPawnRef(true);
     if (S.tpls.some(t => t.fields.some(f => f.sug))) API.call('prices').then(p => { if (p && typeof p === 'object') { PRICES = p; PRICE_ERR = ''; localStorage.setItem('jmb.prices', JSON.stringify(p)); document.querySelectorAll('.mchips').forEach(x => { const i = x.parentNode.querySelector('.mm'); if (i) i.dispatchEvent(new Event('input')); }); } }).catch(e => { PRICE_ERR = e.message; });
     if (!S.tpls.some(t => t.fields.some(f => f.type === 'model'))) return;
     try { const m = await API.call('models'); if (Array.isArray(m)) { MODELS = m; localStorage.setItem('jmb.models', JSON.stringify(m)); document.querySelectorAll('.mchips').forEach(x => { const i = x.parentNode.querySelector('.mm'); if (i) i.dispatchEvent(new Event('input')); }); } } catch (e) {}
@@ -258,6 +262,7 @@
         if (f.type === 'phone') inp.onblur = () => { const d = inp.value.replace(/\D/g, ''); if (d.length === 10) inp.value = d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6); readField(box, f, st); };
       }
     });
+    pawnAssist(root, t, st);
     refreshReq(root, t, st, list);
   }
   // อ่านบัตรประชาชน: เลขบัตร → ค้นลูกค้าจำนำเดิม (มี = ใช้ชื่อเดิม) ไม่มี = ใช้ชื่อจากรูป · ไม่ทับค่าที่ผู้ใช้พิมพ์เอง
@@ -272,9 +277,105 @@
     put(m.id, r.id);
     say('✓ เลขบัตร ' + r.id + ' · กำลังค้นลูกค้าเดิม…');
     let c = null; try { c = await API.call('cust', { idc: r.id }); } catch (e) {}
-    if (c && (c.name || c.sur)) { put(m.name, c.name); put(m.sur, c.sur); put(m.tel, c.tel); say('✓ เลขบัตร ' + r.id + ' · ลูกค้าเดิม ' + (c.cid || '') + ' ' + c.name + ' ' + c.sur + ' (ใช้ชื่อจากข้อมูลเดิม)'); }
+    if (c && (c.name || c.sur)) { put(m.name, c.name); put(m.sur, c.sur); put(m.tel, c.tel); if (c.cid && custById(c.cid)) custPick(root, t, st, c.cid, false); say('✓ เลขบัตร ' + r.id + ' · ลูกค้าเดิม ' + (c.cid || '') + ' ' + c.name + ' ' + c.sur + ' (ใช้ชื่อจากข้อมูลเดิม)'); }
     else { put(m.name, r.name); put(m.sur, r.sur); say('✓ เลขบัตร ' + r.id + ' · ลูกค้าใหม่ ชื่อจากรูป: ' + ((r.name + ' ' + r.sur).trim() || '(อ่านไม่ได้)') + ' · ตรวจและแก้ให้ถูกนะคะ'); }
     refreshReq(root, t, st, list);
+  }
+  // ===== ลูกค้าจำนำเดิม + ราคาแนะนำ (แม่แบบที่ส่งไปแอปจำนำ) =====
+  // หาช่องจาก sync.map ของแม่แบบ เช่น 'ชื่อ': '{ชื่อ}', 'ยี่ห้อ': '{ยี่ห้อ-รุ่น|ยี่ห้อ}' → ใช้กับแม่แบบเดิมที่ติดตั้งแล้วได้เลยไม่ต้องตั้งค่าเพิ่ม
+  function pawnCfg(t) {
+    if (!t.sync || t.sync.to !== 'pawn') return null;
+    const M = t.sync.map || {}, g = k => { const m = /^\{([^}|]+)(?:\|([^}]+))?\}$/.exec(String(M[k] || '').trim()); if (!m) return null; const f = t.fields.find(x => x.label === m[1]); return f ? { id: f.id, f, part: m[2] || '' } : null; };
+    const c = { name: g('ชื่อ'), sur: g('นามสกุล'), idc: g('เลขบัตรประชาชน'), tel: g('เบอร์โทร'), brand: g('ยี่ห้อ'), model: g('รุ่น'), amt: g('ยอดจำนำ') };
+    const mt = x => x && x.f.type === 'model';   // ช่องยี่ห้อ-รุ่นช่องเดียว (แบบ model) ใช้เป็นทั้งยี่ห้อและรุ่น
+    if (mt(c.brand) && !c.brand.part) { c.brand.part = 'ยี่ห้อ'; if (!c.model || c.model.id === c.brand.id) c.model = { id: c.brand.id, f: c.brand.f, part: 'รุ่น' }; }
+    if (mt(c.model) && !c.model.part) { c.model.part = 'รุ่น'; if (!c.brand) c.brand = { id: c.model.id, f: c.model.f, part: 'ยี่ห้อ' }; }
+    return c.name ? c : null;
+  }
+  function loadPawnRef(force) {
+    if (!S.tpls.some(pawnCfg) || (!force && Date.now() - PAWN_AT < 600000)) return;
+    PAWN_AT = Date.now();
+    API.call('pawnRef', {}).then(r => { if (r && Array.isArray(r.c)) { PAWN = r; CU_IDX = null; try { localStorage.setItem('jmb.pawnref', JSON.stringify(r)); } catch (e) {} } }).catch(() => { PAWN_AT = 0; });
+  }
+  const pnorm = s => String(s || '').toLowerCase().replace(/[\s.]+/g, '').replace(/[\u0e47-\u0e4e]/g, '');   // ไม่สนช่องว่าง/วรรณยุกต์ (พิมพ์ผิดวรรณยุกต์ก็เจอ)
+  function custIdx() { return CU_IDX || (CU_IDX = PAWN.c.map(u => ({ u, n: pnorm(u[1]), s: pnorm(u[2]) }))); }
+  function custFind(qn, qs) { // ชื่อ/นามสกุลตรงบางส่วน · ขึ้นต้นตรงมาก่อน แล้วใหม่สุดก่อน · สูงสุด 5
+    qn = pnorm(qn); qs = pnorm(qs); if (qn.length + qs.length < 2) return [];
+    const out = [];
+    custIdx().forEach(x => { if (qn && x.n.indexOf(qn) < 0 && !(!qs && x.s.indexOf(qn) >= 0)) return; if (qs && x.s.indexOf(qs) < 0) return; out.push({ u: x.u, w: (qn && x.n.indexOf(qn) === 0 ? 2 : 0) + (qs && x.s.indexOf(qs) === 0 ? 1 : 0) }); });
+    return out.sort((a, b) => b.w - a.w || b.u[10] - a.u[10]).slice(0, 5).map(x => x.u);
+  }
+  const outer = box => box.parentNode && box.parentNode.classList.contains('frow') ? box.parentNode : box;   // หัวข้อที่อยู่บรรทัดเดียวกัน: แทรกต่อท้ายทั้งแถว
+  const custById = cid => PAWN.c.find(u => u[0] === cid);
+  const pdt = d => d ? (d % 100) + '/' + (Math.floor(d / 100) % 100) + '/' + String(Math.floor(d / 10000)).slice(-2) : '';
+  const maskTel = s => { const d = String(s || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-xxxx' : ''; };
+  const hl = (s, q) => { q = String(q || '').trim(); const i = q ? String(s).indexOf(q) : -1; return i < 0 ? esc(s) : esc(s.slice(0, i)) + '<u>' + esc(q) + '</u>' + esc(s.slice(i + q.length)); };
+  function pawnGet(st, c) { if (!c) return ''; if (c.f.type === 'model') { const p = modelParts(st, c.f); return c.part === 'ยี่ห้อ' ? p.b : c.part === 'รุ่น' ? p.m : st.v[c.id] || ''; } return [].concat(st.v[c.id] || '')[0] || ''; }
+  function pawnSet(root, t, st, c, val) {
+    if (!c || val == null) return; const f = c.f;
+    if (f.type === 'model' && c.part) { const p = Object.assign({}, modelParts(st, f)); p[c.part === 'ยี่ห้อ' ? 'b' : 'm'] = String(val).toUpperCase(); (st.mp = st.mp || {})[f.id] = p; st.v[f.id] = p.b && p.m ? p.b + ' ' + p.m : (p.b || p.m); }
+    else if (f.type === 'select') { const o = (f.opts || []).find(o => String(o.v).toUpperCase() === String(val).toUpperCase()); st.v[f.id] = o ? o.v : val; }   // APPLE → ชิป Apple
+    else if (f.type === 'phone') { const d = String(val).replace(/\D/g, ''); st.v[f.id] = d.length === 10 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : val; }
+    else st.v[f.id] = f.type === 'money' || f.type === 'number' ? String(val) : val;
+    if (f.type === 'money') (st.man = st.man || {})[f.id] = 1;
+    if (root.querySelector('[data-f="' + f.id + '"]')) rerenderField(root, t, st, [f], f);
+  }
+  function pawnAssist(root, t, st) {
+    const c = pawnCfg(t); if (!c) return;
+    loadPawnRef();
+    if (root._pawn !== st) {   // ผูกครั้งเดียวต่อฟอร์ม (ช่องที่วาดใหม่ยังใช้ได้เพราะฟังที่ root)
+      root._pawn = st;
+      const ids = [c.name, c.sur].filter(Boolean).map(x => 'f_' + x.id);
+      root.addEventListener('input', e => { if (root._pawn !== st) return; if (ids.indexOf(e.target.id) >= 0) { if (st.pc && !st.pcLock) st.pc = ''; pawnBox(root, t, st); custDrop(root, t, st, e.target); } else pawnPrice(root, t, st); });
+      root.addEventListener('click', e => { if (root._pawn === st) setTimeout(() => pawnPrice(root, t, st), 0); });
+      root.addEventListener('focusout', e => { if (ids.indexOf(e.target.id) >= 0) setTimeout(() => { const d = root.querySelector('.cdrop'); if (d && !d.contains(document.activeElement) && ids.indexOf((document.activeElement || {}).id) < 0) d.remove(); }, 250); });
+    }
+    pawnBox(root, t, st); pawnPrice(root, t, st);
+  }
+  function custDrop(root, t, st, inp) {
+    const c = pawnCfg(t), old = root.querySelector('.cdrop'); if (old) old.remove();
+    const qn = pawnGet(st, c.name), qs = pawnGet(st, c.sur), L = custFind(qn, qs); if (!L.length) return;
+    const d = document.createElement('div'); d.className = 'cdrop';
+    d.innerHTML = L.map(u => '<button type="button" data-cid="' + esc(u[0]) + '"><b>' + hl(u[1], qn) + ' ' + hl(u[2], qs) + '</b><small>' + [maskTel(u[3]), 'จำนำ ' + u[6] + ' ครั้ง', u[8] ? '<span class="bad">หลุด ' + u[8] + '</span>' : '', u[4] ? '<span class="bad">⚠ Blacklist</span>' : '', u[11][0] ? 'ล่าสุด ' + esc((u[11][0][0] + ' ' + u[11][0][1]).trim()) + ' (' + pdt(u[11][0][3]) + ')' : ''].filter(Boolean).join(' · ') + '</small></button>').join('');
+    d.onmousedown = e => e.preventDefault();   // ไม่ให้ช่องชื่อหลุดโฟกัสก่อนจิ้ม
+    d.onclick = e => { const b = e.target.closest('[data-cid]'); if (b) { d.remove(); custPick(root, t, st, b.dataset.cid, true); } };
+    outer(inp.closest('[data-f]')).after(d);
+  }
+  // เลือกลูกค้า: fill = กรอกชื่อ/สกุล/เบอร์ทันที แล้วดึงเลขบัตรตามมา · จากบัตร (fill=false) แสดงกล่องอย่างเดียว
+  async function custPick(root, t, st, cid, fill) {
+    const c = pawnCfg(t), u = custById(cid); st.pc = cid; st.pcLock = 1;
+    if (fill && u) { pawnSet(root, t, st, c.name, u[1]); pawnSet(root, t, st, c.sur, u[2]); if (u[3]) pawnSet(root, t, st, c.tel, u[3]); }
+    st.pcLock = 0; pawnBox(root, t, st); refreshReq(root, t, st, t.fields);
+    if (fill && c.idc) { try { const r = await API.call('custGet', { cid }); if (r && st.pc === cid) { if (r.idc && !pawnGet(st, c.idc)) pawnSet(root, t, st, c.idc, r.idc); if (r.tel && !pawnGet(st, c.tel)) pawnSet(root, t, st, c.tel, r.tel); } } catch (e) {} }
+  }
+  function pawnBox(root, t, st) {
+    const c = pawnCfg(t), old = root.querySelector('.cbox'); if (old) old.remove();
+    let anchor = root.querySelector('[data-f="' + (c.sur || c.name).id + '"]'); if (!anchor) return; anchor = outer(anchor);
+    const u = st.pc && custById(st.pc);
+    if (!u) { const n = pawnGet(st, c.name); if (n && PAWN.c.length && !custFind(n, pawnGet(st, c.sur)).length && pnorm(n).length >= 2) { const h = document.createElement('div'); h.className = 'hint cbox cnew'; h.textContent = 'ลูกค้าใหม่ (ไม่พบประวัติ)'; anchor.after(h); } return; }
+    const b = document.createElement('div'); b.className = 'cbox';
+    b.innerHTML = '<button type="button" class="cx">✕ ไม่ใช่</button><b>ลูกค้าเดิม ' + esc(u[0]) + '</b> · จำนำ ' + u[6] + ' · ไถ่ ' + u[7] + (u[9] ? ' · ค้าง ' + u[9] : '') + ' · ' + (u[8] ? '<span class="bad">หลุด ' + u[8] + '</span>' : '<span class="ok">ไม่เคยหลุด</span>') +
+      (u[4] ? '<div class="bad">⚠ Blacklist' + (u[5] ? ': ' + esc(u[5]) : '') + '</div>' : '') +
+      (u[11].length ? '<div class="hint">เครื่องที่เคยจำนำ (จิ้มเพื่อกรอกยี่ห้อ/รุ่น/ยอด)</div><div>' + u[11].map((x, i) => '<button type="button" class="chip sm" data-dv="' + i + '">' + esc((x[0] + ' ' + x[1]).trim()) + (x[2] ? ' · ' + R.money(x[2]) : '') + '</button>').join(' ') + '</div>' : '');
+    b.onclick = e => {
+      if (e.target.closest('.cx')) { st.pc = ''; pawnBox(root, t, st); return; }
+      const k = e.target.closest('[data-dv]'); if (!k) return; const x = u[11][+k.dataset.dv];
+      pawnSet(root, t, st, c.brand, x[0]); pawnSet(root, t, st, c.model, x[1]); if (x[2]) pawnSet(root, t, st, c.amt, x[2]);
+      refreshReq(root, t, st, t.fields); pawnPrice(root, t, st);
+    };
+    anchor.after(b);
+  }
+  function pawnPrice(root, t, st) {
+    const c = pawnCfg(t); if (!c || !c.model) return;
+    const box = root.querySelector('[data-f="' + c.model.id + '"]'); if (!box) return;
+    let h = box.querySelector('.pprice'); if (!h) { h = document.createElement('div'); h.className = 'hint pprice'; box.appendChild(h); }
+    const b = pawnGet(st, c.brand), m = pawnGet(st, c.model), r = m && PAWN.p[mkey(b, m)];
+    const u = st.pc && custById(st.pc), mine = u && u[11].find(x => mkey(x[0], x[1]) === mkey(b, m)), amtEmpty = c.amt && !pawnGet(st, c.amt);
+    if (!r && !mine) { h.hidden = true; return; }
+    h.hidden = false;
+    h.innerHTML = (r ? 'ราคาแนะนำ <b>' + R.money(r[0]) + '</b> · เฉลี่ย ' + R.money(r[1]) + ' (' + r[2] + ' ครั้งล่าสุด)' : '') + (mine && mine[2] ? (r ? ' · ' : '') + 'ลูกค้านี้เคย ' + R.money(mine[2]) : '') +
+      (amtEmpty && root.querySelector('[data-f="' + c.amt.id + '"]') ? ' <button type="button" class="puse">ใช้ราคานี้</button>' : '');
+    const pu = h.querySelector('.puse'); if (pu) pu.onclick = () => { pawnSet(root, t, st, c.amt, r ? r[0] : mine[2]); refreshReq(root, t, st, t.fields); pawnPrice(root, t, st); };
   }
   function rerenderField(root, t, st, list, f) { const box = root.querySelector('[data-f="' + f.id + '"]'); const tmp = document.createElement('div'); tmp.innerHTML = fieldHtml(t, f, st); box.replaceWith(tmp.firstChild); bindFields(root, t, st, [f]); }
   function readField(box, f, st) {

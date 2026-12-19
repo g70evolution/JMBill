@@ -205,3 +205,18 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 .pib{display:inline-flex;align-items:center;justify-content:center;width:34px;height:30px;border:1px solid #cfd5df;border-radius:8px;background:#fff;font-size:17px;cursor:pointer}
 .pib:active{background:#eef2f7}.pic-n{font-size:11px;color:var(--mut);margin-left:2px}
 .f.fimg .pics{margin-top:6px}.f.fimg .pic{width:64px;height:64px}
+/* ลูกค้าจำนำเดิม: รายชื่อใต้ช่องชื่อ · กล่องลูกค้าเดิม · ราคาแนะนำใต้รุ่น */
+.cdrop{background:#fff;border:1px solid #cfd5df;border-radius:10px;box-shadow:0 6px 18px #0002;margin:-4px 0 10px;overflow:hidden}
+.cdrop button{display:block;width:100%;text-align:left;padding:7px 10px;border-bottom:1px solid #f0f0f0;font-size:14px}
+.cdrop button:last-child{border-bottom:0}
+.cdrop button:active{background:#fff7ed}
+.cdrop small{display:block;color:var(--mut);font-size:12px}
+.cdrop u{text-decoration:none;background:#fde68a}
+.cbox{background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:7px 10px;font-size:13px;margin:-4px 0 10px}
+.cbox.cnew{background:none;border:0;padding:0 2px}
+.cbox .cx{float:right;color:var(--mut);font-size:12.5px}
+.cbox .chip{margin:4px 4px 0 0}
+.cbox .bad,.cdrop .bad{color:var(--bad)}.cbox .ok{color:var(--ok)}
+.pprice{margin-top:4px}.pprice b{color:#111}
+.pprice .puse{color:var(--c);font-weight:700;padding:0 2px;font-size:12.5px}
+.cbox .ok,.cbox .bad{white-space:nowrap}
