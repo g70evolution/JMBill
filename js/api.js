@@ -75,7 +75,7 @@
     DEMO,
     call(a, d) {
       if (!DEMO) return remote(a, d);
-      return new Promise((res, rej) => setTimeout(() => { try { if (a === 'save' && localStorage.getItem('jmb.demoFail')) throw new Error('ทดสอบ: เน็ตหลุด'); res(JSON.parse(JSON.stringify(local[a](JSON.parse(JSON.stringify(d || {})))))); } catch (e) { rej(e); } }, a === 'save' ? +(localStorage.getItem('jmb.demoDelay') || 250) : 250));
+      return new Promise((res, rej) => setTimeout(() => { try { if ((a === 'save' || a === 'status') && localStorage.getItem('jmb.demoFail')) throw new Error('ทดสอบ: เน็ตหลุด'); res(JSON.parse(JSON.stringify(local[a](JSON.parse(JSON.stringify(d || {})))))); } catch (e) { rej(e); } }, a === 'save' || a === 'status' ? +(localStorage.getItem('jmb.demoDelay') || 250) : 250));
     }
   };
 })();
