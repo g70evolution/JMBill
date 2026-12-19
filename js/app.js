@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.17';
+  const VERSION = 'v0.1.18';
   const NEED_SCRIPT = 'v0.1.17';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -40,7 +40,7 @@
   function stripeColors(t, b) {
     const el = (t.pages[0] && R.pageEls(t, t.pages[0]) || []).find(e => e.t === 'stripe');
     const out = [t.color || '#999']; if (!el) return out;
-    (el.parts || []).forEach(p => { if (p === '@แบบบิล') return; const f = field(t, p); if (f && b.v[f.id]) [].concat(b.v[f.id]).slice(0, 3).forEach(v => out.push(R.optColor(f, v))); });
+    (el.parts || []).forEach(p => { if (p === '@แบบบิล') return; if (p === '@เลขบิล') { out.push(R.noColor(b.no)); return; } const f = field(t, p); if (f && b.v[f.id]) [].concat(b.v[f.id]).slice(0, 3).forEach(v => out.push(R.optColor(f, v))); });
     return out;
   }
   function cardHtml(t, b) {

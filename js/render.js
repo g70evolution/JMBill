@@ -10,6 +10,9 @@
   function hashColor(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return 'hsl(' + (h % 360) + ',' + (55 + h % 25) + '%,' + (38 + (h >> 8) % 18) + '%)'; }
   const BRAND_C = { APPLE: '#6b7280', SAMSUNG: '#0f172a', OPPO: '#16a34a', VIVO: '#2563eb', XIAOMI: '#ea580c', REDMI: '#ea580c', REALME: '#ca8a04', HUAWEI: '#b91c1c', INFINIX: '#7c3aed', NOKIA: '#0284c7', TECNO: '#0d9488', HONOR: '#db2777' };
   function optColor(f, val) { const o = (f && f.opts || []).find(o => String(o.v).toUpperCase() === String(val).toUpperCase()); return o && o.c ? o.c : (f && f.type === 'model' && BRAND_C[String(val).toUpperCase()]) || hashColor(String(val).toUpperCase()); }
+  // สีตามเลขบิล: ลำดับติดกันได้สีต่างกันชัดเจน (หมุนเฉดสีทีละมุมทองคำ + สลับความสว่าง)
+  function seqOf(no) { const m = /-(\d+)$/.exec(String(no || '')); return m ? +m[1] : 0; }
+  function noColor(no) { const n = seqOf(no); if (!n) return '#9ca3af'; return 'hsl(' + Math.round((n * 137.508) % 360) + ',' + (62 + (n % 3) * 10) + '%,' + [40, 30, 50][n % 3] + '%)'; }
   function splitModel(v) { v = String(v || '').trim(); const i = v.indexOf(' '); return i < 0 ? { b: '', m: v } : { b: v.slice(0, i), m: v.slice(i + 1).trim() }; }
   function money(x) { const n = Number(String(x).replace(/,/g, '')); return isNaN(n) || x === '' || x == null ? String(x || '') : n.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
   function thDate(iso, short) {
@@ -90,6 +93,7 @@
     const parts = [];
     (el.parts || []).forEach(p => {
       if (p === '@แบบบิล') { parts.push({ c: tpl.color || '#ea580c', t: 'บิล ' + tpl.code, w: 1.4 }); return; }
+      if (p === '@เลขบิล') { const s = seqOf(bill.no); parts.push({ c: noColor(bill.no), t: s ? String(s).padStart(3, '0') : '###', w: 1 }); return; }
       const f = tpl.fields.find(f => f.label === p); if (!f) return;
       const x = bill.v[f.id]; if (x == null || x === '') return;
       if (f.type === 'model') { const b = splitModel(x).b || x; parts.push({ c: optColor(f, b), t: b, w: 1 }); return; }
@@ -256,5 +260,5 @@
   }
   function openPdf(blob) { const url = URL.createObjectURL(blob), w = window.open(url, '_blank'); if (!w) location.href = url; setTimeout(() => URL.revokeObjectURL(url), 60000); }
 
-  window.BillRender = { parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
+  window.BillRender = { noColor, parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
 })();

@@ -306,7 +306,7 @@
     const p = t.pages[E.page], els = p.same ? [] : p.els, el = els[E.sel];
     const labels = t.fields.map(f => f.label);
     const ICON = { text: 'T', image: '🖼', fimage: '📷', fpattern: '⣿', stripe: '▌', stamp: '⧄', line: '—', box: '▢' };
-    const elName = e => e.t === 'text' ? (e.role === 'head' ? 'หัวบิล: ' : e.role === 'title' ? 'หัวเรื่อง: ' : '') + String(e.text || '').split('\n')[0] : e.t === 'stripe' ? 'แถบสี ' + (e.parts || []).map(x => x === '@แบบบิล' ? 'แบบบิล' : x).join(' · ') : e.t === 'stamp' ? 'แถบคาด ' + (e.status || []).join(', ') : ELN[e.t] + (e.field ? ' ' + e.field : '');
+    const elName = e => e.t === 'text' ? (e.role === 'head' ? 'หัวบิล: ' : e.role === 'title' ? 'หัวเรื่อง: ' : '') + String(e.text || '').split('\n')[0] : e.t === 'stripe' ? 'แถบสี ' + (e.parts || []).map(x => x === '@แบบบิล' ? 'แบบบิล' : x === '@เลขบิล' ? 'เลขบิล' : x).join(' · ') : e.t === 'stamp' ? 'แถบคาด ' + (e.status || []).join(', ') : ELN[e.t] + (e.field ? ' ' + e.field : '');
     body.innerHTML = '<div class="ecol">' +
       '<div class="panel ecside" style="width:240px"><h4>ชิ้นในแผ่น <span class="hint">(' + els.length + ')</span></h4>' +
         (p.same ? '<div class="hint">แผ่นนี้ใช้แบบเดียวกับแผ่น "' + esc((t.pages.find(q => q.id === p.same) || {}).name || '') + '" แก้ที่แผ่นนั้น</div>' :
@@ -457,11 +457,11 @@
     if (el.t === 'image') h += '<button class="btn sm" id="rimg">เปลี่ยนรูป</button>';
     if (el.t === 'fimage') h += '<div class="f"><label>รูปจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'image' || f.type === 'signature').map(f => '<option' + (el.field === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + num('idx', 'รูปที่ (เริ่ม 0)', 1, 0, 7);
     if (el.t === 'stripe') {
-      const opts = ['@แบบบิล'].concat(t.fields.filter(f => f.type === 'select' || f.type === 'multi' || f.type === 'text' || f.type === 'model').map(f => f.label));
+      const opts = ['@แบบบิล', '@เลขบิล'].concat(t.fields.filter(f => f.type === 'select' || f.type === 'multi' || f.type === 'text' || f.type === 'model').map(f => f.label));
       h += '<div class="f"><label>ตำแหน่ง</label><div class="chips">' + [['r', 'ขอบขวา'], ['l', 'ขอบซ้าย'], ['t', 'ขอบบน']].map(s => '<button class="chip sm' + ((el.side || 'r') === s[0] ? ' on' : '') + '" data-side="' + s[0] + '">' + s[1] + '</button>').join('') + '</div></div>' +
         rng('thick', 'ความหนาแถบ', 3, 25, 0.5, 8, ' มม.') + '<div class="chips" style="margin-bottom:8px">' + chk('label', 'แสดงชื่อในแถบ', true) + '</div>' +
-        '<div class="f"><label>ข้อมูลในแถบ (เรียงตามลำดับ)</label>' + (el.parts || []).map((x, i) => '<div class="optrow"><span style="flex:1">' + esc(x === '@แบบบิล' ? 'แบบบิล (สีแม่แบบ)' : x) + '</span><button class="mv" data-pup="' + i + '">▲</button><button class="mv" data-pdel="' + i + '">✕</button></div>').join('') +
-        '<select id="padd2"><option value="">+ เพิ่มข้อมูลในแถบ</option>' + opts.filter(o => (el.parts || []).indexOf(o) < 0).map(o => '<option value="' + esc(o) + '">' + esc(o === '@แบบบิล' ? 'แบบบิล' : o) + '</option>').join('') + '</select></div>' +
+        '<div class="f"><label>ข้อมูลในแถบ (เรียงตามลำดับ)</label>' + (el.parts || []).map((x, i) => '<div class="optrow"><span style="flex:1">' + esc(x === '@แบบบิล' ? 'แบบบิล (สีแม่แบบ)' : x === '@เลขบิล' ? 'เลขบิล (สีสุ่มตามเลข)' : x) + '</span><button class="mv" data-pup="' + i + '">▲</button><button class="mv" data-pdel="' + i + '">✕</button></div>').join('') +
+        '<select id="padd2"><option value="">+ เพิ่มข้อมูลในแถบ</option>' + opts.filter(o => (el.parts || []).indexOf(o) < 0).map(o => '<option value="' + esc(o) + '">' + esc(o === '@แบบบิล' ? 'แบบบิล' : o === '@เลขบิล' ? 'เลขบิล (สีสุ่มตามเลข)' : o) + '</option>').join('') + '</select></div>' +
         '<div class="hint">หลายตัวเลือก = แบ่งเป็นหลายช่อง (สูงสุด 3) · สีของแต่ละตัวเลือกตั้งที่แท็บฟอร์ม · ค่าที่พิมพ์เองได้สีสุ่มคงที่ตามชื่อ</div>';
     }
     if (el.t === 'stamp') h += '<div class="f"><label>แสดงเมื่อสถานะเป็น</label><div class="chips">' + t.statuses.map(s => '<button class="chip sm' + ((el.status || []).indexOf(s.name) >= 0 ? ' on' : '') + '" data-sst="' + esc(s.name) + '">' + esc(s.name) + '</button>').join('') + '</div></div>' +
