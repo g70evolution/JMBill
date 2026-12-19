@@ -1,0 +1,371 @@
+/**
+ * JMBill - แอปออกบิล (ฝั่งเก็บข้อมูล)
+ * วิธีติดตั้ง ดู README.md ใน repo
+ *  1) สร้างโปรเจกต์ Apps Script ใหม่ (script.google.com > โครงการใหม่) ด้วยบัญชี Google ของร้าน
+ *  2) วางไฟล์นี้เป็น Code.gs แล้วกดรันฟังก์ชัน setup ครั้งแรก (อนุญาตสิทธิ์)
+ *  3) ทำให้ใช้งานได้ > เว็บแอป > ดำเนินการในฐานะ: ฉัน · ผู้ที่มีสิทธิ์เข้าถึง: ทุกคน
+ *  4) เอาลิงก์ /exec ไปใส่ใน config.js (API_URL)
+ */
+const CFG = {
+  EDIT_PIN: '081199',            // รหัสแก้แม่แบบ (กันกดผิด)
+  KEY: 'jmbill',                 // ต้องตรงกับ API_KEY ใน config.js
+  ROOT_FOLDER: 'บิล JMB',        // โฟลเดอร์หลักใน Drive
+  SHEET_NAME: 'บิล JMB',         // ชื่อไฟล์ชีทที่ setup สร้าง
+  // ---- แอปหลัก (ส่งข้อมูลคู่ช่วงทดลอง) ----
+  PAWN_ID: '1BC2S5cVquCrBsD3yySg672nD-28RaW1eeDYHjFpDvrE',
+  REPAIR_ID: '1k0GQvN0iW1-gq7tn2CSs1SKJpVHF8pv6wUYiAdH-zW8',
+  REPAIR_PHOTO_FOLDER_ID: '1IYWfhPTafWirkJRoXwgkAScnoPz_Fen1',
+  RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
+};
+const TZ = 'Asia/Bangkok';
+const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
+const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
+const CHUNK = 40000;
+
+/* ---------------- entry ---------------- */
+function doGet() { return out_({ ok: true, app: 'JMBill' }); }
+function doPost(e) {
+  try {
+    const d = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    if (d.key !== CFG.KEY) throw new Error('รหัสแอปไม่ตรง (API_KEY)');
+    const fn = API[d.a];
+    if (!fn) throw new Error('ไม่รู้จักคำสั่ง ' + d.a);
+    return out_({ ok: true, r: fn(d) });
+  } catch (err) {
+    return out_({ ok: false, error: String(err && err.message || err) });
+  }
+}
+function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+/* ---------------- setup ---------------- */
+function setup() {
+  const P = PropertiesService.getScriptProperties();
+  let id = P.getProperty('SHEET_ID');
+  if (!id) {
+    const ss = SpreadsheetApp.create(CFG.SHEET_NAME);
+    ss.setSpreadsheetTimeZone(TZ);
+    id = ss.getId(); P.setProperty('SHEET_ID', id);
+    try { DriveApp.getFileById(id).moveTo(root_()); } catch (e) {}
+  }
+  const ss = SpreadsheetApp.openById(id);
+  tab_(ss, TAB.tpl, ['รหัส', 'ชื่อ', 'แก้ล่าสุด', 'ผู้แก้', 'ข้อมูลแม่แบบ (JSON แบ่งหลายช่อง)']);
+  tab_(ss, TAB.log, ['เวลา', 'เลขบิล', 'จากสถานะ', 'เป็นสถานะ', 'ผู้ทำ', 'หมายเหตุ']);
+  tab_(ss, TAB.num, ['แบบ+ปีเดือน', 'เลขล่าสุด']);
+  tab_(ss, TAB.tlog, ['เวลา', 'รหัส', 'ผู้แก้', 'สรุป']);
+  const s1 = ss.getSheetByName('Sheet1') || ss.getSheetByName('ชีต1');
+  if (s1 && ss.getSheets().length > 1) ss.deleteSheet(s1);
+  Logger.log('ชีท: ' + ss.getUrl());
+  return ss.getUrl();
+}
+function tab_(ss, name, head) {
+  let sh = ss.getSheetByName(name);
+  if (!sh) { sh = ss.insertSheet(name); sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold'); sh.setFrozenRows(1); }
+  return sh;
+}
+const OPEN = {};
+function ss_() {
+  if (OPEN.ss) return OPEN.ss;
+  const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  if (!id) throw new Error('ยังไม่ได้รัน setup ใน Apps Script');
+  return (OPEN.ss = SpreadsheetApp.openById(id));
+}
+function sh_(n) { const s = ss_().getSheetByName(n); if (!s) throw new Error('ไม่พบแท็บ ' + n); return s; }
+function root_() { const it = DriveApp.getFoldersByName(CFG.ROOT_FOLDER); return it.hasNext() ? it.next() : DriveApp.createFolder(CFG.ROOT_FOLDER); }
+function sub_(parent, name) { const it = parent.getFoldersByName(name); return it.hasNext() ? it.next() : parent.createFolder(name); }
+function lock_(fn) { const l = LockService.getScriptLock(); l.waitLock(25000); try { return fn(); } finally { l.releaseLock(); } }
+const s_ = v => v == null ? '' : String(v).trim();
+function pad_(n, w) { return ('00000000' + n).slice(-w); }
+function be_() { const d = new Date(); return { y: +Utilities.formatDate(d, TZ, 'yyyy') + 543, m: Utilities.formatDate(d, TZ, 'MM'), d: Utilities.formatDate(d, TZ, 'dd') }; }
+
+/* ---------------- templates ---------------- */
+function tplAll_() {
+  const sh = sh_(TAB.tpl), v = sh.getDataRange().getValues(), out = [];
+  for (let i = 1; i < v.length; i++) {
+    if (!s_(v[i][0])) continue;
+    try { out.push(JSON.parse(v[i].slice(4).join(''))); } catch (e) {}
+  }
+  return out.sort((a, b) => a.code < b.code ? -1 : 1);
+}
+function tplGet_(code) { const t = tplAll_().filter(x => x.code === code)[0]; if (!t) throw new Error('ไม่พบแม่แบบ ' + code); return t; }
+function billTab_(code) { return 'บิล_' + code; }
+
+/** ทำให้คอลัมน์ในแท็บบิลตรงกับฟอร์ม: เพิ่ม/เปลี่ยนชื่อ/ย้ายตามลำดับ/หัวข้อที่ลบใส่ (เลิกใช้) */
+function syncCols_(t) {
+  const ss = ss_(); let sh = ss.getSheetByName(billTab_(t.code));
+  if (!sh) {
+    sh = ss.insertSheet(billTab_(t.code));
+    sh.getRange(1, 1, 2, FIX.length).setValues([FIX.map(x => x[1]), FIX.map(x => x[0])]);
+    sh.setFrozenRows(2); sh.hideRows(2); sh.getRange(1, 1, 1, FIX.length).setFontWeight('bold');
+  }
+  const want = FIX.map(x => x[0]).concat(t.fields.map(f => f.id));
+  let ids = sh.getRange(2, 1, 1, sh.getLastColumn()).getValues()[0].map(s_);
+  want.forEach(id => { if (ids.indexOf(id) < 0) { const c = sh.getLastColumn() + 1; sh.getRange(2, c).setValue(id); ids.push(id); } });
+  // เรียงคอลัมน์ตามลำดับที่ต้องการ (คอลัมน์เลิกใช้ไปอยู่ท้าย)
+  const order = want.concat(ids.filter(x => want.indexOf(x) < 0));
+  for (let i = 0; i < order.length; i++) {
+    const cur = ids.indexOf(order[i]);
+    if (cur !== i) { sh.moveColumns(sh.getRange(1, cur + 1, 1, 1), i + 1); ids.splice(cur, 1); ids.splice(i, 0, order[i]); }
+  }
+  const lab = {}; FIX.forEach(x => lab[x[0]] = x[1]); t.fields.forEach(f => lab[f.id] = f.label);
+  const old = sh.getRange(1, 1, 1, ids.length).getValues()[0];
+  const head = ids.map((id, i) => lab[id] != null ? lab[id] : (String(old[i]).indexOf('(เลิกใช้) ') === 0 ? old[i] : '(เลิกใช้) ' + old[i]));
+  sh.getRange(1, 1, 1, ids.length).setValues([head]).setFontWeight('bold');
+  t.fields.forEach(f => { if (f.type === 'phone' || f.type === 'text' || f.type === 'imei') sh.getRange(3, ids.indexOf(f.id) + 1, Math.max(1, sh.getMaxRows() - 2), 1).setNumberFormat('@'); });
+  return sh;
+}
+
+/* ---------------- bill rows ---------------- */
+function cols_(sh) { const ids = sh.getRange(2, 1, 1, sh.getLastColumn()).getValues()[0].map(s_), m = {}; ids.forEach((x, i) => { if (x) m[x] = i; }); return { ids: ids, m: m }; }
+function fileUrl_(id) { return 'https://drive.google.com/file/d/' + id + '/view'; }
+function fileIds_(v) { return s_(v).split(/\s+/).map(u => (u.match(/\/d\/([\w-]{20,})/) || [])[1]).filter(Boolean); }
+function rowToBill_(t, r, C) {
+  const g = id => C.m[id] == null ? '' : r[C.m[id]];
+  const at = g('_at'), sat = g('_sat');
+  const b = { no: s_(g('_no')), tpl: t.code, at: at instanceof Date ? at.toISOString() : s_(at), by: s_(g('_by')), st: s_(g('_st')),
+    sat: sat instanceof Date ? sat.toISOString() : s_(sat), done: s_(g('_done')) === 'จบ', ref: s_(g('_ref')), v: {}, img: {} };
+  t.fields.forEach(f => {
+    const x = g(f.id);
+    if (f.type === 'image' || f.type === 'signature') { const ids = fileIds_(x); if (ids.length) b.img[f.id] = ids; }
+    else if (x instanceof Date) b.v[f.id] = Utilities.formatDate(x, TZ, 'yyyy-MM-dd');
+    else if (x !== '' && x != null) b.v[f.id] = f.type === 'multi' ? s_(x).split(/\s*,\s*/).filter(Boolean) : (typeof x === 'number' ? x : s_(x));
+  });
+  return b;
+}
+function findRow_(sh, no) {
+  const n = sh.getLastRow() - 2; if (n < 1) return -1;
+  const v = sh.getRange(3, 1, n, 1).getValues();
+  for (let i = n - 1; i >= 0; i--) if (s_(v[i][0]) === no) return i + 3;
+  return -1;
+}
+function writeBill_(t, sh, b, row) {
+  const C = cols_(sh), r = row > 0 ? sh.getRange(row, 1, 1, C.ids.length).getValues()[0] : C.ids.map(() => '');
+  const set = (id, val) => { if (C.m[id] != null) r[C.m[id]] = val; };
+  set('_no', b.no); set('_at', new Date(b.at)); set('_by', b.by); set('_st', b.st); set('_sat', b.sat ? new Date(b.sat) : '');
+  set('_done', b.done ? 'จบ' : ''); set('_ref', b.ref || '');
+  t.fields.forEach(f => {
+    if (f.type === 'image' || f.type === 'signature') { set(f.id, (b.img[f.id] || []).map(fileUrl_).join('\n')); return; }
+    const x = b.v[f.id];
+    if (x == null || x === '') { set(f.id, ''); return; }
+    if (f.type === 'multi') set(f.id, [].concat(x).join(', '));
+    else if (f.type === 'money' || f.type === 'number') set(f.id, Number(String(x).replace(/,/g, '')) || 0);
+    else set(f.id, String(x));
+  });
+  if (row > 0) sh.getRange(row, 1, 1, r.length).setValues([r]);
+  else { sh.appendRow(r); row = sh.getLastRow(); }
+  sh.getRange(row, C.m._at + 1).setNumberFormat('dd/mm/yyyy hh:mm');
+  if (C.m._sat != null) sh.getRange(row, C.m._sat + 1).setNumberFormat('dd/mm/yyyy hh:mm');
+  return row;
+}
+function nextNo_(code) {
+  const sh = sh_(TAB.num), k = be_(), key = code + String(k.y).slice(-2) + k.m, v = sh.getDataRange().getValues();
+  for (let i = 1; i < v.length; i++) if (s_(v[i][0]) === key) { const n = (Number(v[i][1]) || 0) + 1; sh.getRange(i + 1, 2).setValue(n); return 'JMB' + key.slice(0, code.length) + key.slice(code.length) + '-' + pad_(n, 3); }
+  sh.appendRow([key, 1]); sh.getRange(sh.getLastRow(), 1).setNumberFormat('@');
+  return 'JMB' + key + '-001';
+}
+
+/* ---------------- images ---------------- */
+function saveImages_(t, b, incoming, f) {
+  // incoming: [{id} (ไฟล์เดิม) | {data:'data:image/...'}]
+  const list = [], k = be_(), stamp = String(k.y).slice(-2) + k.m + k.d;
+  let folder = null;
+  (incoming || []).slice(0, Math.max(1, Number(f.max) || 4)).forEach(x => {
+    if (x && x.id) { list.push(x.id); return; }
+    if (!x || !x.data) return;
+    const m = String(x.data).match(/^data:([^;]+);base64,(.*)$/); if (!m) return;
+    const bytes = Utilities.base64Decode(m[2]);
+    if (bytes.length > 8e6) throw new Error('รูปใหญ่เกินไป');
+    if (!folder) folder = sub_(sub_(sub_(root_(), 'รูป'), t.code + '-' + t.name), k.y + '-' + k.m);
+    const ext = m[1].indexOf('png') >= 0 ? 'png' : 'jpg';
+    const name = b.no + '_' + (f.abbr || (f.type === 'signature' ? 'SG' : 'IMG')) + (list.length + 1) + '_' + stamp + '.' + ext;
+    const file = folder.createFile(Utilities.newBlob(bytes, m[1], name));
+    list.push(file.getId());
+  });
+  if (list.length) b.img[f.id] = list; else delete b.img[f.id];
+}
+
+/* ---------------- status log ---------------- */
+function logStatus_(no, from, to, by, note) {
+  const sh = sh_(TAB.log); sh.appendRow([new Date(), no, from, to, by, note || '']);
+  sh.getRange(sh.getLastRow(), 1).setNumberFormat('dd/mm/yyyy hh:mm');
+}
+function logsFor_(nos) {
+  const sh = sh_(TAB.log), n = sh.getLastRow() - 1, out = {}; if (n < 1 || !nos.length) return out;
+  const want = {}; nos.forEach(x => want[x] = 1);
+  sh.getRange(2, 1, n, 6).getValues().forEach(r => {
+    const no = s_(r[1]); if (!want[no]) return;
+    (out[no] = out[no] || []).push({ at: r[0] instanceof Date ? r[0].toISOString() : s_(r[0]), from: s_(r[2]), to: s_(r[3]), by: s_(r[4]), note: s_(r[5]) });
+  });
+  return out;
+}
+
+/* ---------------- API ---------------- */
+const API = {
+  init: d => {
+    const tpls = tplAll_(), since = Date.now() - CFG.RECENT_DAYS * 864e5, bills = [];
+    tpls.forEach(t => {
+      const sh = ss_().getSheetByName(billTab_(t.code)); if (!sh || sh.getLastRow() < 3) return;
+      const C = cols_(sh), v = sh.getRange(3, 1, sh.getLastRow() - 2, C.ids.length).getValues();
+      v.forEach(r => { if (!s_(r[0])) return; const b = rowToBill_(t, r, C); if (!b.done || new Date(b.at).getTime() >= since) bills.push(b); });
+    });
+    const L = logsFor_(bills.filter(b => !b.done || b.tpl).map(b => b.no));
+    bills.forEach(b => b.log = L[b.no] || []);
+    return { tpls: tpls, bills: bills, since: new Date(since).toISOString() };
+  },
+  older: d => { // โหลดบิลเก่ากว่า before ย้อนไปอีก RECENT_DAYS วัน
+    const before = new Date(d.before).getTime(), since = before - CFG.RECENT_DAYS * 864e5, bills = [];
+    tplAll_().forEach(t => {
+      const sh = ss_().getSheetByName(billTab_(t.code)); if (!sh || sh.getLastRow() < 3) return;
+      const C = cols_(sh), v = sh.getRange(3, 1, sh.getLastRow() - 2, C.ids.length).getValues();
+      v.forEach(r => { if (!s_(r[0])) return; const b = rowToBill_(t, r, C), x = new Date(b.at).getTime(); if (b.done && x < before && x >= since) bills.push(b); });
+    });
+    const L = logsFor_(bills.map(b => b.no)); bills.forEach(b => b.log = L[b.no] || []);
+    return { bills: bills, since: new Date(since).toISOString() };
+  },
+  save: d => lock_(() => { // ออกบิลใหม่ หรือแก้ไขบิล
+    const t = tplGet_(d.bill.tpl), sh = syncColsIfNeeded_(t), isNew = !d.bill.no;
+    const b = { no: d.bill.no || nextNo_(t.code), tpl: t.code, by: s_(d.bill.by), v: d.bill.v || {}, img: {} };
+    let row = -1, prev = null;
+    if (!isNew) { row = findRow_(sh, b.no); if (row < 0) throw new Error('ไม่พบบิล ' + b.no); prev = rowToBill_(t, sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh)); }
+    b.at = prev ? prev.at : new Date().toISOString(); b.by = prev ? prev.by : b.by;
+    b.st = prev ? prev.st : (t.statuses[0] || {}).name || ''; b.sat = prev ? prev.sat : b.at; b.done = prev ? prev.done : false; b.ref = prev ? prev.ref : '';
+    b.img = prev ? prev.img : {};
+    t.fields.forEach(f => { if ((f.type === 'image' || f.type === 'signature') && d.images && d.images[f.id]) saveImages_(t, b, d.images[f.id], f); });
+    writeBill_(t, sh, b, row);
+    if (isNew) logStatus_(b.no, '', b.st, b.by, 'ออกบิล');
+    else logStatus_(b.no, b.st, b.st, s_(d.bill.by), 'แก้ไขบิล');
+    if (isNew && t.sync && t.sync.to !== 'none' && t.sync.when === 'issue') trySync_(t, sh, b);
+    b.log = logsFor_([b.no])[b.no] || [];
+    return b;
+  }),
+  status: d => lock_(() => { // เปลี่ยนสถานะ + กรอกหัวข้อของสถานะนั้น
+    const t = tplGet_(d.tpl), sh = syncColsIfNeeded_(t), row = findRow_(sh, d.no);
+    if (row < 0) throw new Error('ไม่พบบิล ' + d.no);
+    const b = rowToBill_(t, sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh));
+    const st = t.statuses.filter(x => x.name === d.st)[0]; if (!st) throw new Error('ไม่พบสถานะ ' + d.st);
+    Object.keys(d.v || {}).forEach(k => b.v[k] = d.v[k]);
+    t.fields.forEach(f => { if ((f.type === 'image' || f.type === 'signature') && d.images && d.images[f.id]) saveImages_(t, b, d.images[f.id], f); });
+    const from = b.st; b.st = st.name; b.sat = new Date().toISOString(); b.done = !!st.done;
+    writeBill_(t, sh, b, row);
+    logStatus_(b.no, from, b.st, s_(d.by), s_(d.note));
+    if (b.done && !b.ref && t.sync && t.sync.to !== 'none' && t.sync.when === 'done') trySync_(t, sh, b);
+    b.log = logsFor_([b.no])[b.no] || [];
+    return b;
+  }),
+  resync: d => lock_(() => {
+    const t = tplGet_(d.tpl), sh = ss_().getSheetByName(billTab_(t.code)), row = findRow_(sh, d.no);
+    const b = rowToBill_(t, sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh));
+    if (b.ref && b.ref.indexOf('ผิดพลาด') < 0) return b;
+    trySync_(t, sh, b, true); b.log = logsFor_([b.no])[b.no] || []; return b;
+  }),
+  tplSave: d => lock_(() => {
+    if (String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสแก้แม่แบบไม่ถูกต้อง');
+    const t = d.tpl; if (!/^[A-Z]$/.test(t.code || '')) throw new Error('ตัวอักษรแบบบิลต้องเป็น A-Z ตัวเดียว');
+    t.updated = new Date().toISOString();
+    const sh = sh_(TAB.tpl), v = sh.getDataRange().getValues(), json = JSON.stringify(t), parts = [];
+    for (let i = 0; i < json.length; i += CHUNK) parts.push(json.slice(i, i + CHUNK));
+    let row = -1; for (let i = 1; i < v.length; i++) if (s_(v[i][0]) === t.code) row = i + 1;
+    if (row < 0) { sh.appendRow([t.code]); row = sh.getLastRow(); }
+    sh.getRange(row, 5, 1, Math.max(1, sh.getLastColumn() - 4)).clearContent();
+    sh.getRange(row, 1, 1, 4 + parts.length).setValues([[t.code, t.name, new Date(), s_(d.by)].concat(parts)]);
+    syncCols_(t);
+    const lg = sh_(TAB.tlog); lg.appendRow([new Date(), t.code, s_(d.by), s_(d.note) || ('หัวข้อ ' + t.fields.length + ' · แผ่น ' + t.pages.length)]);
+    CacheService.getScriptCache().remove('cols_' + t.code);
+    return t;
+  }),
+  tplDel: d => lock_(() => {
+    if (String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสแก้แม่แบบไม่ถูกต้อง');
+    const sh = sh_(TAB.tpl), v = sh.getDataRange().getValues();
+    for (let i = v.length - 1; i >= 1; i--) if (s_(v[i][0]) === d.code) sh.deleteRow(i + 1);
+    sh_(TAB.tlog).appendRow([new Date(), d.code, s_(d.by), 'ลบแม่แบบ (ข้อมูลบิลในแท็บยังอยู่)']);
+    return true;
+  }),
+  checkPin: d => { if (String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
+  files: d => (d.ids || []).slice(0, 12).map(id => {
+    try { const b = DriveApp.getFileById(id).getBlob(); return { id: id, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; }
+    catch (e) { return { id: id, error: String(e) }; }
+  })
+};
+function syncColsIfNeeded_(t) {
+  const c = CacheService.getScriptCache(), k = 'cols_' + t.code;
+  if (c.get(k) === t.updated && ss_().getSheetByName(billTab_(t.code))) return ss_().getSheetByName(billTab_(t.code));
+  const sh = syncCols_(t); c.put(k, t.updated || '1', 21600); return sh;
+}
+
+/* ---------------- ส่งข้อมูลไปแอปหลัก ---------------- */
+function fill_(t, b, tmpl) { // แทน {ชื่อหัวข้อ} ด้วยค่าในบิล
+  const byLabel = {}; t.fields.forEach(f => byLabel[f.label] = f);
+  return s_(String(tmpl || '').replace(/\{([^{}|]+)(\|[^{}]*)?\}/g, (m, k) => {
+    k = k.trim();
+    if (k === 'เลขบิล') return b.no; if (k === 'สถานะ') return b.st; if (k === 'ผู้ออกบิล') return b.by;
+    const f = byLabel[k]; if (!f) return '';
+    const x = b.v[f.id]; return x == null ? '' : [].concat(x).join(', ');
+  }));
+}
+function ymdBE_(iso) { // 'yyyy-MM-dd' (ค.ศ.) -> Date ที่ปีเป็น พ.ศ. แบบแอปหลัก
+  let d = iso ? new Date(iso) : new Date(); if (isNaN(d)) d = new Date();
+  const y = +Utilities.formatDate(d, TZ, 'yyyy') + 543, m = +Utilities.formatDate(d, TZ, 'M'), dd = +Utilities.formatDate(d, TZ, 'd');
+  return Utilities.parseDate(y + '-' + m + '-' + dd, TZ, 'yyyy-M-d');
+}
+function hm_(row) { const m = {}; row.forEach((h, i) => { if (h !== '' && !(h in m)) m[h] = i; }); return m; }
+function lastNum_(sh) { const n = sh.getLastRow(); if (n < 2) return 0; return parseInt(String(sh.getRange(n, 1).getValue()).replace(/\D/g, ''), 10) || 0; }
+function trySync_(t, sh, b, manual) {
+  let ref = '';
+  try { ref = t.sync.to === 'pawn' ? syncPawn_(t, b) : t.sync.to === 'repair' ? syncRepair_(t, b) : ''; }
+  catch (e) { ref = 'ผิดพลาด: ' + String(e.message || e).slice(0, 120); }
+  if (ref === null) return; // สถานะนี้ไม่ต้องส่ง
+  b.ref = ref;
+  const C = cols_(sh), row = findRow_(sh, b.no); if (row > 0 && C.m._ref != null) sh.getRange(row, C.m._ref + 1).setValue(ref);
+}
+function syncPawn_(t, b) {
+  const M = t.sync.map || {}, v = k => fill_(t, b, M[k]);
+  const ss = SpreadsheetApp.openById(CFG.PAWN_ID), cs = ss.getSheetByName('ลูกค้า'), ps = ss.getSheetByName('สัญญา'), es = ss.getSheetByName('เหตุการณ์');
+  const name = v('ชื่อ'), sur = v('นามสกุล'), idc = v('เลขบัตรประชาชน').replace(/\D/g, ''), amt = Math.round(Number(v('ยอดจำนำ').replace(/,/g, '')) || 0);
+  if (!name || !v('รุ่น') || amt <= 0) throw new Error('ข้อมูลไม่ครบ (ชื่อ/รุ่น/ยอด)');
+  const cv = cs.getDataRange().getValues(), K = hm_(cv[0]);
+  let cid = '', nameId = '', nameNo = 0;
+  for (let i = 1; i < cv.length; i++) {
+    const r = cv[i], rid = s_(r[K['เลขบัตรประชาชน']]).replace(/\D/g, '');
+    if (idc.length === 13 && rid === idc) { cid = r[K['รหัสลูกค้า']]; break; }
+    if (s_(r[K['ชื่อ']]) === name && s_(r[K['นามสกุล']]) === sur) { if (rid) { if (!nameId) nameId = r[K['รหัสลูกค้า']]; } else if (!nameNo) nameNo = i; }
+  }
+  if (!cid && idc.length !== 13) cid = nameId || (nameNo ? cv[nameNo][K['รหัสลูกค้า']] : '');
+  if (!cid) {
+    cid = 'C-' + pad_(lastNum_(cs) + 1, 6);
+    const nr = []; Object.keys(K).forEach(k => nr[K[k]] = '');
+    nr[K['รหัสลูกค้า']] = cid; nr[K['เลขบัตรประชาชน']] = idc; nr[K['ชื่อ']] = name; nr[K['นามสกุล']] = sur; nr[K['เบอร์โทร']] = v('เบอร์โทร');
+    cs.appendRow(nr); cs.getRange(cs.getLastRow(), K['เลขบัตรประชาชน'] + 1).setNumberFormat('@').setValue(idc);
+  }
+  const H = hm_(ps.getRange(1, 1, 1, ps.getLastColumn()).getValues()[0]), pid = 'P-' + pad_(lastNum_(ps) + 1, 6), dt = ymdBE_(b.v[(t.fields.filter(f => f.type === 'date')[0] || {}).id]);
+  const r = []; Object.keys(H).forEach(k => r[H[k]] = '');
+  r[H['รหัสสัญญา']] = pid; r[H['วันที่รับ']] = dt; r[H['เวลา']] = Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'); r[H['รหัสลูกค้า']] = cid; r[H['ชื่อ']] = name; r[H['นามสกุล']] = sur;
+  r[H['ยี่ห้อ']] = v('ยี่ห้อ').toUpperCase(); r[H['รุ่น']] = v('รุ่น').toUpperCase(); r[H['ตำหนิ']] = v('ตำหนิ'); r[H['ยอดตอนรับ']] = amt; r[H['ยอดปัจจุบัน']] = amt;
+  r[H['ต่อดอก(งวด)']] = 0; r[H['แถม(งวด)']] = 0; r[H['สถานะ']] = 'อยู่ในสัญญา'; r[H['หมายเหตุ']] = v('หมายเหตุ') || ('บิล ' + b.no);
+  ps.appendRow(r); const lr = ps.getLastRow();
+  ps.getRange(lr, H['วันที่รับ'] + 1).setNumberFormat('dd/mm/yyyy'); ps.getRange(lr, H['เวลา'] + 1).setNumberFormat('hh:mm');
+  const eid = 'E-' + pad_(lastNum_(es) + 1, 6);
+  es.appendRow([eid, pid, dt, Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'), 'รับจำนำ', amt, '', 'บิล ' + b.no, 'แอปบิล:' + b.by, '', '']);
+  const er = es.getLastRow(); es.getRange(er, 3).setNumberFormat('dd/mm/yyyy'); es.getRange(er, 4).setNumberFormat('hh:mm');
+  return pid;
+}
+function syncRepair_(t, b) {
+  const M = t.sync.map || {}, v = k => fill_(t, b, M[k]), res = (t.sync.result || {})[b.st];
+  if (!res) return null; // สถานะจบนี้ไม่ส่ง (เช่น ยกเลิก)
+  const sh = SpreadsheetApp.openById(CFG.REPAIR_ID).getSheetByName('ประวัติซ่อม'), H = hm_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
+  const rid = 'R-' + pad_(lastNum_(sh) + 1, 6), tm = Utilities.formatDate(new Date(), TZ, 'HHmmss');
+  const pics = [], pf = t.fields.filter(f => f.label === M['รูปเครื่อง(ไฟล์)'])[0];
+  if (pf && b.img[pf.id] && CFG.REPAIR_PHOTO_FOLDER_ID) {
+    const fo = DriveApp.getFolderById(CFG.REPAIR_PHOTO_FOLDER_ID);
+    b.img[pf.id].slice(0, 4).forEach((id, i) => { const n = rid + '.รูปเครื่อง.' + tm + (i ? '_' + (i + 1) : '') + '.jpg'; DriveApp.getFileById(id).makeCopy(n, fo); pics.push('ประวัติซ่อม_Images/' + n); });
+  }
+  const num = x => Math.max(0, Math.round(Number(String(x).replace(/,/g, '')) || 0));
+  const df = t.fields.filter(f => f.label === String(M['วันที่'] || '').replace(/[{}]/g, ''))[0];
+  const r = []; Object.keys(H).forEach(k => r[H[k]] = '');
+  r[H['รหัสงาน']] = rid; r[H['วันที่']] = ymdBE_(df ? b.v[df.id] : ''); r[H['เวลา']] = Utilities.formatDate(new Date(), TZ, 'HH:mm:ss');
+  r[H['คนซ่อม']] = v('คนซ่อม'); r[H['ชื่อลูกค้า']] = v('ชื่อลูกค้า'); r[H['เบอร์โทร']] = v('เบอร์โทร'); r[H['ยี่ห้อ']] = v('ยี่ห้อ').toUpperCase(); r[H['รุ่น']] = v('รุ่น').toUpperCase();
+  r[H['ประเภทเครื่อง']] = v('ประเภทเครื่อง') || 'ลูกค้า'; r[H['อาการ']] = v('อาการ').replace(/\s*,\s*/g, ','); r[H['ผลซ่อม']] = res;
+  r[H['ทุน']] = num(v('ทุน')); r[H['ราคาซ่อม']] = num(v('ราคาซ่อม')); r[H['รูปเครื่อง(ไฟล์)']] = pics.join(';'); r[H['หมายเหตุ']] = v('หมายเหตุ');
+  sh.appendRow(r); const lr = sh.getLastRow();
+  sh.getRange(lr, H['วันที่'] + 1).setNumberFormat('dd/mm/yyyy'); sh.getRange(lr, H['เวลา'] + 1).setNumberFormat('hh:mm');
+  if (r[H['เบอร์โทร']]) sh.getRange(lr, H['เบอร์โทร'] + 1).setNumberFormat('@').setValue(r[H['เบอร์โทร']]);
+  return rid;
+}

@@ -1,0 +1,392 @@
+// JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
+(function () {
+  const R = window.BillRender, cfg = window.JMB_CONFIG || {};
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const S = { tpls: [], bills: [], cur: localStorage.getItem('jmb.cur') || 'B', view: 'issue', user: localStorage.getItem('jmb.user') || '', since: '', loaded: false };
+  const FILES = {};      // id -> dataURL (รูปที่โหลดมาแล้ว)
+  const IMGCACHE = {};   // src -> Image สำหรับตัววาด
+  let form = null;       // ฟอร์มที่กำลังกรอก { tpl, bill(ถ้าแก้), v, img }
+  const H = { q: { no: '', name: '', model: '' }, from: '', to: '', sort: 'd-1', st: '' }, M = { q: '', st: '' };
+
+  // ---------- utils ----------
+  function toast(msg, ms) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), ms || 2200); }
+  function tpl(code) { return S.tpls.find(t => t.code === (code || S.cur)); }
+  function todayISO(add) { const d = new Date(); d.setDate(d.getDate() + (add || 0)); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function defVal(f) { const m = /^today([+-]\d+)?$/.exec(f.def || ''); if (m) return todayISO(+(m[1] || 0)); return f.def || ''; }
+  function stColor(t, name) { const s = t && t.statuses.find(s => s.name === name); return s && s.color || '#6b7280'; }
+  function saveCache() { try { localStorage.setItem('jmb.cache', JSON.stringify({ tpls: S.tpls, bills: S.bills.slice(-600), since: S.since })); } catch (e) {} }
+  function ov(html, cls) {
+    const o = document.createElement('div'); o.className = 'ov'; o.innerHTML = '<div class="pop ' + (cls || '') + '">' + html + '</div>';
+    o.addEventListener('click', e => { if (e.target === o) close(o); });
+    $('layer').appendChild(o); o.querySelectorAll('[data-close]').forEach(b => b.onclick = () => close(o)); return o;
+  }
+  function close(o) { if (o && o.parentNode) o.parentNode.removeChild(o); }
+  function busy(btn, on, txt) { if (!btn) return; if (on) { btn._t = btn.innerHTML; btn.disabled = true; btn.innerHTML = txt || 'กำลังบันทึก…'; } else { btn.disabled = false; if (btn._t) btn.innerHTML = btn._t; } }
+  function field(t, label) { return t.fields.find(f => f.label === label); }
+  function sumOf(t, b) { // ข้อมูลสรุปของบิล (ชื่อ เบอร์ รุ่น ยอด)
+    const fv = test => { const f = t.fields.find(test); return f ? b.v[f.id] : ''; };
+    const name = [fv(f => /^ชื่อ(ลูกค้า)?$/.test(f.label)), fv(f => f.label === 'นามสกุล')].filter(Boolean).join(' ');
+    const tel = fv(f => f.type === 'phone');
+    const item = [fv(f => f.label === 'ยี่ห้อ'), fv(f => /รุ่น|สินค้า/.test(f.label))].filter(Boolean).join(' ');
+    const sym = fv(f => f.type === 'multi'); const mf = t.fields.find(f => f.type === 'money' && b.v[f.id]);
+    return { name, tel, item, sym: [].concat(sym || []).join(', '), amt: mf ? R.money(b.v[mf.id]) : '', amtL: mf ? mf.label : '' };
+  }
+  function stripeColors(t, b) {
+    const el = (t.pages[0] && R.pageEls(t, t.pages[0]) || []).find(e => e.t === 'stripe');
+    const out = [t.color || '#999']; if (!el) return out;
+    (el.parts || []).forEach(p => { if (p === '@แบบบิล') return; const f = field(t, p); if (f && b.v[f.id]) [].concat(b.v[f.id]).slice(0, 3).forEach(v => out.push(R.optColor(f, v))); });
+    return out;
+  }
+  function cardHtml(t, b) {
+    const s = sumOf(t, b), cols = stripeColors(t, b);
+    const refErr = b.ref && /ผิดพลาด/.test(b.ref), wantSync = t.sync && t.sync.to !== 'none' && ((t.sync.when === 'issue') || (b.done && (t.sync.to !== 'repair' || (t.sync.result || {})[b.st])));
+    return '<div class="card" data-no="' + esc(b.no) + '"><div class="strip">' + cols.map(c => '<i style="background:' + esc(c) + '"></i>').join('') + '</div>' +
+      '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span>' +
+      '<span class="no">' + esc(b.no) + '</span> ' + (refErr || (wantSync && !b.ref) ? '<span class="warnb">ยังไม่ส่งแอปหลัก</span>' : '') +
+      '<br>' + esc([s.name, s.item, s.sym].filter(Boolean).join(' · ')) + (s.amt ? ' · ' + esc(s.amt) + ' ฿' : '') +
+      '<br><span class="sm">' + esc(R.thDateTime(b.at)) + (s.tel ? ' · ' + esc(s.tel) : '') + (b.done ? '' : ' · ' + esc(ago(b.sat || b.at))) + '</span></div>';
+  }
+  function ago(iso) { const d = (Date.now() - new Date(iso).getTime()) / 864e5; return d < 1 ? 'วันนี้' : Math.floor(d) + ' วันแล้ว'; }
+
+  // ---------- boot ----------
+  async function boot() {
+    if (window.API.DEMO) $('demo').hidden = false;
+    try { const c = JSON.parse(localStorage.getItem('jmb.cache') || 'null'); if (c && c.tpls) { S.tpls = c.tpls; S.bills = c.bills || []; S.since = c.since; S.loaded = true; } } catch (e) {}
+    bindChrome(); draw();
+    await reload();
+    if (!S.user) askUser();
+  }
+  async function reload() {
+    try {
+      const r = await API.call('init'); S.tpls = r.tpls; S.bills = r.bills; S.since = r.since; S.loaded = true; saveCache();
+      if (!tpl() && S.tpls.length) S.cur = S.tpls[0].code;
+      draw();
+    } catch (e) { S.loaded = true; draw(); toast('โหลดข้อมูลไม่สำเร็จ: ' + e.message, 4000); }
+  }
+  function bindChrome() {
+    document.querySelectorAll('#nav button').forEach(b => b.onclick = () => { S.view = b.dataset.v; draw(); window.scrollTo(0, 0); });
+    $('tplBtn').onclick = e => tplMenu(e.currentTarget);
+    $('gear').onclick = () => askPin(pin => window.Editor.open({ S, pin, tpls: S.tpls, cur: S.cur, onSaved: (t, removed) => {
+      if (removed) S.tpls = S.tpls.filter(x => x.code !== removed); else S.tpls = S.tpls.filter(x => x.code !== t.code).concat([t]).sort((a, b) => a.code < b.code ? -1 : 1);
+      if (t && !removed) S.cur = t.code; if (!tpl() && S.tpls[0]) S.cur = S.tpls[0].code;
+      saveCache(); form = null; draw();
+    } }));
+  }
+  function tplMenu(btn) {
+    const m = document.createElement('div'); m.className = 'menu';
+    const r = btn.getBoundingClientRect(); m.style.top = (r.bottom + 6) + 'px'; m.style.right = Math.max(8, innerWidth - r.right) + 'px';
+    m.innerHTML = S.tpls.map(t => '<button data-c="' + t.code + '" class="' + (t.code === S.cur ? 'on' : '') + '"><span class="tag" style="background:' + esc(t.color) + '">' + t.code + '</span>' + esc(t.name) + (t.code === S.cur ? ' ✓' : '') + '</button>').join('') +
+      '<button data-u="1">👤 ผู้ใช้: ' + esc(S.user || '-') + '</button>';
+    const bg = document.createElement('div'); bg.style.cssText = 'position:fixed;inset:0;z-index:59';
+    const done = () => { bg.remove(); m.remove(); };
+    bg.onclick = done; document.body.append(bg, m);
+    m.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { done(); if (S.cur !== b.dataset.c) { S.cur = b.dataset.c; localStorage.setItem('jmb.cur', S.cur); form = null; draw(); } });
+    m.querySelector('[data-u]').onclick = () => { done(); askUser(); };
+  }
+  function askUser() {
+    const o = ov('<h3>ชื่อผู้ใช้</h3><div class="hint">ชื่อนี้จะขึ้นเป็น "ผู้ออกบิล" และอยู่ในประวัติสถานะ (จำไว้ในเครื่องนี้)</div><div class="f" style="margin-top:8px"><input type="text" id="un" value="' + esc(S.user) + '" placeholder="เช่น ภพ"></div><button class="btn p" id="unok" style="width:100%">ตกลง</button>');
+    const i = o.querySelector('#un'); setTimeout(() => i.focus(), 50);
+    const ok = () => { const v = i.value.trim(); if (!v) { i.focus(); return; } S.user = v; localStorage.setItem('jmb.user', v); close(o); draw(); };
+    o.querySelector('#unok').onclick = ok; i.onkeydown = e => { if (e.key === 'Enter') ok(); };
+  }
+  function askPin(cb) {
+    const o = ov('<h3>⚙ แก้แม่แบบ <button class="x" data-close>✕</button></h3><div class="hint">ใส่รหัสเพื่อเข้าตั้งค่าแม่แบบ (กันกดผิด)</div><div class="f" style="margin-top:8px"><input type="tel" id="pin" inputmode="numeric" autocomplete="off" style="letter-spacing:8px;text-align:center;font-size:22px"></div><div class="row"><button class="btn" data-close>ยกเลิก</button><button class="btn p" id="pinok">เข้า</button></div>');
+    const i = o.querySelector('#pin'); setTimeout(() => i.focus(), 50);
+    const ok = async () => { const b = o.querySelector('#pinok'); busy(b, 1, 'ตรวจ…'); try { await API.call('checkPin', { pin: i.value.trim() }); close(o); cb(i.value.trim()); } catch (e) { busy(b, 0); toast(e.message); i.select(); } };
+    o.querySelector('#pinok').onclick = ok; i.onkeydown = e => { if (e.key === 'Enter') ok(); };
+  }
+
+  // ---------- draw ----------
+  function draw() {
+    const t = tpl();
+    $('tplBtn').innerHTML = t ? esc(t.code + ' ' + t.name) + ' ▾' : 'ไม่มีแม่แบบ';
+    $('tplBtn').style.color = t ? t.color : ''; document.documentElement.style.setProperty('--c', '#ea580c');
+    document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.v === S.view));
+    const pend = t && t.manage ? S.bills.filter(b => b.tpl === t.code && !b.done).length : 0;
+    $('cnt').hidden = !pend; $('cnt').textContent = pend;
+    $('ttl').textContent = { issue: 'ออกบิล' + (t ? t.name : ''), manage: 'จัดการบิล', history: 'ประวัติบิล' }[S.view];
+    const m = $('main');
+    if (!S.loaded) { m.innerHTML = '<div class="loading">กำลังโหลด…</div>'; return; }
+    if (!S.tpls.length) { drawSetup(m); return; }
+    if (S.view === 'issue') drawIssue(m);
+    else if (S.view === 'manage') drawManage(m);
+    else drawHistory(m);
+  }
+  function drawSetup(m) {
+    m.innerHTML = '<div class="panel" style="margin-top:20px"><h4>ยังไม่มีแม่แบบบิล</h4><p class="hint">กดติดตั้งแม่แบบเริ่มต้น 3 แบบ (A จำนำ, B ซ่อม, C มัดจำ) แล้วค่อยไปปรับในหน้าแม่แบบ ⚙</p><button class="btn p" id="seed">ติดตั้งแม่แบบเริ่มต้น</button></div>';
+    $('seed').onclick = () => askPin(async pin => {
+      toast('กำลังติดตั้ง…', 6000);
+      try { for (const t of window.BILL_DEFAULTS) { const r = await API.call('tplSave', { pin, tpl: t, by: S.user, note: 'ติดตั้งแม่แบบเริ่มต้น' }); S.tpls.push(r); } S.cur = 'B'; saveCache(); toast('ติดตั้งแล้ว'); draw(); }
+      catch (e) { toast('ไม่สำเร็จ: ' + e.message, 4000); }
+    });
+  }
+
+  // ---------- ฟอร์ม (ออกบิล / แก้ไข / เปลี่ยนสถานะ) ----------
+  function newForm(t, bill) {
+    const v = {}, img = {};
+    t.fields.forEach(f => {
+      if (bill) { if (bill.v[f.id] != null) v[f.id] = JSON.parse(JSON.stringify(bill.v[f.id])); if (bill.img[f.id]) img[f.id] = bill.img[f.id].map(id => ({ id })); }
+      else if (f.at.indexOf('@issue') >= 0) { const d = defVal(f); if (d) v[f.id] = f.type === 'multi' ? [d] : d; }
+    });
+    return { tpl: t.code, bill, v, img };
+  }
+  function fieldsFor(t, stage) { return t.fields.filter(f => stage === '*' ? true : f.at.indexOf(stage) >= 0); }
+  function remembered(t, f) { const s = new Set(); S.bills.filter(b => b.tpl === t.code).slice(-400).forEach(b => { const x = b.v[f.id]; if (x && typeof x === 'string') s.add(x); }); return [...s].slice(-60); }
+  function fieldHtml(t, f, st) {
+    const v = st.v[f.id], id = 'f_' + f.id, req = f.req || f.reqIf ? ' <i>*</i>' : '';
+    let h = '<div class="f" data-f="' + f.id + '"><label for="' + id + '">' + esc(f.label) + req + '</label>';
+    const val = v == null ? '' : v;
+    switch (f.type) {
+      case 'textarea': h += '<textarea id="' + id + '">' + esc(val) + '</textarea>'; break;
+      case 'date': h += '<input type="date" id="' + id + '" value="' + esc(val) + '"' + (f.lock ? ' disabled' : '') + '>'; break;
+      case 'money': case 'number': h += '<input type="text" inputmode="decimal" id="' + id + '" value="' + esc(f.type === 'money' && val !== '' ? R.money(val) : val) + '">'; break;
+      case 'phone': h += '<input type="tel" inputmode="tel" id="' + id + '" value="' + esc(val) + '" placeholder="0xx-xxx-xxxx">'; break;
+      case 'imei': h += '<input type="text" inputmode="numeric" id="' + id + '" value="' + esc(val) + '">'; break;
+      case 'select': case 'multi': {
+        const sel = [].concat(val || []), opts = (f.opts || []).map(o => o.v), extra = sel.filter(x => opts.indexOf(x) < 0);
+        h += '<div class="chips">' + (f.opts || []).map(o => '<button type="button" class="chip' + (sel.indexOf(o.v) >= 0 ? ' on' : '') + '" data-o="' + esc(o.v) + '"><span class="dot" style="background:' + esc(o.c || R.hashColor(o.v)) + '"></span>' + esc(o.v) + '</button>').join('') + '</div>';
+        if (f.other) h += '<input type="text" class="other in" id="' + id + '" placeholder="' + (f.type === 'multi' ? 'อื่นๆ (คั่นด้วย ,)' : 'อื่นๆ พิมพ์เอง') + '" value="' + esc(extra.join(', ')) + '"' + (f.remember ? ' list="dl_' + f.id + '"' : '') + '>';
+        break;
+      }
+      case 'image': {
+        const list = st.img[f.id] || [], max = f.max || 4;
+        h += '<div class="pics">' + list.map((p, i) => '<div class="pic" data-i="' + i + '" style="background-image:url(' + esc(p.data || FILES[p.id] || '') + ')">' + (p.id && !FILES[p.id] ? '<span class="hint" style="padding:6px;display:block">รูปเดิม</span>' : '') + '<span class="x">✕</span></div>').join('') +
+          (list.length < max ? '<label class="pic add">📷<input type="file" accept="image/*" hidden ' + (max - list.length > 1 ? 'multiple' : '') + '></label>' : '') + '</div><div class="hint">' + list.length + '/' + max + ' รูป' + (f.abbr ? ' · ชื่อไฟล์ …_' + esc(f.abbr) + '1_…' : '') + '</div>';
+        break;
+      }
+      case 'signature': {
+        const has = (st.img[f.id] || [])[0];
+        h += '<div class="sig"><canvas></canvas><div class="ln"></div><button type="button" class="cl">ล้าง ↺</button></div>' + (has && has.id ? '<div class="hint">มีลายเซ็นเดิมแล้ว เซ็นใหม่เพื่อแทนที่</div>' : '');
+        break;
+      }
+      default: h += '<input type="text" id="' + id + '" value="' + esc(val) + '"' + (f.remember ? ' list="dl_' + f.id + '"' : '') + '>';
+    }
+    if (f.remember && (f.type === 'text' || f.other)) h += '<datalist id="dl_' + f.id + '">' + remembered(t, f).map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>';
+    return h + '</div>';
+  }
+  function bindFields(root, t, st, list) {
+    list.forEach(f => {
+      const box = root.querySelector('[data-f="' + f.id + '"]'); if (!box) return;
+      const inp = box.querySelector('#f_' + f.id);
+      if (f.type === 'select' || f.type === 'multi') {
+        box.querySelectorAll('.chip').forEach(c => c.onclick = () => {
+          const o = c.dataset.o;
+          if (f.type === 'select') { const on = c.classList.contains('on'); box.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); if (!on) c.classList.add('on'); if (inp) inp.value = ''; }
+          else c.classList.toggle('on');
+          readField(box, f, st); refreshReq(root, t, st, list);
+        });
+        if (inp) inp.oninput = () => { if (f.type === 'select' && inp.value) box.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); readField(box, f, st); refreshReq(root, t, st, list); };
+      } else if (f.type === 'image') {
+        const fi = box.querySelector('input[type=file]');
+        if (fi) fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { const d = await shrink(file); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); };
+        box.querySelectorAll('.pic .x').forEach(x => x.onclick = e => { e.preventDefault(); const i = +x.parentNode.dataset.i; st.img[f.id].splice(i, 1); rerenderField(root, t, st, list, f); });
+      } else if (f.type === 'signature') {
+        sigPad(box.querySelector('.sig'), d => { st.img[f.id] = d ? [{ data: d }] : (st.bill && st.bill.img[f.id] ? st.bill.img[f.id].map(id => ({ id })) : []); });
+      } else if (inp) {
+        inp.oninput = () => readField(box, f, st);
+        if (f.type === 'money') inp.onblur = () => { if (inp.value.trim() !== '' && !isNaN(+inp.value.replace(/,/g, ''))) inp.value = R.money(inp.value.replace(/,/g, '')); };
+        if (f.type === 'phone') inp.onblur = () => { const d = inp.value.replace(/\D/g, ''); if (d.length === 10) inp.value = d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6); readField(box, f, st); };
+      }
+    });
+    refreshReq(root, t, st, list);
+  }
+  function rerenderField(root, t, st, list, f) { const box = root.querySelector('[data-f="' + f.id + '"]'); const tmp = document.createElement('div'); tmp.innerHTML = fieldHtml(t, f, st); box.replaceWith(tmp.firstChild); bindFields(root, t, st, [f]); }
+  function readField(box, f, st) {
+    const inp = box.querySelector('#f_' + f.id);
+    if (f.type === 'select' || f.type === 'multi') {
+      const on = [...box.querySelectorAll('.chip.on')].map(c => c.dataset.o), ex = inp && inp.value.trim() ? inp.value.split(',').map(s => s.trim()).filter(Boolean) : [];
+      const all = on.concat(ex); st.v[f.id] = f.type === 'multi' ? all : (all[all.length - 1] || '');
+    } else if (inp) { let x = inp.value.trim(); if (f.type === 'money' || f.type === 'number') x = x.replace(/,/g, ''); st.v[f.id] = x; }
+  }
+  function isReq(f, st) { if (f.req) return true; if (f.reqIf) { const x = st.v[f.reqIf.f]; return [].concat(x || []).indexOf(f.reqIf.v) >= 0; } return false; }
+  function refreshReq(root, t, st, list) { list.forEach(f => { if (!f.reqIf) return; const l = root.querySelector('[data-f="' + f.id + '"] > label'); if (l) l.innerHTML = esc(f.label) + (isReq(f, st) ? ' <i>*</i>' : ' <span class="hint">(ไม่บังคับ)</span>'); }); }
+  function validate(root, t, st, list) {
+    let bad = null;
+    list.forEach(f => {
+      const box = root.querySelector('[data-f="' + f.id + '"]'); if (!box) return;
+      if (f.type !== 'image' && f.type !== 'signature') readField(box, f, st);
+      const x = (f.type === 'image' || f.type === 'signature') ? (st.img[f.id] || []).length : [].concat(st.v[f.id] == null ? [] : st.v[f.id]).filter(y => y !== '').length;
+      const err = isReq(f, st) && !x; box.classList.toggle('err', err); if (err && !bad) bad = box;
+      if (!err && (f.type === 'money' || f.type === 'number') && st.v[f.id] && isNaN(+st.v[f.id])) { box.classList.add('err'); bad = bad || box; }
+    });
+    if (bad) { bad.scrollIntoView({ behavior: 'smooth', block: 'center' }); toast('กรอกช่องที่มีกรอบแดงให้ครบ'); }
+    return !bad;
+  }
+  function payloadImgs(st, list) { const out = {}; list.forEach(f => { if ((f.type === 'image' || f.type === 'signature') && st.img[f.id]) out[f.id] = st.img[f.id].map(p => p.id ? { id: p.id } : { data: p.data }); }); return out; }
+  function shrink(file) {
+    return new Promise(res => {
+      const url = URL.createObjectURL(file), im = new Image();
+      im.onload = () => { const M = 1600, r = Math.min(1, M / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * r); c.height = Math.round(im.height * r); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.82)); };
+      im.onerror = () => { URL.revokeObjectURL(url); res(''); }; im.src = url;
+    });
+  }
+  function sigPad(box, onChange) {
+    const c = box.querySelector('canvas'), g = c.getContext('2d'); let drawing = false, dirty = false, last = null;
+    const fit = () => { const r = box.getBoundingClientRect(); c.width = Math.round(r.width * 2); c.height = Math.round(r.height * 2); g.lineWidth = 5; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#111'; };
+    setTimeout(fit, 0);
+    const pos = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * 2, (e.clientY - r.top) * 2]; };
+    c.onpointerdown = e => { drawing = true; last = pos(e); c.setPointerCapture(e.pointerId); g.beginPath(); g.arc(last[0], last[1], 2.5, 0, 7); g.fillStyle = '#111'; g.fill(); };
+    c.onpointermove = e => { if (!drawing) return; const p = pos(e); g.beginPath(); g.moveTo(last[0], last[1]); g.lineTo(p[0], p[1]); g.stroke(); last = p; dirty = true; };
+    c.onpointerup = c.onpointercancel = () => { if (!drawing) return; drawing = false; dirty = true; onChange(trimSig(c)); };
+    box.querySelector('.cl').onclick = () => { g.clearRect(0, 0, c.width, c.height); dirty = false; onChange(null); };
+  }
+  function trimSig(c) { // ตัดขอบว่าง เก็บเป็น PNG พื้นใส
+    const g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+    for (let y = 0; y < c.height; y += 2) for (let x = 0; x < c.width; x += 2) if (d[(y * c.width + x) * 4 + 3] > 10) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 <= x0) return null;
+    const p = 10, o = document.createElement('canvas'); x0 = Math.max(0, x0 - p); y0 = Math.max(0, y0 - p); x1 = Math.min(c.width, x1 + p); y1 = Math.min(c.height, y1 + p);
+    o.width = x1 - x0; o.height = y1 - y0; o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height); return o.toDataURL('image/png');
+  }
+
+  // ---------- หน้าออกบิล ----------
+  function drawIssue(m) {
+    const t = tpl(); if (!t) { m.innerHTML = '<div class="empty">ไม่พบแม่แบบ</div>'; return; }
+    if (!form || form.tpl !== t.code) form = newForm(t, null);
+    const editing = !!form.bill, list = editing ? fieldsFor(t, '*') : fieldsFor(t, '@issue');
+    const issueF = list.filter(f => f.at.indexOf('@issue') >= 0), laterF = list.filter(f => f.at.indexOf('@issue') < 0);
+    m.innerHTML = (editing ? '<div class="warn">กำลังแก้ไขบิล <b>' + esc(form.bill.no) + '</b> <button class="btn sm" id="cancelEdit">ยกเลิกแก้ไข</button></div>' : '<div class="nextno">ผู้ออกบิล: ' + esc(S.user || '-') + ' · เลขบิลได้หลังบันทึก (JMB' + t.code + '…)</div>') +
+      '<form id="frm" autocomplete="off">' + issueF.map(f => fieldHtml(t, f, form)).join('') +
+      (laterF.length ? '<div class="sec">หัวข้อที่กรอกตอนเปลี่ยนสถานะ</div>' + laterF.map(f => fieldHtml(t, f, form)).join('') : '') +
+      '</form><div class="bar"><button class="btn" id="clr">' + (editing ? 'ยกเลิก' : 'ล้าง') + '</button><button class="btn p" id="sv">' + (editing ? 'บันทึกการแก้ไข' : 'บันทึก + ดูบิล') + '</button></div>';
+    const root = $('frm'); bindFields(root, t, form, list);
+    form.bill && form.bill.img && Object.values(form.bill.img).length && loadFiles([].concat(...Object.values(form.bill.img))).then(() => list.filter(f => f.type === 'image').forEach(f => rerenderField(root, t, form, list, f)));
+    root.onsubmit = e => e.preventDefault();
+    root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); const ins = [...root.querySelectorAll('input:not([type=file]),textarea')]; const i = ins.indexOf(e.target); if (ins[i + 1]) ins[i + 1].focus(); else $('sv').click(); } });
+    $('clr').onclick = () => { if (!editing && !confirm('ล้างข้อมูลที่กรอก?')) return; form = null; drawIssue(m); };
+    if ($('cancelEdit')) $('cancelEdit').onclick = () => { form = null; drawIssue(m); };
+    $('sv').onclick = async () => {
+      if (!S.user) { askUser(); return; }
+      if (!validate(root, t, form, editing ? list.filter(f => f.at.indexOf('@issue') >= 0) : list)) return;
+      const btn = $('sv'); busy(btn, 1);
+      try {
+        const b = await API.call('save', { bill: { no: editing ? form.bill.no : '', tpl: t.code, by: S.user, v: form.v }, images: payloadImgs(form, list) });
+        keepLocalFiles(form, b);
+        upsert(b); saveCache(); const was = editing; form = null; draw(); toast(was ? 'บันทึกการแก้ไขแล้ว' : 'บันทึกบิล ' + b.no + ' แล้ว');
+        if (!was) preview(b, t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id));
+      } catch (e) { busy(btn, 0); toast('บันทึกไม่สำเร็จ: ' + e.message, 5000); }
+    };
+  }
+  function keepLocalFiles(st, b) { Object.keys(st.img).forEach(fid => (st.img[fid] || []).forEach((p, i) => { const id = (b.img[fid] || [])[i]; if (p.data && id) FILES[id] = p.data; })); }
+  function upsert(b) { const i = S.bills.findIndex(x => x.no === b.no); if (i >= 0) S.bills[i] = b; else S.bills.push(b); }
+  async function loadFiles(ids) {
+    const need = ids.filter(id => !FILES[id]); if (!need.length) return;
+    for (let i = 0; i < need.length; i += 6) { try { (await API.call('files', { ids: need.slice(i, i + 6) })).forEach(x => { if (x.data) FILES[x.id] = x.data; }); } catch (e) { toast('โหลดรูปไม่สำเร็จ'); } }
+  }
+
+  // ---------- ดูตัวอย่าง + ปริ้น ----------
+  async function preview(b, pageIds) {
+    const t = tpl(b.tpl), pages = t.pages;
+    let sel = new Set(pageIds && pageIds.length ? pageIds : pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id));
+    const o = ov('<h3>บิล ' + esc(b.no) + ' <button class="x" data-close>✕</button></h3><div class="pgchips">' + pages.map(p => '<button class="chip sm' + (sel.has(p.id) ? ' on' : '') + '" data-p="' + p.id + '">' + esc(p.name) + '</button>').join('') +
+      '</div><div class="pv" id="pv"><div class="loading">กำลังเตรียมบิล…</div></div><div class="row"><button class="btn" data-close>ปิด</button><button class="btn g" id="prn" disabled>🖨 ปริ้น</button></div><div class="hint" style="margin-top:8px">' +
+      (R.method(cfg.PRINT) === 'pdf' ? 'iPhone: กดปริ้นแล้วเลือก "พิมพ์" ในหน้าแชร์ · ต้องตั้ง Paper Size ที่เครื่อง Brother เป็น A6' : 'เลือกเครื่อง Brother และกระดาษ A6 ในหน้าต่างปริ้น · ระยะขอบ: ไม่มี') + '</div>');
+    const ids = []; Object.values(b.img || {}).forEach(a => ids.push(...a));
+    await R.prepare(t, IMGCACHE);
+    await loadFiles(ids);
+    const imgs = {}; await Promise.all(Object.keys(b.img || {}).map(async fid => { imgs[fid] = await Promise.all(b.img[fid].map(id => FILES[id] ? R.loadImg(FILES[id]) : null)); }));
+    const canv = {}; pages.forEach(p => canv[p.id] = R.drawPage(p, t, b, imgs, IMGCACHE));
+    const pv = o.querySelector('#pv'), btn = o.querySelector('#prn');
+    const show = () => { pv.innerHTML = ''; pages.filter(p => sel.has(p.id)).forEach(p => pv.appendChild(canv[p.id])); if (!sel.size) pv.innerHTML = '<div class="empty">เลือกแผ่นที่จะปริ้น</div>'; btn.disabled = !sel.size; btn.textContent = '🖨 ปริ้น ' + sel.size + ' แผ่น'; };
+    o.querySelectorAll('[data-p]').forEach(c => c.onclick = () => { const id = c.dataset.p; sel.has(id) ? sel.delete(id) : sel.add(id); c.classList.toggle('on', sel.has(id)); show(); });
+    show();
+    btn.onclick = () => R.print(pages.filter(p => sel.has(p.id)).map(p => canv[p.id]), b.no, cfg.PRINT);
+  }
+
+  // ---------- จัดการบิล ----------
+  function drawManage(m) {
+    const t = tpl();
+    if (!t.manage) { m.innerHTML = '<div class="empty">บิล' + esc(t.name) + ' ยังไม่เปิดใช้หน้าจัดการบิล<br><span class="hint">(จัดการในแอปหลัก · เปิดได้ในแม่แบบ ⚙ > ทั่วไป)</span></div>'; return; }
+    const open = S.bills.filter(b => b.tpl === t.code && !b.done);
+    const cnt = {}; open.forEach(b => cnt[b.st] = (cnt[b.st] || 0) + 1);
+    const q = M.q.trim().toLowerCase();
+    let list = open.filter(b => (!M.st || b.st === M.st) && (!q || JSON.stringify([b.no, b.v]).toLowerCase().indexOf(q) >= 0 || JSON.stringify(b.v).replace(/\D/g, '').indexOf(q.replace(/\D/g, '') || '§') >= 0));
+    list.sort((a, b) => a.at < b.at ? 1 : -1);
+    m.innerHTML = '<div class="qf"><input id="mq" placeholder="ค้นชื่อ / เบอร์ / เลขบิล / รุ่น" value="' + esc(M.q) + '"><button class="tr" id="mclr">🗑</button></div>' +
+      '<div class="chips" style="margin-bottom:10px"><button class="chip sm' + (!M.st ? ' on' : '') + '" data-s="">ทั้งหมด ' + open.length + '</button>' +
+      t.statuses.filter(s => !s.done).map(s => '<button class="chip sm' + (M.st === s.name ? ' on' : '') + '" data-s="' + esc(s.name) + '"><span class="dot" style="background:' + esc(s.color) + '"></span>' + esc(s.name) + ' ' + (cnt[s.name] || 0) + '</button>').join('') + '</div>' +
+      '<div id="ml">' + (list.length ? list.map(b => cardHtml(t, b)).join('') : '<div class="empty">ไม่มีบิลค้าง</div>') + '</div>';
+    const mq = $('mq'); mq.oninput = () => { M.q = mq.value; const pos = mq.selectionStart; drawManage(m); const n = $('mq'); n.focus(); n.setSelectionRange(pos, pos); };
+    $('mclr').onclick = () => { M.q = ''; M.st = ''; drawManage(m); };
+    m.querySelectorAll('[data-s]').forEach(c => c.onclick = () => { M.st = c.dataset.s; drawManage(m); });
+    m.querySelectorAll('.card').forEach(c => c.onclick = () => billPop(c.dataset.no));
+  }
+  function billPop(no) {
+    const b = S.bills.find(x => x.no === no), t = tpl(b.tpl), s = sumOf(t, b);
+    const kv = t.fields.filter(f => f.type !== 'image' && f.type !== 'signature' && b.v[f.id] != null && b.v[f.id] !== '' && [].concat(b.v[f.id]).length)
+      .map(f => '<b>' + esc(f.label) + ':</b> ' + esc(R.fmtVal(f, b.v[f.id]))).join('<br>');
+    const imgIds = []; t.fields.forEach(f => (b.img[f.id] || []).forEach(id => imgIds.push(id)));
+    const others = t.statuses.filter(x => x.name !== b.st);
+    const refErr = b.ref && /ผิดพลาด/.test(b.ref);
+    const o = ov('<h3><span class="tag" style="background:' + esc(t.color) + '">' + t.code + '</span>' + esc(b.no) + '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span><button class="x" data-close>✕</button></h3>' +
+      '<div class="kv">' + kv + '</div>' + (imgIds.length ? '<div class="thumbs" id="th"></div>' : '') +
+      (b.ref ? '<div class="hint">แอปหลัก: ' + esc(b.ref) + '</div>' : '') +
+      '<div class="tl">' + (b.log || []).map(l => esc(R.thDateTime(l.at)) + ' · ' + esc(l.to) + (l.note ? ' (' + esc(l.note) + ')' : '') + ' · ' + esc(l.by)).join('<br>') + '</div>' +
+      (b.done ? '' : '<div class="hint">เปลี่ยนสถานะเป็น</div>') + '<div class="stbtns">' + others.map((x, i) => '<button class="btn' + (x.done && !b.done && x === others.find(y => y.done) ? ' g' : '') + '" data-st="' + esc(x.name) + '"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + esc(x.color) + '"></span>' + esc(x.name) + (x.done ? ' (จบงาน)' : '') + '</button>').join('') + '</div>' +
+      '<div class="row"><button class="btn" id="bed">✏️ แก้ไข</button><button class="btn" id="bpr">🖨 ปริ้นซ้ำ</button></div>' +
+      (refErr || (t.sync && t.sync.to !== 'none' && !b.ref && (t.sync.when === 'issue' || b.done)) ? '<button class="btn sm" id="bsync" style="margin-top:8px">ส่งไปแอปหลักอีกครั้ง</button>' : ''));
+    if (imgIds.length) loadFiles(imgIds).then(() => { const th = o.querySelector('#th'); if (th) th.innerHTML = imgIds.map(id => FILES[id] ? '<img src="' + FILES[id] + '">' : '').join(''); });
+    o.querySelectorAll('[data-st]').forEach(x => x.onclick = () => { close(o); statusForm(b, x.dataset.st); });
+    o.querySelector('#bed').onclick = () => { close(o); form = newForm(t, b); S.cur = t.code; S.view = 'issue'; draw(); window.scrollTo(0, 0); };
+    o.querySelector('#bpr').onclick = () => { close(o); const sto = t.statuses.find(x => x.name === b.st) || {}, ps = t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0 || (sto.print || []).indexOf(p.id) >= 0).map(p => p.id); preview(b, ps); };
+    const sy = o.querySelector('#bsync'); if (sy) sy.onclick = async () => { busy(sy, 1, 'กำลังส่ง…'); try { const nb = await API.call('resync', { tpl: t.code, no: b.no }); upsert(nb); saveCache(); close(o); draw(); toast('แอปหลัก: ' + (nb.ref || '-')); } catch (e) { busy(sy, 0); toast(e.message); } };
+  }
+  function statusForm(b, stName) {
+    const t = tpl(b.tpl), st = t.statuses.find(s => s.name === stName), list = fieldsFor(t, stName);
+    const fs = newForm(t, b);
+    list.forEach(f => { if (f.copyFrom && (fs.v[f.id] == null || fs.v[f.id] === '')) fs.v[f.id] = b.v[f.copyFrom] || ''; if (f.def && (fs.v[f.id] == null || fs.v[f.id] === '')) fs.v[f.id] = defVal(f); });
+    const s = sumOf(t, b);
+    const o = ov('<h3>' + esc(stName) + ' · ' + esc(b.no) + '<button class="x" data-close>✕</button></h3><div class="kv">' + esc([s.name, s.tel].filter(Boolean).join(' · ')) + '<br>' + esc([s.item, s.sym].filter(Boolean).join(' · ')) + (s.amt ? ' · ' + esc(s.amtL) + ' ' + esc(s.amt) : '') + '</div>' +
+      '<form id="sf">' + list.map(f => fieldHtml(t, f, fs)).join('') + '<div class="f"><label>หมายเหตุการเปลี่ยนสถานะ</label><input type="text" id="snote"></div></form>' +
+      '<div class="row"><button class="btn" data-close>ยกเลิก</button><button class="btn g" id="sok">✓ บันทึก' + ((st.print || []).length ? ' + ปริ้น' : '') + '</button></div>');
+    const root = o.querySelector('#sf'); bindFields(root, t, fs, list); root.onsubmit = e => e.preventDefault();
+    o.querySelector('#sok').onclick = async () => {
+      if (!validate(root, t, fs, list)) return;
+      const btn = o.querySelector('#sok'); busy(btn, 1);
+      const v = {}; list.forEach(f => { if (f.type !== 'image' && f.type !== 'signature') v[f.id] = fs.v[f.id]; });
+      try {
+        const nb = await API.call('status', { tpl: t.code, no: b.no, st: stName, v, images: payloadImgs(fs, list), by: S.user, note: o.querySelector('#snote').value.trim() });
+        keepLocalFiles(fs, nb); upsert(nb); saveCache(); close(o); draw(); toast(b.no + ' → ' + stName);
+        if ((st.print || []).length) preview(nb, st.print);
+      } catch (e) { busy(btn, 0); toast('ไม่สำเร็จ: ' + e.message, 5000); }
+    };
+  }
+
+  // ---------- ประวัติบิล ----------
+  function drawHistory(m) {
+    const t = tpl();
+    const all = S.bills.filter(b => b.tpl === t.code);
+    const qn = H.q.no.trim().toLowerCase(), qa = H.q.name.trim().toLowerCase(), qm = H.q.model.trim().toLowerCase();
+    let list = all.filter(b => {
+      const s = sumOf(t, b);
+      if (qn && b.no.toLowerCase().indexOf(qn) < 0) return false;
+      if (qa && (s.name + ' ' + s.tel).toLowerCase().indexOf(qa) < 0 && (s.tel || '').replace(/\D/g, '').indexOf(qa.replace(/\D/g, '') || '§') < 0) return false;
+      if (qm && JSON.stringify(b.v).toLowerCase().indexOf(qm) < 0) return false;
+      const d = b.at.slice(0, 10); if (H.from && d < H.from) return false; if (H.to && d > H.to) return false;
+      if (H.st === 'open' && b.done) return false; if (H.st === 'done' && !b.done) return false;
+      return true;
+    });
+    const [k, dir] = H.sort.split(/(?=-?1$)/); const sg = dir === '-1' ? -1 : 1;
+    const key = b => { const s = sumOf(t, b); return k === 'd' ? b.at : k === 'n' ? s.name : k === 'a' ? (+String(s.amt).replace(/,/g, '') || 0) : b.st; };
+    list.sort((a, b) => { const x = key(a), y = key(b); return (x > y ? 1 : x < y ? -1 : 0) * sg; });
+    const chip = (kk, label) => { const on = k === kk; return '<button class="chip sm' + (on ? ' on' : '') + '" data-sort="' + kk + '">' + label + (on ? (sg < 0 ? ' ↓' : ' ↑') : '') + '</button>'; };
+    m.innerHTML = '<div class="qf"><input id="hn" placeholder="เลขบิล" value="' + esc(H.q.no) + '"><input id="ha" placeholder="ชื่อ/เบอร์" value="' + esc(H.q.name) + '"><input id="hm" placeholder="รุ่น/อื่นๆ" value="' + esc(H.q.model) + '"><button class="tr" id="hclr">🗑</button></div>' +
+      '<div class="qf"><input type="date" id="hf" value="' + esc(H.from) + '"><input type="date" id="ht" value="' + esc(H.to) + '"></div>' +
+      '<div class="srow">' + chip('d', 'วันที่') + chip('n', 'ชื่อ') + chip('a', 'ยอด') + chip('s', 'สถานะ') + '<span class="sp"></span><button class="chip sm' + (H.st === 'open' ? ' on' : '') + '" data-f="open">ค้างอยู่</button><button class="chip sm' + (H.st === 'done' ? ' on' : '') + '" data-f="done">จบแล้ว</button></div>' +
+      '<div class="hint" style="margin-bottom:6px">' + list.length + ' บิล (โหลดถึง ' + esc(R.thDate(S.since)) + ')</div>' +
+      (list.length ? list.slice(0, 300).map(b => cardHtml(t, b)).join('') : '<div class="empty">ไม่พบบิล</div>') +
+      '<button class="btn sm more" id="older">โหลดบิลเก่ากว่านี้</button>';
+    const bindQ = (id, setter) => { const i = $(id); i.oninput = () => { setter(i.value); const pos = i.selectionStart; drawHistory(m); const n = $(id); n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} }; };
+    bindQ('hn', v => H.q.no = v); bindQ('ha', v => H.q.name = v); bindQ('hm', v => H.q.model = v);
+    $('hf').onchange = () => { H.from = $('hf').value; drawHistory(m); }; $('ht').onchange = () => { H.to = $('ht').value; drawHistory(m); };
+    $('hclr').onclick = () => { H.q = { no: '', name: '', model: '' }; H.from = H.to = H.st = ''; drawHistory(m); };
+    m.querySelectorAll('[data-sort]').forEach(c => c.onclick = () => { const kk = c.dataset.sort; H.sort = k === kk ? kk + (sg < 0 ? '1' : '-1') : kk + (kk === 'd' || kk === 'a' ? '-1' : '1'); drawHistory(m); });
+    m.querySelectorAll('[data-f]').forEach(c => c.onclick = () => { H.st = H.st === c.dataset.f ? '' : c.dataset.f; drawHistory(m); });
+    m.querySelectorAll('.card').forEach(c => c.onclick = () => billPop(c.dataset.no));
+    $('older').onclick = async () => { const b = $('older'); busy(b, 1, 'กำลังโหลด…'); try { const r = await API.call('older', { before: S.since }); r.bills.forEach(x => { if (!S.bills.find(y => y.no === x.no)) S.bills.push(x); }); S.since = r.since; drawHistory(m); toast('โหลดเพิ่ม ' + r.bills.length + ' บิล'); } catch (e) { busy(b, 0); toast(e.message); } };
+  }
+
+  window.App = { S, toast, ov, close, esc, busy, draw, tpl };
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  document.addEventListener('DOMContentLoaded', boot);
+})();

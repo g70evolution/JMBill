@@ -1,0 +1,427 @@
+// หน้าแก้แม่แบบ (เข้าด้วยรหัส) : ทั่วไป / ฟอร์ม / สถานะ / หน้าปริ้น / ส่งแอปหลัก
+(function () {
+  const R = window.BillRender;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const uid = p => (p || 'f') + Math.random().toString(36).slice(2, 8);
+  const TYPES = [['text', 'ข้อความสั้น'], ['textarea', 'ข้อความยาว'], ['number', 'ตัวเลข'], ['money', 'จำนวนเงิน'], ['phone', 'เบอร์โทร'], ['date', 'วันที่'], ['select', 'ตัวเลือกเดียว'], ['multi', 'หลายตัวเลือก'], ['image', 'รูปภาพ'], ['signature', 'ลายเซ็น'], ['imei', 'IMEI']];
+  const TNAME = Object.fromEntries(TYPES);
+  const FMTS = ['', 'เงิน', 'วันที่', 'วันที่ย่อ', 'ปิดกลาง', '4ท้าย', '7ท้าย', 'ตัวใหญ่'];
+  const SPECIAL = ['เลขบิล', 'วันที่ออกบิล', 'เวลาออกบิล', 'ผู้ออกบิล', 'สถานะ', 'วันเวลาสถานะ', 'ผู้เปลี่ยนสถานะ', 'แบบบิล'];
+  const SYNC_KEYS = {
+    pawn: ['ชื่อ', 'นามสกุล', 'เลขบัตรประชาชน', 'เบอร์โทร', 'ยี่ห้อ', 'รุ่น', 'ตำหนิ', 'ยอดจำนำ', 'หมายเหตุ'],
+    repair: ['วันที่', 'คนซ่อม', 'ชื่อลูกค้า', 'เบอร์โทร', 'ยี่ห้อ', 'รุ่น', 'ประเภทเครื่อง', 'อาการ', 'ทุน', 'ราคาซ่อม', 'รูปเครื่อง(ไฟล์)', 'หมายเหตุ']
+  };
+  let E = null; // สถานะของหน้าแก้
+
+  function open(o) {
+    E = { o, list: clone(o.tpls), code: o.cur, tab: 'form', sel: -1, page: 0, pvst: '', dirty: false, isNew: {} };
+    if (!E.list.find(t => t.code === E.code)) E.code = (E.list[0] || {}).code;
+    let el = document.getElementById('ed'); if (el) el.remove();
+    el = document.createElement('div'); el.id = 'ed'; document.body.appendChild(el);
+    document.addEventListener('keydown', onKey);
+    draw();
+  }
+  function T() { return E.list.find(t => t.code === E.code); }
+  function closeEd(force) {
+    if (E.dirty && !force && !confirm('มีการแก้ไขที่ยังไม่บันทึก ปิดเลยไหม?')) return;
+    document.removeEventListener('keydown', onKey); document.getElementById('ed').remove(); E = null;
+  }
+  function dirty() { E.dirty = true; const b = document.getElementById('esave'); if (b) b.classList.add('p'); }
+  function toast(m, ms) { window.App.toast(m, ms); }
+
+  function draw() {
+    const ed = document.getElementById('ed'), t = T();
+    const tabs = [['gen', 'ทั่วไป'], ['form', 'ฟอร์ม'], ['st', 'สถานะ'], ['print', 'หน้าปริ้น'], ['sync', 'ส่งแอปหลัก']];
+    ed.innerHTML = '<div class="etop"><b>⚙ แม่แบบ</b><select id="etpl" class="tsel" style="border:0">' + E.list.map(x => '<option value="' + x.code + '"' + (x.code === E.code ? ' selected' : '') + '>' + x.code + ' ' + esc(x.name) + '</option>').join('') + '</select>' +
+      '<div class="tabs">' + tabs.map(x => '<button data-tab="' + x[0] + '" class="' + (E.tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div><span style="flex:1"></span>' +
+      '<button class="btn sm" id="enew">+ แม่แบบใหม่</button><button class="btn sm' + (E.dirty ? ' p' : '') + '" id="esave">บันทึกแม่แบบ</button><button class="btn sm" id="eclose">ปิด</button></div><div class="ebody" id="ebody"></div>';
+    ed.querySelector('#etpl').onchange = e => { if (E.dirty && !confirm('ยังไม่ได้บันทึกแม่แบบนี้ เปลี่ยนแบบเลยไหม? (การแก้ไขจะยังค้างอยู่จนกว่าจะปิด)')) { e.target.value = E.code; return; } E.code = e.target.value; E.sel = -1; E.page = 0; draw(); };
+    ed.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { E.tab = b.dataset.tab; E.sel = -1; draw(); });
+    ed.querySelector('#eclose').onclick = () => closeEd();
+    ed.querySelector('#esave').onclick = save;
+    ed.querySelector('#enew').onclick = newTpl;
+    const body = ed.querySelector('#ebody');
+    if (!t) { body.innerHTML = '<div class="empty">ยังไม่มีแม่แบบ กด + แม่แบบใหม่</div>'; return; }
+    ({ gen: drawGen, form: drawForm, st: drawSt, print: drawPrint, sync: drawSync })[E.tab](body, t);
+  }
+
+  // ---------- บันทึก ----------
+  function check(t) {
+    const labs = t.fields.map(f => f.label.trim());
+    if (labs.some(l => !l)) return 'มีหัวข้อที่ยังไม่มีชื่อ';
+    const dup = labs.find((l, i) => labs.indexOf(l) !== i); if (dup) return 'ชื่อหัวข้อซ้ำ: ' + dup;
+    if (!t.statuses.length) return 'ต้องมีสถานะอย่างน้อย 1 อัน';
+    const sn = t.statuses.map(s => s.name.trim()); const d2 = sn.find((l, i) => !l || sn.indexOf(l) !== i); if (d2 !== undefined) return 'ชื่อสถานะว่างหรือซ้ำ';
+    const ab = t.fields.filter(f => f.type === 'image' || f.type === 'signature').map(f => (f.abbr || '').trim().toUpperCase());
+    const d3 = ab.find((a, i) => a && ab.indexOf(a) !== i); if (d3) return 'ตัวย่อรูปซ้ำ: ' + d3;
+    if (!t.pages.length) return 'ต้องมีหน้าปริ้นอย่างน้อย 1 แผ่น';
+    return '';
+  }
+  async function save() {
+    const t = T(), err = check(t); if (err) { toast(err, 3500); return; }
+    t.fields.forEach(f => { if (f.abbr) f.abbr = f.abbr.trim().toUpperCase(); });
+    const b = document.getElementById('esave'); window.App.busy(b, 1, 'กำลังบันทึก…');
+    try {
+      const r = await API.call('tplSave', { pin: E.o.pin, tpl: t, by: window.App.S.user });
+      E.list = E.list.map(x => x.code === r.code ? r : x); E.dirty = false; delete E.isNew[t.code];
+      E.o.onSaved(r); toast('บันทึกแม่แบบ ' + r.code + ' แล้ว (ชีทปรับคอลัมน์ตามแล้ว)'); draw();
+    } catch (e) { window.App.busy(b, 0); toast('บันทึกไม่สำเร็จ: ' + e.message, 5000); }
+  }
+  function newTpl() {
+    const used = E.list.map(t => t.code), free = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter(c => used.indexOf(c) < 0);
+    const o = window.App.ov('<h3>สร้างแม่แบบบิลใหม่ <button class="x" data-close>✕</button></h3>' +
+      '<div class="grid2"><div class="f"><label>ตัวอักษร (ในเลขบิล)</label><select id="nc">' + free.map(c => '<option>' + c + '</option>').join('') + '</select></div><div class="f"><label>สี</label><input type="color" id="ncol" value="' + R.PALETTE[used.length % R.PALETTE.length] + '"></div></div>' +
+      '<div class="f"><label>ชื่อแบบบิล</label><input type="text" id="nn" placeholder="เช่น ขายเครื่อง"></div>' +
+      '<div class="f"><label>เริ่มจาก</label><select id="ncp"><option value="">ว่าง (มีหัวข้อพื้นฐาน)</option>' + E.list.map(t => '<option value="' + t.code + '">คัดลอกจาก ' + t.code + ' ' + esc(t.name) + '</option>').join('') + '</select></div>' +
+      '<div class="hint">เลขบิลจะเป็น JMB<ตัวอักษร>ปีเดือน-ลำดับ</div><div class="row" style="margin-top:10px"><button class="btn" data-close>ยกเลิก</button><button class="btn p" id="nok">สร้าง</button></div>');
+    o.querySelector('#nok').onclick = () => {
+      const code = o.querySelector('#nc').value, name = o.querySelector('#nn').value.trim(), cp = o.querySelector('#ncp').value;
+      if (!name) { toast('ใส่ชื่อแบบบิล'); return; }
+      let t;
+      if (cp) { t = clone(E.list.find(x => x.code === cp)); delete t.updated; }
+      else t = { fields: [{ id: uid(), label: 'วันที่', type: 'date', def: 'today', req: true, at: ['@issue'] }, { id: uid(), label: 'ชื่อลูกค้า', type: 'text', req: true, at: ['@issue'] }, { id: uid(), label: 'เบอร์โทร', type: 'phone', at: ['@issue'] }],
+        statuses: [{ name: 'เปิดบิล', color: '#f59e0b' }, { name: 'ปิดบิล', color: '#16a34a', done: true }], sync: { to: 'none', when: 'issue', map: {} },
+        pages: [{ id: 'p_cust', name: 'ลูกค้า', at: ['@issue'], els: [{ t: 'text', x: 6, y: 5, w: 85, text: 'หัวบิล', size: 15, bold: true, role: 'head' }, { t: 'text', x: 0, y: 16, w: 97, text: 'ใบ' + name, size: 11, bold: true, align: 'c', role: 'title' }, { t: 'line', x: 0, y: 23, w: 97, bw: 0.35 },
+          { t: 'text', x: 6, y: 26, w: 85, text: 'เลขที่ {เลขบิล}\nวันที่ {วันที่}\nลูกค้า {ชื่อลูกค้า} โทร {เบอร์โทร}', size: 9.5, lh: 1.5 }, { t: 'stripe', side: 'r', thick: 8, parts: ['@แบบบิล'], label: true, x: 97, y: 0, w: 8, h: 148 }] }] };
+      Object.assign(t, { code, name, color: o.querySelector('#ncol').value, manage: cp ? t.manage : false });
+      E.list.push(t); E.list.sort((a, b) => a.code < b.code ? -1 : 1); E.code = code; E.isNew[code] = 1; E.tab = 'gen'; window.App.close(o); dirty(); draw();
+      toast('สร้างแบบ ' + code + ' แล้ว อย่าลืมกดบันทึกแม่แบบ');
+    };
+  }
+
+  // ---------- ทั่วไป ----------
+  function drawGen(body, t) {
+    body.innerHTML = '<div class="panel" style="max-width:520px"><div class="grid2"><div class="f"><label>ตัวอักษร</label><input type="text" value="' + t.code + '" disabled></div><div class="f"><label>สีของแบบบิล (แถบสี/ป้าย)</label><input type="color" id="gc" value="' + esc(t.color || '#ea580c') + '"></div></div>' +
+      '<div class="f"><label>ชื่อแบบบิล</label><input type="text" id="gn" value="' + esc(t.name) + '"></div>' +
+      '<label class="chip" style="margin-bottom:10px"><input type="checkbox" id="gm"' + (t.manage ? ' checked' : '') + '> แสดงในหน้า "จัดการบิล"</label>' +
+      '<div class="hint">เลขบิล: JMB' + t.code + 'ปีเดือน-ลำดับ เช่น JMB' + t.code + '6912-001 (นับใหม่ทุกเดือน แยกแต่ละแบบ)</div>' +
+      (t.updated ? '<div class="hint">แก้ล่าสุด ' + esc(R.thDateTime(t.updated)) + '</div>' : '') +
+      '<div style="margin-top:16px"><button class="btn sm r" id="gdel">ลบแม่แบบนี้</button> <span class="hint">ข้อมูลบิลเดิมในชีทยังอยู่</span></div></div>';
+    body.querySelector('#gc').oninput = e => { t.color = e.target.value; dirty(); };
+    body.querySelector('#gn').oninput = e => { t.name = e.target.value.trim(); dirty(); };
+    body.querySelector('#gm').onchange = e => { t.manage = e.target.checked; dirty(); };
+    body.querySelector('#gdel').onclick = async () => {
+      if (prompt('พิมพ์ชื่อแบบบิล "' + t.name + '" เพื่อยืนยันการลบแม่แบบ') !== t.name) return;
+      try { if (!E.isNew[t.code]) await API.call('tplDel', { pin: E.o.pin, code: t.code, by: window.App.S.user }); E.o.onSaved(null, t.code); E.list = E.list.filter(x => x !== t); E.code = (E.list[0] || {}).code; E.dirty = false; draw(); toast('ลบแม่แบบแล้ว'); }
+      catch (e) { toast(e.message); }
+    };
+  }
+
+  // ---------- ฟอร์ม ----------
+  function atText(t, f) { return f.at.map(a => a === '@issue' ? 'ออกบิล' : a).join(', ') || '(ไม่ได้กรอก)'; }
+  function drawForm(body, t) {
+    body.innerHTML = '<div class="ecol"><div class="panel" style="width:560px"><h4>หัวข้อในฟอร์ม (ลาก ⋮⋮ หรือกด ▲▼ เพื่อเรียง · แตะเพื่อแก้)</h4><div id="flist">' +
+      t.fields.map((f, i) => '<div class="fl" draggable="true" data-i="' + i + '"><span class="h">⋮⋮</span><span>' + esc(f.label) + (f.req ? ' <b style="color:#dc2626">*</b>' : '') + '</span><span class="t">' + esc(TNAME[f.type] || f.type) + (f.abbr ? ' · ' + esc(f.abbr) : '') + '</span><span class="at">' + esc(atText(t, f)) + '</span><span class="sp"></span><button class="mv" data-up="' + i + '">▲</button><button class="mv" data-dn="' + i + '">▼</button></div>').join('') +
+      '</div><button class="btn p" id="fadd" style="margin-top:6px;width:100%">+ เพิ่มหัวข้อ</button></div>' +
+      '<div class="panel" style="flex:1"><h4>ชีทเปลี่ยนตามฟอร์มเมื่อกดบันทึกแม่แบบ</h4><div class="hint" style="line-height:1.8">• เพิ่มหัวข้อ = เพิ่มคอลัมน์ในแท็บ บิล_' + t.code + '<br>• เปลี่ยนชื่อ = เปลี่ยนหัวคอลัมน์ (ข้อมูลเดิมอยู่ครบ)<br>• เรียงใหม่ = ย้ายคอลัมน์ตาม<br>• ลบหัวข้อ = หัวคอลัมน์ขึ้น (เลิกใช้) ข้อมูลเก่ายังอยู่<br>• "กรอกตอน" เลือกได้ว่ากรอกตอนออกบิล หรือตอนเปลี่ยนเป็นสถานะไหน</div></div></div>';
+    const move = (i, j) => { if (j < 0 || j >= t.fields.length) return; const [f] = t.fields.splice(i, 1); t.fields.splice(j, 0, f); dirty(); drawForm(body, t); };
+    body.querySelectorAll('[data-up]').forEach(b => b.onclick = e => { e.stopPropagation(); move(+b.dataset.up, +b.dataset.up - 1); });
+    body.querySelectorAll('[data-dn]').forEach(b => b.onclick = e => { e.stopPropagation(); move(+b.dataset.dn, +b.dataset.dn + 1); });
+    let from = -1;
+    body.querySelectorAll('.fl').forEach(r => {
+      r.onclick = () => fieldPop(t, t.fields[+r.dataset.i], () => drawForm(body, t));
+      r.ondragstart = () => { from = +r.dataset.i; r.classList.add('drag'); };
+      r.ondragend = () => r.classList.remove('drag');
+      r.ondragover = e => e.preventDefault();
+      r.ondrop = e => { e.preventDefault(); if (from >= 0) move(from, +r.dataset.i); from = -1; };
+    });
+    body.querySelector('#fadd').onclick = () => { const f = { id: uid(), label: '', type: 'text', at: ['@issue'] }; fieldPop(t, f, () => drawForm(body, t), true); };
+  }
+  function renameRefs(t, a, b) {
+    if (!a || a === b) return;
+    const rx = new RegExp('\\{' + a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\|[^{}]*)?\\}', 'g');
+    const fix = s => String(s).replace(rx, (m, f) => '{' + b + (f || '') + '}');
+    t.pages.forEach(p => (p.els || []).forEach(e => { if (e.text) e.text = fix(e.text); if (e.field === a) e.field = b; if (e.parts) e.parts = e.parts.map(x => x === a ? b : x); }));
+    if (t.sync && t.sync.map) Object.keys(t.sync.map).forEach(k => { t.sync.map[k] = t.sync.map[k] === a ? b : fix(t.sync.map[k]); });
+  }
+  function fieldPop(t, f0, redraw, isNew) {
+    const f = clone(f0), stNames = t.statuses.map(s => s.name);
+    const o = window.App.ov('<h3>' + (isNew ? 'เพิ่มหัวข้อ' : 'แก้หัวข้อ') + '<button class="x" data-close>✕</button></h3><div id="fp"></div>', 'prop');
+    const box = o.querySelector('#fp');
+    const render = () => {
+      const isImg = f.type === 'image' || f.type === 'signature', isOpt = f.type === 'select' || f.type === 'multi';
+      const others = t.fields.filter(x => x.id !== f.id);
+      box.innerHTML = '<div class="f"><label>ชื่อหัวข้อ (= หัวคอลัมน์ในชีท)</label><input type="text" id="pl" value="' + esc(f.label) + '"></div>' +
+        '<div class="f"><label>ชนิดข้อมูล</label><div class="chips">' + TYPES.map(x => '<button class="chip sm' + (f.type === x[0] ? ' on' : '') + '" data-ty="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>' +
+        (isImg ? '<div class="grid2"><div class="f"><label>ตัวย่อในชื่อไฟล์</label><input type="text" id="pab" maxlength="4" value="' + esc(f.abbr || (f.type === 'signature' ? 'SG' : '')) + '" style="text-transform:uppercase"></div>' +
+          (f.type === 'image' ? '<div class="f"><label>จำนวนรูปสูงสุด</label><input type="number" id="pmax" min="1" max="8" value="' + (f.max || 2) + '"></div>' : '<div></div>') + '</div>' +
+          '<div class="hint" style="margin:-4px 0 8px">ชื่อไฟล์: JMB' + t.code + '6912-001_' + esc((f.abbr || 'XX').toUpperCase()) + '1_691219.' + (f.type === 'signature' ? 'png' : 'jpg') + '</div>' : '') +
+        (isOpt ? '<div class="f"><label>ตัวเลือก + สีประจำ (ใช้ในแถบสี)</label><div id="opts">' + (f.opts || []).map((op, i) => '<div class="optrow"><input type="color" data-oc="' + i + '" value="' + esc(op.c || '#888888') + '"><input type="text" data-ov="' + i + '" value="' + esc(op.v) + '"><button class="mv" data-oup="' + i + '">▲</button><button class="mv" data-odel="' + i + '">✕</button></div>').join('') + '</div>' +
+          '<div class="row"><button class="btn sm" id="oadd">+ ตัวเลือก</button><button class="btn sm" id="ornd">🎲 สุ่มสีใหม่</button></div><div id="owarn"></div>' +
+          '<label class="chip sm" style="margin-top:6px"><input type="checkbox" id="poth"' + (f.other ? ' checked' : '') + '> ให้พิมพ์ค่าอื่นเองได้ (สีสุ่มคงที่ตามชื่อ)</label></div>' : '') +
+        '<div class="f"><label>กรอกตอน</label><div class="chips">' + ['@issue'].concat(stNames).map(a => '<button class="chip sm' + (f.at.indexOf(a) >= 0 ? ' on' : '') + '" data-at="' + esc(a) + '">' + esc(a === '@issue' ? 'ออกบิล' : 'สถานะ: ' + a) + '</button>').join('') + '</div></div>' +
+        '<div class="chips" style="margin-bottom:8px"><label class="chip sm"><input type="checkbox" id="preq"' + (f.req ? ' checked' : '') + '> บังคับกรอก</label>' +
+        (f.type === 'text' || isOpt ? '<label class="chip sm"><input type="checkbox" id="prem"' + (f.remember ? ' checked' : '') + '> จำค่าที่เคยกรอก</label>' : '') +
+        (f.type === 'date' ? '<label class="chip sm"><input type="checkbox" id="plock"' + (f.lock ? ' checked' : '') + '> ล็อก (แก้ไม่ได้)</label>' : '') + '</div>' +
+        '<div class="grid2"><div class="f"><label>บังคับกรอกเมื่อ (ถ้า)</label><select id="prif"><option value="">-</option>' + others.filter(x => x.type === 'select' || x.type === 'multi').map(x => '<option value="' + x.id + '"' + (f.reqIf && f.reqIf.f === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div>' +
+        '<div class="f"><label>มีค่าเป็น</label><input type="text" id="prifv" value="' + esc(f.reqIf ? f.reqIf.v : '') + '"></div></div>' +
+        (f.type === 'date' ? '<div class="f"><label>ค่าเริ่มต้น</label><select id="pdef"><option value="">ว่าง</option><option value="today"' + (f.def === 'today' ? ' selected' : '') + '>วันนี้เสมอ</option>' + [1, 3, 7, 14, 30, 60].map(n => '<option value="today+' + n + '"' + (f.def === 'today+' + n ? ' selected' : '') + '>วันนี้ + ' + n + ' วัน</option>').join('') + '</select></div>'
+          : isImg ? '' : '<div class="grid2"><div class="f"><label>ค่าเริ่มต้น</label><input type="text" id="pdef" value="' + esc(f.def || '') + '"></div><div class="f"><label>ดึงค่าเริ่มจากหัวข้อ</label><select id="pcp"><option value="">-</option>' + others.filter(x => !(x.type === 'image' || x.type === 'signature')).map(x => '<option value="' + x.id + '"' + (f.copyFrom === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div></div>') +
+        '<div class="row" style="margin-top:8px">' + (isNew ? '' : '<button class="btn r" id="pdel">ลบหัวข้อ</button>') + '<button class="btn" data-close>ยกเลิก</button><button class="btn p" id="pok">ตกลง</button></div>';
+      const $q = s => box.querySelector(s);
+      $q('#pl').oninput = e => f.label = e.target.value;
+      box.querySelectorAll('[data-ty]').forEach(b => b.onclick = () => { f.type = b.dataset.ty; if ((f.type === 'select' || f.type === 'multi') && !f.opts) f.opts = []; render(); });
+      box.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { const a = b.dataset.at, i = f.at.indexOf(a); i >= 0 ? f.at.splice(i, 1) : f.at.push(a); b.classList.toggle('on'); });
+      if ($q('#pab')) $q('#pab').oninput = e => { f.abbr = e.target.value.toUpperCase(); };
+      if ($q('#pmax')) $q('#pmax').oninput = e => f.max = Math.max(1, Math.min(8, +e.target.value || 1));
+      if (isOpt) {
+        const warn = () => { const near = []; const cs = (f.opts || []).map(o => o.c); cs.forEach((c, i) => cs.forEach((d, j) => { if (j > i && cdist(c, d) < 35) near.push(f.opts[i].v + ' / ' + f.opts[j].v); })); $q('#owarn').innerHTML = near.length ? '<div class="warn">สีใกล้กัน: ' + esc(near.join(', ')) + '</div>' : ''; };
+        box.querySelectorAll('[data-oc]').forEach(x => x.oninput = () => { f.opts[+x.dataset.oc].c = x.value; warn(); });
+        box.querySelectorAll('[data-ov]').forEach(x => x.oninput = () => { f.opts[+x.dataset.ov].v = x.value.trim(); });
+        box.querySelectorAll('[data-odel]').forEach(x => x.onclick = () => { f.opts.splice(+x.dataset.odel, 1); render(); });
+        box.querySelectorAll('[data-oup]').forEach(x => x.onclick = () => { const i = +x.dataset.oup; if (i > 0) { const [a] = f.opts.splice(i, 1); f.opts.splice(i - 1, 0, a); render(); } });
+        $q('#oadd').onclick = () => { f.opts.push({ v: '', c: freeColor(f.opts.map(o => o.c)) }); render(); const ins = box.querySelectorAll('[data-ov]'); ins[ins.length - 1].focus(); };
+        $q('#ornd').onclick = () => { const used = []; f.opts.forEach(o => { o.c = freeColor(used, true); used.push(o.c); }); render(); };
+        $q('#poth').onchange = e => f.other = e.target.checked;
+        warn();
+      }
+      $q('#preq').onchange = e => f.req = e.target.checked;
+      if ($q('#prem')) $q('#prem').onchange = e => f.remember = e.target.checked;
+      if ($q('#plock')) $q('#plock').onchange = e => f.lock = e.target.checked;
+      $q('#prif').onchange = e => { f.reqIf = e.target.value ? { f: e.target.value, v: $q('#prifv').value.trim() } : null; };
+      $q('#prifv').oninput = e => { if (f.reqIf) f.reqIf.v = e.target.value.trim(); };
+      if ($q('#pdef')) $q('#pdef').oninput = $q('#pdef').onchange = e => f.def = e.target.value;
+      if ($q('#pcp')) $q('#pcp').onchange = e => f.copyFrom = e.target.value || undefined;
+      box.querySelectorAll('[data-close]').forEach(b => b.onclick = () => window.App.close(o));
+      if ($q('#pdel')) $q('#pdel').onclick = () => {
+        if (!confirm('ลบหัวข้อ "' + f0.label + '"? (คอลัมน์ในชีทจะขึ้น (เลิกใช้) ข้อมูลเก่ายังอยู่)')) return;
+        t.fields = t.fields.filter(x => x.id !== f0.id); dirty(); window.App.close(o); redraw();
+      };
+      $q('#pok').onclick = () => {
+        f.label = f.label.trim(); if (!f.label) { toast('ใส่ชื่อหัวข้อ'); return; }
+        if (SPECIAL.indexOf(f.label) >= 0) { toast('ชื่อนี้ใช้เป็นข้อมูลพิเศษอยู่แล้ว'); return; }
+        if (t.fields.some(x => x.id !== f.id && x.label === f.label)) { toast('ชื่อหัวข้อซ้ำ'); return; }
+        if (!f.at.length) { toast('เลือก "กรอกตอน" อย่างน้อย 1 อย่าง'); return; }
+        if ((f.type === 'image' || f.type === 'signature') && !f.abbr) f.abbr = f.type === 'signature' ? 'SG' : 'IMG';
+        if (f.opts) f.opts = f.opts.filter(o => o.v);
+        if (f.type !== 'select' && f.type !== 'multi') { delete f.opts; delete f.other; }
+        if (!isNew) renameRefs(t, f0.label, f.label);
+        if (isNew) t.fields.push(f); else t.fields[t.fields.findIndex(x => x.id === f.id)] = f;
+        dirty(); window.App.close(o); redraw();
+      };
+    };
+    render();
+  }
+  function hex(c) { const n = parseInt(String(c).slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+  function cdist(a, b) { if (!/^#/.test(a) || !/^#/.test(b)) return 999; const x = hex(a), y = hex(b); return Math.sqrt((x[0] - y[0]) ** 2 * 0.3 + (x[1] - y[1]) ** 2 * 0.59 + (x[2] - y[2]) ** 2 * 0.11); }
+  function freeColor(used, shuffle) {
+    const P = R.PALETTE.slice(); if (shuffle) P.sort(() => Math.random() - 0.5);
+    let best = P[0], bd = -1; P.forEach(c => { const d = Math.min(...used.map(u => cdist(c, u)).concat([999])); if (d > bd) { bd = d; best = c; } }); return best;
+  }
+
+  // ---------- สถานะ ----------
+  function drawSt(body, t) {
+    body.innerHTML = '<div class="panel" style="max-width:760px"><h4>สถานะของบิล (อันแรก = สถานะตอนออกบิล)</h4>' + t.statuses.map((s, i) => '<div class="fl" style="flex-wrap:wrap"><input type="color" data-sc="' + i + '" value="' + esc(s.color || '#888888') + '"><input type="text" data-sn="' + i + '" value="' + esc(s.name) + '" style="flex:1;min-width:140px;border:1px solid #cfd5df;border-radius:8px;padding:6px 8px">' +
+      '<label class="chip sm"><input type="checkbox" data-sd="' + i + '"' + (s.done ? ' checked' : '') + '> จบงาน</label>' +
+      '<span class="hint">ปริ้นเมื่อเปลี่ยน:</span>' + t.pages.map(p => '<label class="chip sm"><input type="checkbox" data-sp="' + i + '" value="' + p.id + '"' + ((s.print || []).indexOf(p.id) >= 0 ? ' checked' : '') + '> ' + esc(p.name) + '</label>').join('') +
+      '<button class="mv" data-sup="' + i + '">▲</button><button class="mv" data-sdel="' + i + '">✕</button></div>').join('') +
+      '<button class="btn p" id="sadd" style="margin-top:6px">+ เพิ่มสถานะ</button><div class="hint" style="margin-top:10px;line-height:1.7">สถานะที่ติ๊ก "จบงาน" จะหายจากหน้าจัดการบิล ไปอยู่ในประวัติอย่างเดียว · หัวข้อที่ต้องกรอกตอนเปลี่ยนสถานะ ตั้งได้ที่แท็บฟอร์ม > "กรอกตอน" · ทุกการเปลี่ยนสถานะจดเวลาและผู้ทำในแท็บ ประวัติสถานะ</div></div>';
+    body.querySelectorAll('[data-sc]').forEach(x => x.oninput = () => { t.statuses[+x.dataset.sc].color = x.value; dirty(); });
+    body.querySelectorAll('[data-sn]').forEach(x => x.onchange = () => {
+      const s = t.statuses[+x.dataset.sn], a = s.name, b = x.value.trim(); if (!b) { x.value = a; return; }
+      s.name = b; t.fields.forEach(f => f.at = f.at.map(z => z === a ? b : z)); t.pages.forEach(p => { p.at = (p.at || []).map(z => z === a ? b : z); (p.els || []).forEach(e => { if (e.status) e.status = e.status.map(z => z === a ? b : z); }); });
+      if (t.sync && t.sync.result && t.sync.result[a] != null) { t.sync.result[b] = t.sync.result[a]; delete t.sync.result[a]; } dirty();
+    });
+    body.querySelectorAll('[data-sd]').forEach(x => x.onchange = () => { t.statuses[+x.dataset.sd].done = x.checked; dirty(); });
+    body.querySelectorAll('[data-sp]').forEach(x => x.onchange = () => { const s = t.statuses[+x.dataset.sp]; s.print = s.print || []; const i = s.print.indexOf(x.value); x.checked ? i < 0 && s.print.push(x.value) : i >= 0 && s.print.splice(i, 1); dirty(); });
+    body.querySelectorAll('[data-sup]').forEach(x => x.onclick = () => { const i = +x.dataset.sup; if (i > 0) { const [s] = t.statuses.splice(i, 1); t.statuses.splice(i - 1, 0, s); dirty(); drawSt(body, t); } });
+    body.querySelectorAll('[data-sdel]').forEach(x => x.onclick = () => { const s = t.statuses[+x.dataset.sdel]; if (!confirm('ลบสถานะ "' + s.name + '"? บิลที่อยู่ในสถานะนี้ยังแสดงชื่อเดิม')) return; t.statuses.splice(+x.dataset.sdel, 1); t.fields.forEach(f => f.at = f.at.filter(z => z !== s.name)); dirty(); drawSt(body, t); });
+    body.querySelector('#sadd').onclick = () => { let n = 'สถานะใหม่', k = 2; while (t.statuses.some(s => s.name === n)) n = 'สถานะใหม่ ' + k++; t.statuses.push({ name: n, color: freeColor(t.statuses.map(s => s.color)) }); dirty(); drawSt(body, t); };
+  }
+
+  // ---------- หน้าปริ้น ----------
+  const ELN = { text: 'ข้อความ', image: 'รูป/โลโก้', fimage: 'รูปจากฟอร์ม', stripe: 'แถบสี', stamp: 'แถบคาดสถานะ', line: 'เส้น', box: 'กรอบ' };
+  function sample(t, st) {
+    const S = window.App.S, real = S.bills.filter(b => b.tpl === t.code).slice(-1)[0];
+    if (E.useReal && real) return Object.assign(clone(real), { st: st || real.st });
+    const v = {};
+    t.fields.forEach(f => {
+      const L = f.label;
+      v[f.id] = f.type === 'date' ? new Date().toISOString().slice(0, 10) : f.type === 'money' ? 1500 : f.type === 'number' ? 1 : f.type === 'phone' ? '081-234-5678' :
+        f.type === 'select' ? ((f.opts || [])[0] || {}).v || L : f.type === 'multi' ? (f.opts || []).slice(0, 2).map(o => o.v) : f.type === 'imei' ? '354892101234567' :
+        f.type === 'image' || f.type === 'signature' ? undefined : /ชื่อ/.test(L) ? 'สมชาย ใจดี' : /รุ่น/.test(L) ? 'Galaxy A54' : '(' + L + ')';
+    });
+    const now = new Date().toISOString(), s0 = st || t.statuses[0].name;
+    return { no: 'JMB' + t.code + '6912-001', tpl: t.code, at: now, sat: now, by: S.user || 'ผู้ใช้', st: s0, v, img: {}, log: [{ at: now, from: '', to: s0, by: S.user || 'ผู้ใช้' }] };
+  }
+  function drawPrint(body, t) {
+    if (E.page >= t.pages.length) E.page = 0;
+    const p = t.pages[E.page], els = p.same ? [] : p.els, el = els[E.sel];
+    const labels = t.fields.map(f => f.label);
+    body.innerHTML = '<div class="ecol">' +
+      '<div class="panel ecside" style="width:270px"><h4>ใบที่จะปริ้น</h4>' + t.pages.map((q, i) => '<div class="fl" data-pg="' + i + '" style="cursor:pointer;' + (i === E.page ? 'border-color:#ea580c;background:#fff7ed' : '') + '"><span>' + esc(q.name) + '</span><span class="sp"></span><span class="at">' + esc((q.at || []).map(a => a === '@issue' ? 'ออกบิล' : a).join(', ') || 'ปริ้นซ้ำ/ตามสถานะ') + '</span></div>').join('') +
+      '<button class="btn sm" id="padd">+ เพิ่มแผ่น</button>' +
+      '<h4 style="margin-top:12px">แผ่นนี้</h4><div class="f"><label>ชื่อแผ่น</label><input type="text" id="pgn" value="' + esc(p.name) + '"></div>' +
+      '<div class="f"><label>ปริ้นอัตโนมัติตอนออกบิล</label><label class="chip sm"><input type="checkbox" id="pgi"' + ((p.at || []).indexOf('@issue') >= 0 ? ' checked' : '') + '> ปริ้นตอนออกบิล</label></div>' +
+      '<div class="f"><label>รูปแบบแผ่น</label><select id="pgs"><option value="">ออกแบบเอง</option>' + t.pages.filter(q => q !== p && !q.same).map(q => '<option value="' + q.id + '"' + (p.same === q.id ? ' selected' : '') + '>เหมือนแผ่น ' + esc(q.name) + '</option>').join('') + '</select></div>' +
+      (p.same ? '<div class="f"><label>เปลี่ยนหัวเรื่องเป็น</label><input type="text" id="pgt" value="' + esc(p.title || '') + '"></div><div class="hint">ข้อความที่ตั้งเป็น "หัวเรื่อง" ในแผ่นต้นแบบจะถูกแทนด้วยข้อความนี้</div>' : '') +
+      '<div class="row" style="margin-top:6px"><button class="btn sm" id="pdup">คัดลอกแผ่น</button>' + (t.pages.length > 1 ? '<button class="btn sm r" id="pdel">ลบแผ่น</button>' : '') + '</div>' +
+      (p.same ? '' : '<h4 style="margin-top:12px">เพิ่มชิ้นส่วน</h4><div class="chips">' + Object.keys(ELN).map(k => '<button class="chip sm" data-add="' + k + '">+ ' + ELN[k] + '</button>').join('') + '</div><input type="file" id="pimg" accept="image/*" hidden>' +
+        '<h4 style="margin-top:12px">ข้อมูล (แตะเพื่อใส่ในข้อความที่เลือก)</h4><div class="chips">' + SPECIAL.concat(labels).map(l => '<button class="chip sm" data-ph="' + esc(l) + '">{' + esc(l) + '}</button>').join('') + '</div>' +
+        '<h4 style="margin-top:12px">ชิ้นในแผ่น</h4>' + els.map((e, i) => '<div class="fl" data-el="' + i + '" style="cursor:pointer;padding:5px 8px;' + (i === E.sel ? 'border-color:#1d4ed8;background:#eff6ff' : '') + '"><span class="t">' + ELN[e.t] + '</span><span style="font-size:12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">' + esc(e.text || e.field || (e.parts || []).join(' · ') || '') + '</span></div>').join('')) +
+      '</div>' +
+      '<div class="panel" style="flex:1;background:#d9dee6;min-width:0"><div class="srow" style="justify-content:center"><span class="hint">ดูเป็นสถานะ</span><select id="pvst"><option value="">' + esc(t.statuses[0].name) + ' (ออกบิล)</option>' + t.statuses.slice(1).map(s => '<option' + (E.pvst === s.name ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('') + '</select>' +
+      '<label class="chip sm"><input type="checkbox" id="pvreal"' + (E.useReal ? ' checked' : '') + '> ข้อมูลบิลล่าสุด</label><label class="chip sm"><input type="checkbox" id="pvgrid"' + (E.grid !== false ? ' checked' : '') + '> เส้นตาราง</label><button class="btn sm" id="ptest">🖨 ปริ้นทดสอบ</button></div>' +
+      '<div class="stage' + (E.grid !== false ? ' grid' : '') + '" id="stage"></div><div class="hint" style="text-align:center;margin-top:8px">A6 105×148 มม. · ลากเพื่อย้าย · มุมขวาล่างเพื่อย่อขยาย · ปุ่มลูกศรเลื่อนทีละ 0.5 มม.' + (p.same ? ' · แผ่นนี้ใช้แบบเดียวกับแผ่นต้นแบบ แก้ที่แผ่นต้นแบบ' : '') + '</div></div>' +
+      '<div class="panel prop ecside" style="width:300px" id="props"></div></div>';
+    const $q = s => body.querySelector(s);
+    body.querySelectorAll('[data-pg]').forEach(x => x.onclick = () => { E.page = +x.dataset.pg; E.sel = -1; drawPrint(body, t); });
+    body.querySelectorAll('[data-el]').forEach(x => x.onclick = () => { E.sel = +x.dataset.el; const e = els[E.sel]; if (e.t === 'stamp' && e.status && e.status.length && e.status.indexOf(E.pvst) < 0) E.pvst = e.status[0]; drawPrint(body, t); });
+    $q('#padd').onclick = () => { t.pages.push({ id: uid('p'), name: 'แผ่นใหม่', at: [], els: [] }); E.page = t.pages.length - 1; E.sel = -1; dirty(); drawPrint(body, t); };
+    $q('#pgn').oninput = e => { p.name = e.target.value; dirty(); };
+    $q('#pgi').onchange = e => { p.at = (p.at || []).filter(a => a !== '@issue'); if (e.target.checked) p.at.push('@issue'); dirty(); };
+    $q('#pgs').onchange = e => { if (e.target.value) { if (p.els && p.els.length && !confirm('แผ่นนี้จะใช้แบบของแผ่นอื่น ชิ้นที่วางไว้จะถูกลบ ตกลงไหม?')) { e.target.value = ''; return; } p.same = e.target.value; p.els = []; } else { const src = t.pages.find(q => q.id === p.same); p.els = src ? clone(R.pageEls(t, p)) : []; delete p.same; delete p.title; } E.sel = -1; dirty(); drawPrint(body, t); };
+    if ($q('#pgt')) $q('#pgt').oninput = e => { p.title = e.target.value; dirty(); paint(); };
+    $q('#pdup').onclick = () => { const c = clone(p); c.id = uid('p'); c.name += ' (สำเนา)'; c.at = []; if (c.same) { c.els = clone(R.pageEls(t, p)); delete c.same; delete c.title; } t.pages.push(c); E.page = t.pages.length - 1; dirty(); drawPrint(body, t); };
+    if ($q('#pdel')) $q('#pdel').onclick = () => { if (!confirm('ลบแผ่น "' + p.name + '"?')) return; t.pages.forEach(q => { if (q.same === p.id) { q.els = clone(R.pageEls(t, q)); delete q.same; } }); t.statuses.forEach(s => s.print = (s.print || []).filter(x => x !== p.id)); t.pages.splice(E.page, 1); E.page = 0; E.sel = -1; dirty(); drawPrint(body, t); };
+    $q('#pvst').onchange = e => { E.pvst = e.target.value; paint(); };
+    $q('#pvreal').onchange = e => { E.useReal = e.target.checked; paint(); };
+    $q('#pvgrid').onchange = e => { E.grid = e.target.checked; $q('#stage').classList.toggle('grid', E.grid); };
+    $q('#ptest').onclick = () => R.print([lastCanvas()], 'test-' + t.code, (window.JMB_CONFIG || {}).PRINT);
+    body.querySelectorAll('[data-add]').forEach(b => b.onclick = () => addEl(t, p, b.dataset.add, body));
+    body.querySelectorAll('[data-ph]').forEach(b => b.onclick = () => {
+      const ph = '{' + b.dataset.ph + '}', e = els[E.sel];
+      if (e && (e.t === 'text' || e.t === 'stamp')) { e.text = (e.text || '') + (e.text && !/\s$/.test(e.text) ? ' ' : '') + ph; }
+      else { els.push({ t: 'text', x: 6, y: 40, w: 60, text: ph, size: 9 }); E.sel = els.length - 1; }
+      dirty(); drawPrint(body, t);
+    });
+    $q('#pimg').onchange = async e => { const file = e.target.files[0]; if (!file) return; const src = await shrinkLogo(file); const cur = els[E.sel]; if (cur && cur.t === 'image' && E.replaceImg) { cur.src = src; } else { els.push({ t: 'image', x: 6, y: 4, w: 30, h: 12, src }); E.sel = els.length - 1; } E.replaceImg = false; dirty(); await R.prepare(t, CACHE); drawPrint(body, t); };
+    drawStage(body, t, p);
+    drawProps(body, t, p);
+  }
+  const CACHE = {};
+  let _lastCanvas = null;
+  function lastCanvas() { return _lastCanvas; }
+  function shrinkLogo(file) {
+    return new Promise(res => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { const M = 600, r = Math.min(1, M / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * r); c.height = Math.round(im.height * r); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL(/png/.test(file.type) ? 'image/png' : 'image/jpeg', 0.85)); }; im.src = u; });
+  }
+  function addEl(t, p, k, body) {
+    const firstOpt = t.fields.filter(f => f.type === 'select' || f.type === 'multi').map(f => f.label);
+    if (k === 'image') { E.replaceImg = false; body.querySelector('#pimg').click(); return; }
+    const e = { text: { t: 'text', x: 6, y: 40, w: 60, text: 'ข้อความ', size: 9 }, fimage: { t: 'fimage', x: 6, y: 80, w: 40, h: 30, field: (t.fields.find(f => f.type === 'image' || f.type === 'signature') || {}).label || '', idx: 0 },
+      stripe: { t: 'stripe', side: 'r', thick: 8, parts: ['@แบบบิล'].concat(firstOpt.slice(0, 2)), label: true, x: 97, y: 0, w: 8, h: 148 },
+      stamp: { t: 'stamp', status: [t.statuses.filter(s => s.done)[0] ? t.statuses.filter(s => s.done)[0].name : t.statuses[0].name], text: 'รับเครื่องแล้ว\n{วันเวลาสถานะ}', color: '#16a34a', op: 0.85, angle: -28, size: 16, x: 0, y: 72, w: 105, h: 18 },
+      line: { t: 'line', x: 6, y: 60, w: 85, bw: 0.3 }, box: { t: 'box', x: 6, y: 60, w: 85, h: 20, bw: 0.35 } }[k];
+    p.els.push(e); E.sel = p.els.length - 1; if (k === 'stamp') E.pvst = e.status[0]; dirty(); drawPrint(body, t);
+  }
+  function drawStage(body, t, p) {
+    const st = body.querySelector('#stage'), wrapW = Math.min(st.parentNode.clientWidth - 24, 520), sc = Math.max(2.2, Math.min(4.6, wrapW / 105));
+    st.style.width = 105 * sc + 'px'; st.style.height = 148 * sc + 'px'; st.style.backgroundSize = 5 * sc + 'px ' + 5 * sc + 'px';
+    E.sc = sc; E.stage = st;
+    paint();
+  }
+  async function paint() {
+    if (!E || !E.stage) return;
+    const t = T(), p = t.pages[E.page], st = E.stage, sc = E.sc;
+    await R.prepare(t, CACHE);
+    const b = sample(t, E.pvst || t.statuses[0].name), bounds = [];
+    const c = R.drawPage(p, t, b, {}, CACHE, { px: Math.min(8, sc * 2), bounds });
+    _lastCanvas = R.drawPage(p, t, b, {}, CACHE);
+    c.style.opacity = E.grid !== false ? 0.93 : 1;
+    st.innerHTML = ''; st.appendChild(c);
+    if (p.same) return;
+    p.els.forEach((el, i) => {
+      const r = bounds[i]; if (!r) return;
+      const h = document.createElement('div'); h.className = 'hit' + (i === E.sel ? ' sel' : '');
+      Object.assign(h.style, { left: r.x * sc + 'px', top: r.y * sc + 'px', width: Math.max(4, r.w * sc) + 'px', height: Math.max(4, r.h * sc) + 'px' });
+      h.innerHTML = el.t === 'stripe' || el.t === 'stamp' ? '' : '<div class="rs"></div>'; h.style.zIndex = i === E.sel ? 3 : (el.t === 'stripe' || el.t === 'stamp' ? 1 : 2);
+      st.appendChild(h); dragable(h, el, i);
+    });
+  }
+  function dragable(h, el, i) {
+    h.onpointerdown = e => {
+      e.preventDefault(); const rs = e.target.classList.contains('rs');
+      if (E.sel !== i) { E.sel = i; document.querySelectorAll('.stage .hit').forEach(x => x.classList.remove('sel')); h.classList.add('sel'); refreshProps(); refreshList(); }
+      const x0 = e.clientX, y0 = e.clientY, ox = el.x, oy = el.y, ow = el.w, oh = el.h || 0, sc = E.sc; let moved = false;
+      h.setPointerCapture(e.pointerId);
+      h.onpointermove = ev => {
+        const dx = (ev.clientX - x0) / sc, dy = (ev.clientY - y0) / sc; if (Math.abs(dx) + Math.abs(dy) > 0.3) moved = true;
+        const sn = v => Math.round(v * 2) / 2;
+        if (rs) { el.w = Math.max(3, sn(ow + dx)); if (el.t !== 'text' || oh) el.h = Math.max(2, sn((oh || 10) + dy)); h.style.width = el.w * sc + 'px'; if (el.h) h.style.height = el.h * sc + 'px'; }
+        else if (el.t === 'stamp') { el.y = sn(oy + dy); h.style.top = (parseFloat(h.style.top) + 0) + 'px'; h.style.transform = 'translateY(' + dy * sc + 'px)'; }
+        else if (el.t !== 'stripe') { el.x = sn(ox + dx); el.y = sn(oy + dy); h.style.transform = 'translate(' + (el.x - ox) * sc + 'px,' + (el.y - oy) * sc + 'px)'; }
+      };
+      h.onpointerup = () => { h.onpointermove = null; if (moved) { dirty(); paint(); refreshProps(); } };
+    };
+  }
+  function refreshProps() { const body = document.getElementById('ebody'), t = T(); drawProps(body, t, t.pages[E.page]); }
+  function refreshList() { document.querySelectorAll('[data-el]').forEach(x => { const on = +x.dataset.el === E.sel; x.style.borderColor = on ? '#1d4ed8' : ''; x.style.background = on ? '#eff6ff' : ''; }); }
+  function onKey(e) {
+    if (!E || E.tab !== 'print' || E.sel < 0 || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    const t = T(), p = t.pages[E.page], el = (p.els || [])[E.sel]; if (!el) return;
+    const d = { ArrowLeft: [-0.5, 0], ArrowRight: [0.5, 0], ArrowUp: [0, -0.5], ArrowDown: [0, 0.5] }[e.key];
+    if (d) { e.preventDefault(); el.x += d[0]; el.y += d[1]; dirty(); paint(); refreshProps(); }
+    if (e.key === 'Delete') { p.els.splice(E.sel, 1); E.sel = -1; dirty(); draw(); }
+  }
+  function drawProps(body, t, p) {
+    const box = body.querySelector('#props'); if (!box) return;
+    const el = p.same ? null : p.els[E.sel];
+    if (!el) { box.innerHTML = '<h4>คุณสมบัติ</h4><div class="hint">แตะชิ้นบนบิล หรือเลือกจาก "ชิ้นในแผ่น" เพื่อแก้<br><br>รูปแบบข้อมูลในข้อความ: {หัวข้อ|รูปแบบ}<br>' + FMTS.filter(Boolean).map(f => '<span class="mono">|' + f + '</span>').join(' ') + '<br>เช่น {เบอร์โทร|ปิดกลาง} → 081-xxx-5678</div>'; return; }
+    const num = (k, label, step, min, max) => '<div class="f"><label>' + label + '</label><input type="number" data-k="' + k + '" step="' + (step || 0.5) + '"' + (min != null ? ' min="' + min + '"' : '') + (max != null ? ' max="' + max + '"' : '') + ' value="' + (el[k] == null ? '' : el[k]) + '"></div>';
+    const chk = (k, label, def) => '<label class="chip sm"><input type="checkbox" data-c="' + k + '"' + ((el[k] == null ? def : el[k]) ? ' checked' : '') + '> ' + label + '</label>';
+    const col = (k, label, def) => '<div class="f"><label>' + label + '</label><input type="color" data-k="' + k + '" value="' + esc(el[k] || def) + '"></div>';
+    const rng = (k, label, min, max, step, def, unit) => '<div class="f"><label>' + label + ' <b id="rv_' + k + '">' + (el[k] == null ? def : el[k]) + (unit || '') + '</b></label><input type="range" data-r="' + k + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + (el[k] == null ? def : el[k]) + '"></div>';
+    let h = '<h4>ชิ้นที่เลือก: ' + ELN[el.t] + '</h4>';
+    if (el.t === 'text') h += '<div class="f"><label>ข้อความ (ใส่ {หัวข้อ} ได้ · Enter = ขึ้นบรรทัด)</label><textarea data-k="text" rows="4">' + esc(el.text) + '</textarea></div><div class="grid2">' + num('size', 'ขนาดอักษร (pt)', 0.5, 4, 40) + num('lh', 'ระยะบรรทัด', 0.05, 1, 2.5) + '</div>' +
+      '<div class="chips" style="margin-bottom:8px">' + chk('bold', 'ตัวหนา') + chk('border', 'กรอบ') + ['l', 'c', 'r'].map(a => '<button class="chip sm' + ((el.align || 'l') === a ? ' on' : '') + '" data-al="' + a + '">' + { l: 'ชิดซ้าย', c: 'กลาง', r: 'ชิดขวา' }[a] + '</button>').join('') + '</div>' +
+      '<div class="grid2">' + col('color', 'สีตัวอักษร', '#111111') + '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div></div>' +
+      '<div class="f"><label>บทบาท</label><select data-k="role"><option value="">ทั่วไป</option><option value="title"' + (el.role === 'title' ? ' selected' : '') + '>หัวเรื่อง (แผ่นที่ "เหมือนแผ่นนี้" เปลี่ยนข้อความได้)</option><option value="head"' + (el.role === 'head' ? ' selected' : '') + '>หัวบิล</option></select></div>';
+    if (el.t === 'image') h += '<button class="btn sm" id="rimg">เปลี่ยนรูป</button>';
+    if (el.t === 'fimage') h += '<div class="f"><label>รูปจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'image' || f.type === 'signature').map(f => '<option' + (el.field === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + num('idx', 'รูปที่ (เริ่ม 0)', 1, 0, 7);
+    if (el.t === 'stripe') {
+      const opts = ['@แบบบิล'].concat(t.fields.filter(f => f.type === 'select' || f.type === 'multi' || f.type === 'text').map(f => f.label));
+      h += '<div class="f"><label>ตำแหน่ง</label><div class="chips">' + [['r', 'ขอบขวา'], ['l', 'ขอบซ้าย'], ['t', 'ขอบบน']].map(s => '<button class="chip sm' + ((el.side || 'r') === s[0] ? ' on' : '') + '" data-side="' + s[0] + '">' + s[1] + '</button>').join('') + '</div></div>' +
+        rng('thick', 'ความหนาแถบ', 3, 25, 0.5, 8, ' มม.') + '<div class="chips" style="margin-bottom:8px">' + chk('label', 'แสดงชื่อในแถบ', true) + '</div>' +
+        '<div class="f"><label>ข้อมูลในแถบ (เรียงตามลำดับ)</label>' + (el.parts || []).map((x, i) => '<div class="optrow"><span style="flex:1">' + esc(x === '@แบบบิล' ? 'แบบบิล (สีแม่แบบ)' : x) + '</span><button class="mv" data-pup="' + i + '">▲</button><button class="mv" data-pdel="' + i + '">✕</button></div>').join('') +
+        '<select id="padd2"><option value="">+ เพิ่มข้อมูลในแถบ</option>' + opts.filter(o => (el.parts || []).indexOf(o) < 0).map(o => '<option value="' + esc(o) + '">' + esc(o === '@แบบบิล' ? 'แบบบิล' : o) + '</option>').join('') + '</select></div>' +
+        '<div class="hint">หลายตัวเลือก = แบ่งเป็นหลายช่อง (สูงสุด 3) · สีของแต่ละตัวเลือกตั้งที่แท็บฟอร์ม · ค่าที่พิมพ์เองได้สีสุ่มคงที่ตามชื่อ</div>';
+    }
+    if (el.t === 'stamp') h += '<div class="f"><label>แสดงเมื่อสถานะเป็น</label><div class="chips">' + t.statuses.map(s => '<button class="chip sm' + ((el.status || []).indexOf(s.name) >= 0 ? ' on' : '') + '" data-sst="' + esc(s.name) + '">' + esc(s.name) + '</button>').join('') + '</div></div>' +
+      '<div class="f"><label>ข้อความ (บรรทัดแรกตัวใหญ่)</label><textarea data-k="text" rows="3">' + esc(el.text) + '</textarea></div>' +
+      col('color', 'สีแถบ', '#16a34a') + rng('op', 'ความเข้ม-ใส', 0.1, 1, 0.05, 0.85) + rng('angle', 'มุมเอียง', -60, 60, 1, -28, '°') + rng('size', 'ขนาดอักษร', 8, 30, 0.5, 16, ' pt') + rng('y', 'ตำแหน่งแนวตั้ง', 10, 140, 0.5, 72, ' มม.');
+    if (el.t === 'line' || el.t === 'box') h += col('color', 'สีเส้น', '#111111') + num('bw', 'ความหนาเส้น (มม.)', 0.05, 0.1, 3) + (el.t === 'box' ? '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div>' : '');
+    if (el.t !== 'stripe' && el.t !== 'stamp') h += '<div class="grid2">' + num('x', 'X (มม.)') + num('y', 'Y (มม.)') + num('w', 'กว้าง (มม.)') + (el.t === 'line' ? '<div></div>' : num('h', el.t === 'text' ? 'สูง (ว่าง = อัตโนมัติ)' : 'สูง (มม.)')) + '</div>';
+    if (el.t !== 'stamp' && el.t !== 'stripe') h += rng('op', 'ความเข้ม-ใส', 0.1, 1, 0.05, 1);
+    h += '<div class="row" style="margin-top:8px"><button class="btn sm" id="edup">ทำซ้ำ</button><button class="btn sm" id="eup">ไว้ข้างหน้า</button><button class="btn sm r" id="edel">ลบชิ้นนี้</button></div>';
+    box.innerHTML = h;
+    const upd = () => { dirty(); paint(); };
+    box.querySelectorAll('[data-k]').forEach(x => x.oninput = () => { const k = x.dataset.k; let v = x.value; if (x.type === 'number') v = v === '' ? (k === 'h' ? undefined : 0) : +v; if (k === 'role' && !v) v = undefined; el[k] = v; upd(); if (k === 'text') refreshListText(); });
+    box.querySelectorAll('[data-c]').forEach(x => x.onchange = () => { el[x.dataset.c] = x.checked; upd(); });
+    box.querySelectorAll('[data-r]').forEach(x => x.oninput = () => { const k = x.dataset.r; el[k] = +x.value; const lb = box.querySelector('#rv_' + k); if (lb) lb.textContent = x.value + ({ thick: ' มม.', angle: '°', size: ' pt', y: ' มม.' }[k] || ''); upd(); });
+    box.querySelectorAll('[data-al]').forEach(x => x.onclick = () => { el.align = x.dataset.al; upd(); refreshProps(); });
+    box.querySelectorAll('[data-nobg]').forEach(x => x.onclick = () => { delete el.bg; upd(); refreshProps(); });
+    box.querySelectorAll('[data-side]').forEach(x => x.onclick = () => { el.side = x.dataset.side; upd(); refreshProps(); });
+    box.querySelectorAll('[data-sst]').forEach(x => x.onclick = () => { el.status = el.status || []; const i = el.status.indexOf(x.dataset.sst); i >= 0 ? el.status.splice(i, 1) : el.status.push(x.dataset.sst); if (el.status.length) { E.pvst = el.status[0]; const s = document.getElementById('pvst'); if (s) s.value = E.pvst === t.statuses[0].name ? '' : E.pvst; } upd(); refreshProps(); });
+    box.querySelectorAll('[data-pup]').forEach(x => x.onclick = () => { const i = +x.dataset.pup; if (i > 0) { const [a] = el.parts.splice(i, 1); el.parts.splice(i - 1, 0, a); upd(); refreshProps(); } });
+    box.querySelectorAll('[data-pdel]').forEach(x => x.onclick = () => { el.parts.splice(+x.dataset.pdel, 1); upd(); refreshProps(); });
+    const pa = box.querySelector('#padd2'); if (pa) pa.onchange = () => { if (pa.value) { el.parts = (el.parts || []).concat([pa.value]); upd(); refreshProps(); } };
+    const ri = box.querySelector('#rimg'); if (ri) ri.onclick = () => { E.replaceImg = true; document.getElementById('pimg').click(); };
+    box.querySelector('#edel').onclick = () => { p.els.splice(E.sel, 1); E.sel = -1; dirty(); drawPrint(document.getElementById('ebody'), t); };
+    box.querySelector('#edup').onclick = () => { const c = clone(el); c.x = (c.x || 0) + 3; c.y = (c.y || 0) + 3; p.els.push(c); E.sel = p.els.length - 1; dirty(); drawPrint(document.getElementById('ebody'), t); };
+    box.querySelector('#eup').onclick = () => { const [a] = p.els.splice(E.sel, 1); p.els.push(a); E.sel = p.els.length - 1; dirty(); drawPrint(document.getElementById('ebody'), t); };
+  }
+  function refreshListText() { const t = T(), p = t.pages[E.page], x = document.querySelector('[data-el="' + E.sel + '"] span:last-child'), el = p.els[E.sel]; if (x && el) x.textContent = el.text || ''; }
+
+  // ---------- ส่งแอปหลัก ----------
+  function drawSync(body, t) {
+    t.sync = t.sync || { to: 'none', when: 'issue', map: {} }; const s = t.sync; s.map = s.map || {};
+    const keys = SYNC_KEYS[s.to] || [], imgF = t.fields.filter(f => f.type === 'image').map(f => f.label);
+    body.innerHTML = '<div class="panel" style="max-width:760px"><h4>ส่งข้อมูลไปแอปหลัก (ช่วงทดลอง บันทึกสองที่)</h4>' +
+      '<div class="f"><label>ส่งไปที่</label><div class="chips">' + [['none', 'ไม่ส่ง'], ['pawn', 'จำนำ (แท็บ สัญญา + ลูกค้า + เหตุการณ์)'], ['repair', 'ซ่อม (แท็บ ประวัติซ่อม)']].map(x => '<button class="chip sm' + (s.to === x[0] ? ' on' : '') + '" data-to="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>' +
+      (s.to === 'none' ? '' : '<div class="f"><label>ส่งเมื่อ</label><div class="chips">' + [['issue', 'ตอนออกบิล'], ['done', 'ตอนบิลจบงาน']].map(x => '<button class="chip sm' + (s.when === x[0] ? ' on' : '') + '" data-when="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>' +
+        (s.to === 'repair' ? '<div class="f"><label>ผลซ่อมตามสถานะที่จบ</label>' + t.statuses.filter(x => x.done).map(x => '<div class="optrow"><span style="flex:1">' + esc(x.name) + '</span><select data-res="' + esc(x.name) + '"><option value="">ไม่ส่ง</option>' + ['ผ่าน', 'คืน'].map(v => '<option' + ((s.result || {})[x.name] === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div>').join('') + '</div>' : '') +
+        '<table style="width:100%;border-collapse:collapse;font-size:13px"><tr><th style="text-align:left;padding:5px">ช่องในแอปหลัก</th><th style="text-align:left;padding:5px">ค่าจากบิล (ใส่ {หัวข้อ} หรือข้อความ)</th></tr>' +
+        keys.map(k => '<tr><td style="padding:4px 5px;border-top:1px solid #eee">' + esc(k) + '</td><td style="padding:4px 5px;border-top:1px solid #eee">' +
+          (k === 'รูปเครื่อง(ไฟล์)' ? '<select data-map="' + esc(k) + '"><option value="">ไม่ส่งรูป</option>' + imgF.map(l => '<option' + (s.map[k] === l ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>'
+            : '<input type="text" data-map="' + esc(k) + '" value="' + esc(s.map[k] || '') + '" style="width:100%;border:1px solid #cfd5df;border-radius:7px;padding:5px 7px"' + (s.map[k] ? '' : ' placeholder="ยังไม่เลือก"') + '>') + '</td></tr>').join('') + '</table>' +
+        '<div class="hint" style="margin-top:8px;line-height:1.7">หัวข้อที่มี: ' + t.fields.map(f => '{' + esc(f.label) + '}').join(' ') + ' {เลขบิล}<br>' +
+        (s.to === 'pawn' ? 'จำนำ: หา/เพิ่มลูกค้าด้วยเลขบัตรหรือชื่อ-นามสกุล แบบเดียวกับแอปหลัก ต่อดอก/ไถ่ยังทำในแอปหลัก' : 'ซ่อม: ส่ง 1 แถวต่อบิล รูปถูกคัดลอกไปโฟลเดอร์รูปซ่อมเดิม') + ' · บิลเก็บรหัสอ้างอิง (P-/R-) ไว้ ส่งไม่ผ่านกดส่งซ้ำได้ที่บิล</div>') + '</div>';
+    body.querySelectorAll('[data-to]').forEach(b => b.onclick = () => { s.to = b.dataset.to; if (s.to === 'repair' && !s.result) s.result = {}; dirty(); drawSync(body, t); });
+    body.querySelectorAll('[data-when]').forEach(b => b.onclick = () => { s.when = b.dataset.when; dirty(); drawSync(body, t); });
+    body.querySelectorAll('[data-res]').forEach(x => x.onchange = () => { s.result = s.result || {}; if (x.value) s.result[x.dataset.res] = x.value; else delete s.result[x.dataset.res]; dirty(); });
+    body.querySelectorAll('[data-map]').forEach(x => x.oninput = x.onchange = () => { s.map[x.dataset.map] = x.value; dirty(); });
+  }
+
+  window.Editor = { open };
+})();

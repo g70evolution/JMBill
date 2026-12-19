@@ -1,0 +1,75 @@
+// ติดต่อ Apps Script · ถ้ายังไม่ได้ใส่ API_URL ใน config.js จะทำงานแบบ "ทดลอง" เก็บข้อมูลในเครื่องนี้เท่านั้น
+(function () {
+  const cfg = window.JMB_CONFIG || {};
+  const DEMO = !cfg.API_URL;
+
+  async function remote(a, d) {
+    const r = await fetch(cfg.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ a, key: cfg.API_KEY || '' }, d || {})) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'ผิดพลาด');
+    return j.r;
+  }
+
+  // ---------- โหมดทดลอง (เลียนแบบ Code.gs) ----------
+  const LS = 'jmb.demo';
+  const db = () => JSON.parse(localStorage.getItem(LS) || '{"tpls":[],"bills":[],"num":{},"files":{}}');
+  const put = x => { try { localStorage.setItem(LS, JSON.stringify(x)); } catch (e) { throw new Error('พื้นที่ในเครื่องเต็ม (โหมดทดลองเก็บรูปในเครื่อง)'); } };
+  const be = () => { const d = new Date(); return { y: d.getFullYear() + 543, m: String(d.getMonth() + 1).padStart(2, '0'), d: String(d.getDate()).padStart(2, '0') }; };
+  const PIN = '081199';
+  function saveImgs(D, t, b, list, f) {
+    const out = [], k = be();
+    (list || []).slice(0, f.max || 4).forEach(x => {
+      if (x.id) { out.push(x.id); return; }
+      const id = b.no + '_' + (f.abbr || (f.type === 'signature' ? 'SG' : 'IMG')) + (out.length + 1) + '_' + String(k.y).slice(-2) + k.m + k.d;
+      D.files[id] = x.data; out.push(id);
+    });
+    if (out.length) b.img[f.id] = out; else delete b.img[f.id];
+  }
+  const local = {
+    init: () => { const D = db(); return { tpls: D.tpls, bills: D.bills, since: '2000-01-01T00:00:00Z' }; },
+    older: () => ({ bills: [], since: '2000-01-01T00:00:00Z' }),
+    save: d => {
+      const D = db(), t = D.tpls.find(x => x.code === d.bill.tpl), isNew = !d.bill.no;
+      let b;
+      if (isNew) {
+        const k = be(), key = t.code + String(k.y).slice(-2) + k.m; D.num[key] = (D.num[key] || 0) + 1;
+        const now = new Date().toISOString();
+        b = { no: 'JMB' + key + '-' + String(D.num[key]).padStart(3, '0'), tpl: t.code, at: now, by: d.bill.by, st: t.statuses[0].name, sat: now, done: false, ref: '', v: d.bill.v, img: {}, log: [{ at: now, from: '', to: t.statuses[0].name, by: d.bill.by, note: 'ออกบิล' }] };
+        D.bills.push(b);
+        if (t.sync && t.sync.to !== 'none' && t.sync.when === 'issue') b.ref = '(ทดลอง ไม่ได้ส่งจริง)';
+      } else {
+        b = D.bills.find(x => x.no === d.bill.no); b.v = d.bill.v;
+        b.log.push({ at: new Date().toISOString(), from: b.st, to: b.st, by: d.bill.by, note: 'แก้ไขบิล' });
+      }
+      t.fields.forEach(f => { if (d.images && d.images[f.id]) saveImgs(D, t, b, d.images[f.id], f); });
+      put(D); return b;
+    },
+    status: d => {
+      const D = db(), t = D.tpls.find(x => x.code === d.tpl), b = D.bills.find(x => x.no === d.no), st = t.statuses.find(s => s.name === d.st);
+      Object.assign(b.v, d.v || {});
+      t.fields.forEach(f => { if (d.images && d.images[f.id]) saveImgs(D, t, b, d.images[f.id], f); });
+      const now = new Date().toISOString();
+      b.log.push({ at: now, from: b.st, to: st.name, by: d.by, note: d.note || '' });
+      b.st = st.name; b.sat = now; b.done = !!st.done;
+      if (b.done && !b.ref && t.sync && t.sync.to !== 'none' && t.sync.when === 'done' && (t.sync.to !== 'repair' || (t.sync.result || {})[b.st])) b.ref = '(ทดลอง ไม่ได้ส่งจริง)';
+      put(D); return b;
+    },
+    resync: d => db().bills.find(x => x.no === d.no),
+    tplSave: d => {
+      if (d.pin !== PIN) throw new Error('รหัสแก้แม่แบบไม่ถูกต้อง');
+      const D = db(); d.tpl.updated = new Date().toISOString();
+      D.tpls = D.tpls.filter(x => x.code !== d.tpl.code).concat([d.tpl]).sort((a, b) => a.code < b.code ? -1 : 1); put(D); return d.tpl;
+    },
+    tplDel: d => { if (d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); const D = db(); D.tpls = D.tpls.filter(x => x.code !== d.code); put(D); return true; },
+    checkPin: d => { if (d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
+    files: d => { const D = db(); return (d.ids || []).map(id => ({ id, data: D.files[id] })); }
+  };
+
+  window.API = {
+    DEMO,
+    call(a, d) {
+      if (!DEMO) return remote(a, d);
+      return new Promise((res, rej) => setTimeout(() => { try { res(JSON.parse(JSON.stringify(local[a](JSON.parse(JSON.stringify(d || {})))))); } catch (e) { rej(e); } }, 250));
+    }
+  };
+})();

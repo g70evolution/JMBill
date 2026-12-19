@@ -1,0 +1,226 @@
+// ตัววาดบิล: วาดแต่ละแผ่นลง canvas (ใช้ทั้งดูตัวอย่าง ปริ้น และ PDF) หน่วยตำแหน่งเป็น มม.
+(function () {
+  const PX = 12;              // พิกเซลต่อ มม. (~300 dpi)
+  const PAPER = { w: 105, h: 148 };   // A6
+  const FONT = "'Sarabun', 'Noto Sans Thai', 'Loma', sans-serif";
+  const PT = 0.3528;          // 1 pt = 0.3528 มม.
+  const TH_M = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  const PALETTE = ['#dc2626', '#ea580c', '#ca8a04', '#16a34a', '#0d9488', '#0284c7', '#2563eb', '#7c3aed', '#c026d3', '#db2777', '#0f172a', '#6b7280', '#65a30d', '#38bdf8', '#e11d48', '#a16207'];
+
+  function hashColor(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return 'hsl(' + (h % 360) + ',' + (55 + h % 25) + '%,' + (38 + (h >> 8) % 18) + '%)'; }
+  function optColor(f, val) { const o = (f && f.opts || []).find(o => o.v === val); return o && o.c ? o.c : hashColor(val); }
+  function money(x) { const n = Number(String(x).replace(/,/g, '')); return isNaN(n) || x === '' || x == null ? String(x || '') : n.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+  function thDate(iso, short) {
+    if (!iso) return ''; const d = new Date(iso.length === 10 ? iso + 'T00:00:00' : iso); if (isNaN(d)) return String(iso);
+    const y = d.getFullYear() + 543;
+    return d.getDate() + ' ' + TH_M[d.getMonth()] + ' ' + (short ? String(y).slice(-2) : y);
+  }
+  function thDateTime(iso) { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return ''; return thDate(iso) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+  function fmtVal(f, x, fmt) {
+    if (x == null || x === '') return '';
+    if (Array.isArray(x)) x = x.join(', ');
+    x = String(x);
+    switch (fmt) {
+      case 'เงิน': return money(x);
+      case 'วันที่': return thDate(x);
+      case 'วันที่ย่อ': return thDate(x, 1);
+      case 'ปิดกลาง': { const d = x.replace(/\D/g, ''); return d.length >= 9 ? d.slice(0, 3) + '-xxx-' + d.slice(-4) : x; }
+      case '4ท้าย': return x.replace(/\s/g, '').slice(-4);
+      case '7ท้าย': return '...' + x.replace(/\s/g, '').slice(-7);
+      case 'ตัวใหญ่': return x.toUpperCase();
+    }
+    if (f && f.type === 'money') return money(x);
+    if (f && f.type === 'date') return thDate(x);
+    return x;
+  }
+  // แทน {หัวข้อ} หรือ {หัวข้อ|รูปแบบ}
+  function fill(tpl, bill, text) {
+    const byL = {}; tpl.fields.forEach(f => byL[f.label] = f);
+    const st = (bill.log || []).slice().reverse().find(l => l.to === bill.st && l.to !== l.from);
+    return String(text || '').replace(/\{([^{}|]+)(?:\|([^{}]*))?\}/g, (m, k, fmt) => {
+      k = k.trim();
+      if (k === 'เลขบิล') return bill.no || 'JMB' + tpl.code + '????-???';
+      if (k === 'วันที่ออกบิล') return thDate(bill.at || new Date().toISOString(), fmt === 'วันที่ย่อ');
+      if (k === 'เวลาออกบิล') return thDateTime(bill.at || new Date().toISOString());
+      if (k === 'ผู้ออกบิล') return bill.by || '';
+      if (k === 'สถานะ') return bill.st || '';
+      if (k === 'วันเวลาสถานะ') return thDateTime(bill.sat || (st && st.at));
+      if (k === 'ผู้เปลี่ยนสถานะ') return st ? st.by : '';
+      if (k === 'แบบบิล') return tpl.name;
+      const f = byL[k]; if (!f) return '';
+      return fmtVal(f, bill.v[f.id], fmt);
+    });
+  }
+
+  // ตัดบรรทัดภาษาไทย (ไม่มีช่องว่าง) ด้วย Intl.Segmenter
+  const seg = (typeof Intl !== 'undefined' && Intl.Segmenter) ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
+  function words(s) { return seg ? [...seg.segment(s)].map(x => x.segment) : s.split(/(\s+)/); }
+  function wrap(g, text, maxW) {
+    const out = [];
+    String(text).split('\n').forEach(par => {
+      let line = '';
+      words(par).forEach(w => {
+        const t = line + w;
+        if (g.measureText(t).width <= maxW || !line) {
+          if (g.measureText(t).width > maxW && !line) { // คำเดียวยาวเกิน ตัดตามตัวอักษร
+            let cur = ''; for (const ch of w) { if (g.measureText(cur + ch).width > maxW && cur) { out.push(cur); cur = ''; } cur += ch; } line = cur;
+          } else line = t;
+        } else { out.push(line.replace(/\s+$/, '')); line = w.replace(/^\s+/, ''); }
+      });
+      out.push(line);
+    });
+    return out;
+  }
+  function hexA(c, a) {
+    if (/^#([0-9a-f]{6})$/i.test(c)) { const n = parseInt(c.slice(1), 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
+    return c;
+  }
+  function stripeParts(tpl, bill, el) {
+    const parts = [];
+    (el.parts || []).forEach(p => {
+      if (p === '@แบบบิล') { parts.push({ c: tpl.color || '#ea580c', t: 'บิล ' + tpl.code, w: 1.4 }); return; }
+      const f = tpl.fields.find(f => f.label === p); if (!f) return;
+      const x = bill.v[f.id]; if (x == null || x === '') return;
+      [].concat(x).slice(0, 3).forEach(v => parts.push({ c: optColor(f, v), t: v, w: 1 }));
+    });
+    return parts;
+  }
+  function showFor(el, bill) { return !el.status || !el.status.length ? true : el.status.indexOf(bill.st) >= 0 && !!bill.no; }
+
+  // วาด 1 แผ่น · imgs = { fieldId: [HTMLImageElement] } · cache = { src: HTMLImageElement }
+  function drawPage(page, tpl, bill, imgs, cache, opt) {
+    opt = opt || {};
+    const k = opt.px || PX, c = opt.canvas || document.createElement('canvas');
+    c.width = Math.round(PAPER.w * k); c.height = Math.round(PAPER.h * k);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    const els = pageEls(tpl, page);
+    const B = opt.bounds;
+    els.forEach((el, i) => { if (el.t !== 'stamp') { const r = drawEl(g, el, tpl, bill, imgs, cache, k); if (B && r) B[i] = r; } });
+    els.forEach((el, i) => { if (el.t === 'stamp') { const r = drawEl(g, el, tpl, bill, imgs, cache, k); if (B && r) B[i] = r; } });
+    return c;
+  }
+  function pageEls(tpl, page) {
+    if (page.same) { const p = tpl.pages.find(p => p.id === page.same); if (p && p !== page) return (p.els || []).map(e => page.title && e.role === 'title' ? Object.assign({}, e, { text: page.title }) : e); }
+    return page.els || [];
+  }
+  function drawEl(g, el, tpl, bill, imgs, cache, k) {
+    if (!showFor(el, bill)) return null;
+    const x = el.x * k, y = el.y * k, w = (el.w || 10) * k, h = (el.h || 10) * k;
+    let bnd = { x: el.x, y: el.y, w: el.w || 10, h: el.h || 10 };
+    g.save();
+    g.globalAlpha = el.t === 'stamp' ? 1 : (el.op == null ? 1 : el.op);
+    if (el.t === 'text') {
+      const size = (el.size || 9) * PT * k, lh = size * (el.lh || 1.35), pad = el.border || el.bg ? 1 * k : 0;
+      g.font = (el.bold ? 'bold ' : '') + size + 'px ' + FONT; g.textBaseline = 'top';
+      const lines = wrap(g, fill(tpl, bill, el.text), w - pad * 2);
+      const hh = el.h ? h : lines.length * lh + pad * 2;
+      if (el.bg) { g.fillStyle = el.bg; g.fillRect(x, y, w, hh); }
+      if (el.border) { g.strokeStyle = el.color || '#111'; g.lineWidth = (el.bw || 0.35) * k; g.strokeRect(x, y, w, hh); }
+      g.fillStyle = el.color || '#111'; g.textAlign = el.align === 'c' ? 'center' : el.align === 'r' ? 'right' : 'left';
+      const tx = el.align === 'c' ? x + w / 2 : el.align === 'r' ? x + w - pad : x + pad;
+      lines.forEach((ln, i) => g.fillText(ln, tx, y + pad + i * lh + size * 0.08));
+      bnd.h = hh / k;
+    } else if (el.t === 'line') {
+      g.strokeStyle = el.color || '#111'; g.lineWidth = (el.bw || 0.3) * k;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + w, y); g.stroke();
+      bnd = { x: el.x, y: el.y - 1, w: el.w || 10, h: 2 };
+    } else if (el.t === 'box') {
+      if (el.bg) { g.fillStyle = el.bg; g.fillRect(x, y, w, h); }
+      g.strokeStyle = el.color || '#111'; g.lineWidth = (el.bw || 0.35) * k; g.strokeRect(x, y, w, h);
+    } else if (el.t === 'image' || el.t === 'fimage') {
+      let im = null;
+      if (el.t === 'image') im = el.src && cache[el.src];
+      else { const f = tpl.fields.find(f => f.label === el.field); im = f && imgs && imgs[f.id] && imgs[f.id][el.idx || 0]; }
+      if (im && im.naturalWidth) {
+        const r = Math.min(w / im.naturalWidth, h / im.naturalHeight), iw = im.naturalWidth * r, ih = im.naturalHeight * r;
+        g.drawImage(im, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
+      } else if (el.t === 'fimage' && !bill.no) {
+        g.strokeStyle = '#bbb'; g.setLineDash([1 * k, 1 * k]); g.strokeRect(x, y, w, h); g.setLineDash([]);
+        g.fillStyle = '#999'; g.font = (2.5 * k) + 'px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(el.field || 'รูป', x + w / 2, y + h / 2);
+      }
+    } else if (el.t === 'stripe') {
+      const parts = stripeParts(tpl, bill, el), th = (el.thick || 8) * k, side = el.side || 'r';
+      const W = g.canvas.width, H = g.canvas.height, vert = side !== 't';
+      bnd = vert ? { x: side === 'r' ? PAPER.w - (el.thick || 8) : 0, y: 0, w: el.thick || 8, h: PAPER.h } : { x: 0, y: 0, w: PAPER.w, h: el.thick || 8 };
+      const len = vert ? H : W, tot = parts.reduce((a, p) => a + p.w, 0) || 1, gap = 0.5 * k;
+      let pos = 0;
+      parts.forEach(p => {
+        const L = len * p.w / tot;
+        const rx = vert ? (side === 'r' ? W - th : 0) : pos, ry = vert ? pos : 0, rw = vert ? th : L - gap, rh = vert ? L - gap : th;
+        g.fillStyle = p.c; g.fillRect(rx, ry, rw, rh);
+        if (el.label !== false) {
+          g.save(); g.fillStyle = '#fff'; g.font = 'bold ' + Math.min(th * 0.55, 3.2 * k) + 'px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 0.4 * k;
+          g.translate(rx + rw / 2, ry + rh / 2); if (vert) g.rotate(Math.PI / 2); g.fillText(p.t, 0, 0); g.restore();
+        }
+        pos += L;
+      });
+    } else if (el.t === 'stamp') {
+      const W = g.canvas.width, size = (el.size || 14) * PT * k, ang = (el.angle == null ? -28 : el.angle) * Math.PI / 180;
+      const lines = fill(tpl, bill, el.text).split('\n');
+      const cy = (el.y || 60) * k, pad = 1.6 * k, hs = lines.map((ln, i) => i ? size * 0.6 * 1.3 : size * 1.2), bandH = hs.reduce((x, y) => x + y, 0) + pad * 2;
+      bnd = { x: 8, y: (cy - bandH / 2) / k, w: PAPER.w - 16, h: bandH / k };
+      const op = el.op == null ? 0.85 : el.op;
+      g.translate(W / 2, cy); g.rotate(ang);
+      g.fillStyle = hexA(el.color || '#16a34a', op); g.fillRect(-W, -bandH / 2, W * 2, bandH);
+      g.strokeStyle = 'rgba(255,255,255,' + Math.min(1, op + 0.1) + ')'; g.lineWidth = 0.4 * k;
+      [-bandH / 2 + 0.7 * k, bandH / 2 - 0.7 * k].forEach(yy => { g.beginPath(); g.moveTo(-W, yy); g.lineTo(W, yy); g.stroke(); });
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      let yy = -bandH / 2 + pad;
+      lines.forEach((ln, i) => { const s = i ? size * 0.6 : size; g.font = (i ? '' : 'bold ') + s + 'px ' + FONT; g.fillText(ln, 0, yy + hs[i] / 2); yy += hs[i]; });
+    }
+    g.restore();
+    return bnd;
+  }
+
+  // โหลดรูปที่แม่แบบใช้ (โลโก้) เข้าคลัง
+  function loadImg(src) { return new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; }); }
+  async function prepare(tpl, cache) {
+    const srcs = new Set(); tpl.pages.forEach(p => (p.els || []).forEach(e => { if (e.t === 'image' && e.src) srcs.add(e.src); }));
+    await Promise.all([...srcs].filter(s => !cache[s]).map(async s => { cache[s] = await loadImg(s); }));
+    try { await document.fonts.load('16px Sarabun'); await document.fonts.load('bold 16px Sarabun'); } catch (e) {}
+  }
+
+  // ---------- ปริ้น ----------
+  const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function method(pref) { return pref === 'dialog' || pref === 'pdf' ? pref : (IS_IOS ? 'pdf' : 'dialog'); }
+  function b64ToBytes(b64) { const bin = atob(b64), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+  function buildPdf(jpegs, PW, PH) {
+    const pt = v => (v * 72 / 25.4).toFixed(2), enc = new TextEncoder(), parts = [], offs = [];
+    let len = 0; const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+    const n = jpegs.length, o0 = 3;
+    put('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+    offs[1] = len; put('1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n');
+    const kids = []; for (let i = 0; i < n; i++) kids.push((o0 + i * 3) + ' 0 R');
+    offs[2] = len; put('2 0 obj<</Type/Pages/Count ' + n + '/Kids[' + kids.join(' ') + ']>>endobj\n');
+    jpegs.forEach((j, i) => {
+      const po = o0 + i * 3, co = po + 1, io = po + 2, content = 'q ' + pt(PW) + ' 0 0 ' + pt(PH) + ' 0 0 cm /Im0 Do Q';
+      offs[po] = len; put(po + ' 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 ' + pt(PW) + ' ' + pt(PH) + ']/Resources<</XObject<</Im0 ' + io + ' 0 R>>>>/Contents ' + co + ' 0 R>>endobj\n');
+      offs[co] = len; put(co + ' 0 obj<</Length ' + content.length + '>>stream\n' + content + '\nendstream endobj\n');
+      offs[io] = len; put(io + ' 0 obj<</Type/XObject/Subtype/Image/Width ' + j.w + '/Height ' + j.h + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + j.bytes.length + '>>stream\n');
+      put(j.bytes); put('\nendstream endobj\n');
+    });
+    const total = o0 + n * 3, xref = len;
+    let x = 'xref\n0 ' + total + '\n0000000000 65535 f \n';
+    for (let i = 1; i < total; i++) x += String(offs[i]).padStart(10, '0') + ' 00000 n \n';
+    put(x + 'trailer<</Size ' + total + '/Root 1 0 R>>\nstartxref\n' + xref + '\n%%EOF');
+    return new Blob(parts, { type: 'application/pdf' });
+  }
+  // ต้องเรียกทันทีตอนกดปุ่ม (ห้าม await ก่อน) เพื่อให้ iPhone เปิดหน้าแชร์ได้
+  function print(canvases, name, pref) {
+    if (!canvases.length) { alert('ไม่มีแผ่นที่จะปริ้น'); return; }
+    if (method(pref) === 'dialog') {
+      const box = document.getElementById('printArea'); box.innerHTML = '';
+      canvases.forEach(c => { const im = new Image(); im.src = c.toDataURL('image/png'); box.appendChild(im); });
+      setTimeout(() => window.print(), 60); return;
+    }
+    const jpegs = canvases.map(c => ({ w: c.width, h: c.height, bytes: b64ToBytes(c.toDataURL('image/jpeg', 0.92).split(',')[1]) }));
+    const blob = buildPdf(jpegs, PAPER.w, PAPER.h), file = new File([blob], (name || 'bill') + '.pdf', { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) navigator.share({ files: [file], title: name }).catch(err => { if (err && err.name !== 'AbortError') openPdf(blob); });
+    else openPdf(blob);
+  }
+  function openPdf(blob) { const url = URL.createObjectURL(blob), w = window.open(url, '_blank'); if (!w) location.href = url; setTimeout(() => URL.revokeObjectURL(url), 60000); }
+
+  window.BillRender = { PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
+})();
