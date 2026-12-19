@@ -26,7 +26,7 @@
     if (out.length) b.img[f.id] = out; else delete b.img[f.id];
   }
   const local = {
-    init: () => { const D = db(); return { tpls: D.tpls, bills: D.bills, since: '2000-01-01T00:00:00Z' }; },
+    init: () => { const D = db(); return { tpls: D.tpls, bills: D.bills, since: '2000-01-01T00:00:00Z', sv: 'ทดลอง' }; },
     older: () => ({ bills: [], since: '2000-01-01T00:00:00Z' }),
     save: d => {
       const D = db(), t = D.tpls.find(x => x.code === d.bill.tpl), isNew = !d.bill.no;

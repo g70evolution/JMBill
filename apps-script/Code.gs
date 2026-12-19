@@ -20,6 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
+const SCRIPT_VER = 'v0.1.8';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -212,7 +213,7 @@ const API = {
     });
     const L = logsFor_(bills.filter(b => !b.done || b.tpl).map(b => b.no));
     bills.forEach(b => b.log = L[b.no] || []);
-    return { tpls: tpls, bills: bills, since: new Date(since).toISOString() };
+    return { tpls: tpls, bills: bills, since: new Date(since).toISOString(), sv: SCRIPT_VER };
   },
   older: d => { // โหลดบิลเก่ากว่า before ย้อนไปอีก RECENT_DAYS วัน
     const before = new Date(d.before).getTime(), since = before - CFG.RECENT_DAYS * 864e5, bills = [];

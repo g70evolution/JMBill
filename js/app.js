@@ -1,6 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.7';   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.8';
+  const NEED_SCRIPT = 'v0.1.8';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -60,9 +61,16 @@
     await reload();
     if (!S.user) askUser();
   }
+  function vnum(v) { return String(v || '').replace(/[^\d.]/g, '').split('.').reduce((a, x) => a * 1000 + (+x || 0), 0); }
+  function showVer(sv) {
+    const el = $('ver'), old = !window.API.DEMO && (!sv || vnum(sv) < vnum(NEED_SCRIPT));
+    el.innerHTML = 'แอป ' + esc(VERSION) + '<br><span class="' + (old ? 'vold' : '') + '">สคริปต์ ' + esc(sv || 'เก่า') + '</span>';
+    el.title = old ? 'Code.gs ใน Apps Script ยังไม่อัปเดต ต้องเป็น ' + NEED_SCRIPT + ' ขึ้นไป (วางไฟล์ใหม่ แล้ว Deploy > New version)' : '';
+    if (old && !showVer.warned) { showVer.warned = 1; toast('สคริปต์ (Code.gs) ยังเป็นรุ่นเก่า ต้องอัปเดตเป็น ' + NEED_SCRIPT, 6000); }
+  }
   async function reload() {
     try {
-      const r = await API.call('init'); S.tpls = r.tpls; S.bills = r.bills; S.since = r.since; S.loaded = true; saveCache();
+      const r = await API.call('init'); S.tpls = r.tpls; S.bills = r.bills; S.since = r.since; S.loaded = true; saveCache(); showVer(r.sv);
       if (!tpl() && S.tpls.length) S.cur = S.tpls[0].code;
       draw(); loadModels();
     } catch (e) { S.loaded = true; draw(); toast('โหลดข้อมูลไม่สำเร็จ: ' + e.message, 4000); }
