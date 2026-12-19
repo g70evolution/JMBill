@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.49';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.50';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -32,7 +32,7 @@ function doPost(e) {
     const d = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (d.key !== CFG.KEY) throw new Error('รหัสแอปไม่ตรง (API_KEY)');
     if (d.a === 'login') return out_({ ok: true, r: login_(d) });
-    if (!tokOk_(d.tok)) throw new Error('NEED_LOGIN');
+    authCheck_(d);
     const fn = API[d.a];
     if (!fn) throw new Error('ไม่รู้จักคำสั่ง ' + d.a);
     return out_({ ok: true, r: fn(d) });
@@ -40,26 +40,32 @@ function doPost(e) {
     return out_({ ok: false, error: String(err && err.message || err) });
   }
 }
-// ===== รหัสเข้าใช้ต่อเครื่อง =====
-// รหัสเก็บใน Script Properties ชื่อ DEVICE_PIN (ไม่อยู่ในโค้ด) · ใส่รหัสถูก = ได้ token เก็บในเครื่องนั้น ใช้ได้ตลอด
-// token = รหัสสุ่ม + ลายเซ็น HMAC ด้วย TOKEN_SECRET (สร้างเองครั้งแรก) + DEVICE_PIN → เปลี่ยน DEVICE_PIN หรือลบ TOKEN_SECRET = ทุกเครื่องต้องใส่รหัสใหม่
-function tokKey_() {
-  const P = PropertiesService.getScriptProperties(), pin = s_(P.getProperty('DEVICE_PIN'));
-  if (!pin) return '';
+// ===== รหัสเข้าใช้ 2 ชั้น (ค่าอยู่ใน Script Properties ไม่อยู่ในโค้ด) =====
+// ชั้น 1 ADMIN_PIN: แอดมินใส่ให้ครั้งเดียวต่อเครื่อง → dev token (ใช้ได้ตลอด)
+// ชั้น 2 MEMBER_PIN: สมาชิกใส่เองวันละครั้ง → ses token หมดอายุเที่ยงคืน (เวลาไทย) ผูกกับเครื่องนั้น
+// ลายเซ็น HMAC ด้วย TOKEN_SECRET (สร้างเองครั้งแรก) + รหัส → เปลี่ยนรหัสชั้นไหน = token ชั้นนั้นทุกเครื่องใช้ไม่ได้ · ลบ TOKEN_SECRET = ทุกเครื่องเริ่มใหม่
+function pinKey_(name) {
+  const P = PropertiesService.getScriptProperties(), pin = s_(P.getProperty(name));
+  if (!pin) throw new Error('ยังไม่ได้ตั้งรหัสเข้าใช้ (Script Properties: ' + name + ')');
   let sec = P.getProperty('TOKEN_SECRET'); if (!sec) { sec = Utilities.getUuid() + Utilities.getUuid(); P.setProperty('TOKEN_SECRET', sec); }
-  return sec + '|' + pin;
+  return { pin: pin, k: sec + '|' + name + '|' + pin };
 }
-function tokSig_(id, k) { return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(id, k)).replace(/=+$/, ''); }
-function tokOk_(tok) {
-  const k = tokKey_(); if (!k) throw new Error('ยังไม่ได้ตั้งรหัสเข้าใช้ (Script Properties: DEVICE_PIN)');
-  const p = String(tok || '').split('.'); return p.length === 2 && p[0].length > 20 && tokSig_(p[0], k) === p[1];
+function tokSig_(v, k) { return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(v, k)).replace(/=+$/, ''); }
+function devId_(tok) { const p = String(tok || '').split('.'); return p.length === 2 && p[0].length > 20 && tokSig_('D' + p[0], pinKey_('ADMIN_PIN').k) === p[1] ? p[0] : ''; }
+function sesOk_(ses, dev) { const p = String(ses || '').split('.'); return p.length === 2 && +p[0] > Date.now() && tokSig_('S' + p[0] + dev, pinKey_('MEMBER_PIN').k) === p[1]; }
+function authCheck_(d) { const dev = devId_(d.tok); if (!dev) throw new Error('NEED_ADMIN'); if (!sesOk_(d.ses, dev)) throw new Error('NEED_MEMBER'); }
+function pinTry_(name, pin) {
+  const c = CacheService.getScriptCache(), ck = 'fail.' + name, n = +c.get(ck) || 0, K = pinKey_(name);
+  if (n >= 10) throw new Error('ใส่รหัสผิดหลายครั้ง รอ 10 นาทีแล้วลองใหม่');
+  if (s_(pin) !== K.pin) { c.put(ck, String(n + 1), 600); throw new Error('รหัสไม่ถูกต้อง'); }
+  return K.k;
 }
 function login_(d) {
-  const k = tokKey_(); if (!k) throw new Error('ยังไม่ได้ตั้งรหัสเข้าใช้ (Script Properties: DEVICE_PIN)');
-  const c = CacheService.getScriptCache(), n = +c.get('loginFail') || 0;
-  if (n >= 10) throw new Error('ใส่รหัสผิดหลายครั้ง รอ 10 นาทีแล้วลองใหม่');
-  if (s_(d.pin) !== k.slice(k.indexOf('|') + 1)) { c.put('loginFail', String(n + 1), 600); throw new Error('รหัสไม่ถูกต้อง'); }
-  const id = Utilities.getUuid(); return { tok: id + '.' + tokSig_(id, k) };
+  if (d.step === 'admin') { const k = pinTry_('ADMIN_PIN', d.pin), id = Utilities.getUuid(); return { tok: id + '.' + tokSig_('D' + id, k) }; }
+  const dev = devId_(d.tok); if (!dev) throw new Error('NEED_ADMIN');
+  const k = pinTry_('MEMBER_PIN', d.pin), day = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  const exp = String(new Date(day + 'T00:00:00+07:00').getTime() + 864e5);   // เที่ยงคืนนี้ เวลาไทย
+  return { ses: exp + '.' + tokSig_('S' + exp + dev, k) };
 }
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 

@@ -4,30 +4,41 @@
   const DEMO = !cfg.API_URL;
 
   async function post(a, d) {
-    const r = await fetch(cfg.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ a, key: cfg.API_KEY || '', tok: localStorage.getItem('jmb.tok') || '' }, d || {})) });
+    const r = await fetch(cfg.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ a, key: cfg.API_KEY || '', tok: localStorage.getItem('jmb.tok') || '', ses: localStorage.getItem('jmb.ses') || '' }, d || {})) });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'ผิดพลาด');
     return j.r;
   }
   async function remote(a, d) {
-    try { return await post(a, d); }
-    catch (e) { if (e.message !== 'NEED_LOGIN') throw e; await login(); return post(a, d); }   // เครื่องนี้ยังไม่ได้ใส่รหัส → ถามรหัสแล้วลองใหม่
+    for (let i = 0; ; i++) {
+      try { return await post(a, d); }
+      catch (e) { if (i > 2 || !/^NEED_(ADMIN|MEMBER)$/.test(e.message)) throw e; await login(e.message === 'NEED_ADMIN' ? 'admin' : 'member'); }   // ยังไม่ได้ใส่รหัส → ถามแล้วลองคำขอเดิมใหม่
+    }
   }
-  // หน้าใส่รหัสเข้าใช้ (ครั้งแรกของเครื่อง) · ตรวจรหัสที่ Apps Script เท่านั้น รหัสไม่อยู่ในโค้ดนี้
+  // หน้าใส่รหัส 2 ชั้น: admin = แอดมินใส่ให้ครั้งเดียวต่อเครื่อง · member = สมาชิกใส่เองวันละครั้ง · ตรวจที่ Apps Script เท่านั้น รหัสไม่อยู่ในโค้ดนี้
   let LOGIN = null;
-  function login() {
+  function login(step) {
     if (LOGIN) return LOGIN;
     return LOGIN = new Promise(res => {
+      const T = { admin: ['🛡️', 'ให้แอดมินใส่รหัสอนุญาตเครื่อง', 'เครื่องนี้ยังไม่ได้รับอนุญาต · ใส่ครั้งเดียวต่อเครื่อง'], member: ['🔒', 'ใส่รหัสเข้าใช้งาน', 'ใส่วันละครั้ง'] };
       const o = document.createElement('div');
       o.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#f6f7fb;display:flex;align-items:center;justify-content:center;padding:20px';
-      o.innerHTML = '<form style="background:#fff;border-radius:14px;padding:22px 18px;width:100%;max-width:320px;box-shadow:0 6px 24px #0002;text-align:center"><div style="font-size:34px">🔒</div><h3 style="margin:6px 0 4px">ใส่รหัสเข้าใช้</h3><div class="hint">ใส่ครั้งเดียวต่อเครื่อง</div><input type="password" inputmode="numeric" autocomplete="off" style="width:100%;margin:14px 0 6px;padding:10px;font-size:22px;text-align:center;letter-spacing:6px;border:1px solid #cfd5df;border-radius:10px"><div class="lerr" style="color:#dc2626;font-size:13px;min-height:18px"></div><button style="width:100%;background:#ea580c;color:#fff;border-radius:10px;padding:10px;font-weight:700;font-size:16px">เข้าใช้</button></form>';
-      document.body.appendChild(o);
-      const f = o.querySelector('form'), i = f.querySelector('input'), er = f.querySelector('.lerr'), bt = f.querySelector('button'); setTimeout(() => i.focus(), 50);
-      f.onsubmit = async e => {
-        e.preventDefault(); if (!i.value.trim()) return; bt.disabled = true; bt.textContent = 'กำลังตรวจ…'; er.textContent = '';
-        try { const r = await post('login', { pin: i.value.trim() }); localStorage.setItem('jmb.tok', r.tok); o.remove(); LOGIN = null; res(); }
-        catch (x) { er.textContent = x.message; i.select(); bt.disabled = false; bt.textContent = 'เข้าใช้'; }
+      const draw = () => { const t = T[step]; o.innerHTML = '<form style="background:#fff;border-radius:14px;padding:22px 18px;width:100%;max-width:320px;box-shadow:0 6px 24px #0002;text-align:center"><div style="font-size:34px">' + t[0] + '</div><h3 style="margin:6px 0 4px">' + t[1] + '</h3><div class="hint">' + t[2] + '</div><input type="password" inputmode="numeric" autocomplete="off" style="width:100%;margin:14px 0 6px;padding:10px;font-size:22px;text-align:center;letter-spacing:6px;border:1px solid #cfd5df;border-radius:10px"><div class="lerr" style="color:#dc2626;font-size:13px;min-height:18px"></div><button style="width:100%;background:#ea580c;color:#fff;border-radius:10px;padding:10px;font-weight:700;font-size:16px">' + (step === 'admin' ? 'อนุญาตเครื่องนี้' : 'เข้าใช้') + '</button></form>'; bind(); };
+      const bind = () => {
+        const f = o.querySelector('form'), i = f.querySelector('input'), er = f.querySelector('.lerr'), bt = f.querySelector('button'); setTimeout(() => i.focus(), 50);
+        f.onsubmit = async e => {
+          e.preventDefault(); if (!i.value.trim()) return; const lbl = bt.textContent; bt.disabled = true; bt.textContent = 'กำลังตรวจ…'; er.textContent = '';
+          try {
+            const r = await post('login', { step, pin: i.value.trim() });
+            if (step === 'admin') { localStorage.setItem('jmb.tok', r.tok); localStorage.removeItem('jmb.ses'); step = 'member'; draw(); return; }   // อนุญาตเครื่องแล้ว ต่อด้วยรหัสสมาชิก
+            localStorage.setItem('jmb.ses', r.ses); o.remove(); LOGIN = null; res();
+          } catch (x) {
+            if (x.message === 'NEED_ADMIN') { localStorage.removeItem('jmb.tok'); step = 'admin'; draw(); return; }
+            er.textContent = x.message; i.select(); bt.disabled = false; bt.textContent = lbl;
+          }
+        };
       };
+      document.body.appendChild(o); draw();
     });
   }
 
