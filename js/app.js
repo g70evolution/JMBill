@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.24';
+  const VERSION = 'v0.1.25';
   const NEED_SCRIPT = 'v0.1.21';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -202,6 +202,7 @@
     return h + '</div>';
   }
   function bindFields(root, t, st, list) {
+    root._shw = [t, st]; if (!root._shwOn) { root._shwOn = 1; ['input', 'change', 'click'].forEach(ev => root.addEventListener(ev, () => setTimeout(() => { if (root._shw) refreshShow(root, root._shw[0], root._shw[1]); }, 0))); }
     list.forEach(f => {
       const box = root.querySelector('[data-f="' + f.id + '"]'); if (!box) return;
       const inp = box.querySelector('#f_' + f.id);
@@ -291,12 +292,23 @@
   function refreshCalc(root, t, st) {
     t.fields.filter(f => f.type === 'calc').forEach(f => { const el = root.querySelector('#f_' + f.id); if (!el) return; const x = R.calcVal(t, f, Object.assign({}, st.bill ? st.bill.v : {}, st.v)); el.textContent = x === '' ? '-' : x <= 0 ? '✓ จ่ายแล้ว' + (x < 0 ? ' (เกิน ' + R.money(-x) + ' บาท)' : '') : R.money(x) + ' บาท'; el.classList.toggle('paid', x !== '' && x <= 0); });
   }
+  // แสดงช่องตามเงื่อนไข f.showIf = { f: id, op: 'has'|'eq'|'ne', v }
+  function showOk(t, f, v) {
+    const c = f.showIf; if (!c || !c.f) return true;
+    const sf = t.fields.find(x => x.id === c.f); let x = sf && sf.type === 'calc' ? R.calcVal(t, sf, v) : v[c.f];
+    const arr = [].concat(x == null ? [] : x).map(y => String(y).replace(/,/g, '').trim()).filter(y => y !== '');
+    if (!c.op || c.op === 'has') return arr.some(y => !(sf && (sf.type === 'money' || sf.type === 'number' || sf.type === 'calc') && +y === 0));
+    const hit = arr.indexOf(String(c.v == null ? '' : c.v).replace(/,/g, '').trim()) >= 0 || (!isNaN(+c.v) && arr.some(y => +y === +c.v));
+    return c.op === 'eq' ? hit : !hit;
+  }
+  function refreshShow(root, t, st) { const v = Object.assign({}, st.bill ? st.bill.v : {}, st.v); t.fields.forEach(f => { if (!f.showIf) return; const b = root.querySelector('[data-f="' + f.id + '"]'); if (b) b.hidden = !showOk(t, f, v); }); }
   function applyCalc(t, v, base) { t.fields.filter(f => f.type === 'calc').forEach(f => { v[f.id] = R.calcVal(t, f, Object.assign({}, base || {}, v)); }); return v; }
-  function refreshReq(root, t, st, list) { priceSug(root, t, st, list); refreshCalc(root, t, st); list.forEach(f => { if (!f.reqIf) return; const l = root.querySelector('[data-f="' + f.id + '"] > label'); if (l) l.innerHTML = esc(f.label) + (isReq(f, st) ? ' <i>*</i>' : ' <span class="hint">(ไม่บังคับ)</span>'); }); }
+  function refreshReq(root, t, st, list) { priceSug(root, t, st, list); refreshCalc(root, t, st); refreshShow(root, t, st); list.forEach(f => { if (!f.reqIf) return; const l = root.querySelector('[data-f="' + f.id + '"] > label'); if (l) l.innerHTML = esc(f.label) + (isReq(f, st) ? ' <i>*</i>' : ' <span class="hint">(ไม่บังคับ)</span>'); }); }
   function validate(root, t, st, list) {
     let bad = null;
     list.forEach(f => {
       const box = root.querySelector('[data-f="' + f.id + '"]'); if (!box) return;
+      if (box.hidden) { box.classList.remove('err'); return; }
       if (f.type !== 'image' && f.type !== 'signature') readField(box, f, st);
       const x = (f.type === 'image' || f.type === 'signature') ? (st.img[f.id] || []).length : f.type === 'passcode' ? (parsePass(st.v[f.id]).m === 'ไม่มีรหัส' || parsePass(st.v[f.id]).c ? 1 : 0) : [].concat(st.v[f.id] == null ? [] : st.v[f.id]).filter(y => y !== '').length;
       if (f.type === 'passcode' && st.v[f.id] && !parsePass(st.v[f.id]).c && parsePass(st.v[f.id]).m !== 'ไม่มีรหัส') st.v[f.id] = '';

@@ -27,7 +27,7 @@
       F('a_flaw', 'ตำหนิ/อาการเสียอื่น', 'multi', { opts: clone(FLAWS), other: true }),
       F('a_est', 'ราคาประเมิน', 'money', { sug: { m: 'a_mdl', s: 'a_sym' } }),
       F('a_dep', 'มัดจำ', 'money'),
-      F('a_bal', 'ค้างจ่าย', 'calc', { calc: { base: ['a_price', 'a_est'], minus: ['a_dep'] }, at: ['@issue', 'ซ่อมเสร็จ รอรับ', 'ลูกค้ารับแล้ว', 'คืนเครื่องแล้ว'] }),
+      F('a_bal', 'ค้างจ่าย', 'calc', { calc: { base: ['a_price', 'a_est'], minus: ['a_dep'] }, showIf: { f: 'a_dep', op: 'has' }, at: ['@issue', 'ซ่อมเสร็จ รอรับ', 'ลูกค้ารับแล้ว', 'คืนเครื่องแล้ว'] }),
       F('a_take', 'ลูกค้านำเครื่องกลับไปใช้ก่อน', 'check', { hint: 'ใช่ ลูกค้านำเครื่องกลับไปก่อน (ร้านสั่งอะไหล่ ของมาแล้วแจ้งลูกค้า)' }),
       F('a_bf', 'รูปก่อนซ่อม', 'image', { abbr: 'BF', max: 2 }),
       F('a_note', 'หมายเหตุ', 'textarea'),

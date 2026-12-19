@@ -209,6 +209,9 @@
         '<div class="chips" style="margin-bottom:8px"><label class="chip sm"><input type="checkbox" id="preq"' + (f.req ? ' checked' : '') + '> บังคับกรอก</label>' +
         (f.type === 'text' || isOpt ? '<label class="chip sm"><input type="checkbox" id="prem"' + (f.remember ? ' checked' : '') + '> จำค่าที่เคยกรอก</label>' : '') +
         (f.type === 'date' ? '<label class="chip sm"><input type="checkbox" id="plock"' + (f.lock ? ' checked' : '') + '> ล็อก (แก้ไม่ได้)</label>' : '') + '</div>' +
+        (() => { const c = f.showIf || {}; return '<div class="grid2"><div class="f"><label>แสดงช่องนี้เมื่อ</label><select id="pshf"><option value="">แสดงเสมอ</option>' + others.filter(x => x.type !== 'image' && x.type !== 'signature').map(x => '<option value="' + x.id + '"' + (c.f === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div>' +
+          '<div class="f"><label>เงื่อนไข</label><div style="display:flex;gap:6px"><select id="psho" style="flex:1"' + (c.f ? '' : ' disabled') + '>' + [['has', 'มีค่า (ไม่ว่าง ไม่ใช่ 0)'], ['eq', 'เท่ากับ'], ['ne', 'ไม่เท่ากับ']].map(o => '<option value="' + o[0] + '"' + ((c.op || 'has') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>' +
+          '<input type="text" id="pshv" style="flex:1" value="' + esc(c.v == null ? '' : c.v) + '"' + (c.f && c.op && c.op !== 'has' ? '' : ' hidden') + ' placeholder="ค่า"></div></div></div><div class="hint" style="margin:-4px 0 8px">เช่น ค้างจ่าย: แสดงเมื่อ มัดจำ มีค่า → ไม่มีมัดจำหรือมัดจำ 0 จะซ่อนช่องนี้ · ช่องที่ซ่อนอยู่ไม่บังคับกรอก</div>'; })() +
         '<div class="grid2"><div class="f"><label>บังคับกรอกเมื่อ (ถ้า)</label><select id="prif"><option value="">-</option>' + others.filter(x => x.type === 'select' || x.type === 'multi').map(x => '<option value="' + x.id + '"' + (f.reqIf && f.reqIf.f === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div>' +
         '<div class="f"><label>มีค่าเป็น</label><input type="text" id="prifv" value="' + esc(f.reqIf ? f.reqIf.v : '') + '"></div></div>' +
         (f.type === 'date' ? '<div class="f"><label>ค่าเริ่มต้น</label><select id="pdef"><option value="">ว่าง</option><option value="today"' + (f.def === 'today' ? ' selected' : '') + '>วันนี้เสมอ</option>' + [1, 3, 7, 14, 30, 60].map(n => '<option value="today+' + n + '"' + (f.def === 'today+' + n ? ' selected' : '') + '>วันนี้ + ' + n + ' วัน</option>').join('') + '</select></div>'
@@ -237,6 +240,8 @@
       $q('#preq').onchange = e => f.req = e.target.checked;
       if ($q('#prem')) $q('#prem').onchange = e => f.remember = e.target.checked;
       if ($q('#plock')) $q('#plock').onchange = e => f.lock = e.target.checked;
+      const shUpd = () => { const fid = $q('#pshf').value, op = $q('#psho').value; f.showIf = fid ? { f: fid, op } : undefined; if (f.showIf && op !== 'has') f.showIf.v = $q('#pshv').value.trim(); $q('#psho').disabled = !fid; $q('#pshv').hidden = !fid || op === 'has'; if (!f.showIf) delete f.showIf; };
+      $q('#pshf').onchange = shUpd; $q('#psho').onchange = shUpd; $q('#pshv').oninput = shUpd;
       $q('#prif').onchange = e => { f.reqIf = e.target.value ? { f: e.target.value, v: $q('#prifv').value.trim() } : null; };
       $q('#prifv').oninput = e => { if (f.reqIf) f.reqIf.v = e.target.value.trim(); };
       if ($q('#pdef')) $q('#pdef').oninput = $q('#pdef').onchange = e => f.def = e.target.value;
