@@ -171,3 +171,6 @@ input[type=range]{width:100%;accent-color:var(--c)}
 .phd{margin:-2px 0 10px}.phd summary{cursor:pointer;font-size:13px;color:#1d4ed8;margin-bottom:6px}
 .phone{width:390px;max-width:100%;margin:0 auto;background:var(--bg);border:10px solid #1f2937;border-radius:28px;padding:14px 12px;max-height:calc(100vh - 210px);overflow:auto}
 #ver .vold{background:#fff;color:#dc2626;font-weight:700;border-radius:6px;padding:1px 5px}
+.qb{font-size:11px;background:#fff;color:#9a3412;border-radius:10px;padding:3px 8px;white-space:nowrap;cursor:pointer;font-weight:700}
+.qb.bad{background:#dc2626;color:#fff}
+.card .pend{font-size:11px;color:#9a3412}

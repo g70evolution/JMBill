@@ -28,13 +28,15 @@
   const local = {
     init: () => { const D = db(); return { tpls: D.tpls, bills: D.bills, since: '2000-01-01T00:00:00Z', sv: 'ทดลอง' }; },
     older: () => ({ bills: [], since: '2000-01-01T00:00:00Z' }),
+    reserve: d => { const D = db(), k = be(), key = d.tpl + String(k.y).slice(-2) + k.m; D.num[key] = (D.num[key] || 0) + 1; put(D); return { no: 'JMB' + key + '-' + String(D.num[key]).padStart(3, '0') }; },
     save: d => {
-      const D = db(), t = D.tpls.find(x => x.code === d.bill.tpl), isNew = !d.bill.no;
+      const D = db(), t = D.tpls.find(x => x.code === d.bill.tpl), rsv = !!(d.bill.rsv && d.bill.no), isNew = !d.bill.no || rsv;
       let b;
+      if (rsv && D.bills.find(x => x.no === d.bill.no)) return D.bills.find(x => x.no === d.bill.no);
       if (isNew) {
-        const k = be(), key = t.code + String(k.y).slice(-2) + k.m; D.num[key] = (D.num[key] || 0) + 1;
-        const now = new Date().toISOString();
-        b = { no: 'JMB' + key + '-' + String(D.num[key]).padStart(3, '0'), tpl: t.code, at: now, by: d.bill.by, st: t.statuses[0].name, sat: now, done: false, ref: '', v: d.bill.v, img: {}, log: [{ at: now, from: '', to: t.statuses[0].name, by: d.bill.by, note: 'ออกบิล' }] };
+        const k = be(), key = t.code + String(k.y).slice(-2) + k.m; if (!rsv) D.num[key] = (D.num[key] || 0) + 1;
+        const now = rsv && d.bill.at ? d.bill.at : new Date().toISOString();
+        b = { no: rsv ? d.bill.no : 'JMB' + key + '-' + String(D.num[key]).padStart(3, '0'), tpl: t.code, at: now, by: d.bill.by, st: t.statuses[0].name, sat: now, done: false, ref: '', v: d.bill.v, img: {}, log: [{ at: now, from: '', to: t.statuses[0].name, by: d.bill.by, note: 'ออกบิล' }] };
         D.bills.push(b);
         if (t.sync && t.sync.to !== 'none' && t.sync.when === 'issue') b.ref = '(ทดลอง ไม่ได้ส่งจริง)';
       } else {
@@ -71,7 +73,7 @@
     DEMO,
     call(a, d) {
       if (!DEMO) return remote(a, d);
-      return new Promise((res, rej) => setTimeout(() => { try { res(JSON.parse(JSON.stringify(local[a](JSON.parse(JSON.stringify(d || {})))))); } catch (e) { rej(e); } }, 250));
+      return new Promise((res, rej) => setTimeout(() => { try { if (a === 'save' && localStorage.getItem('jmb.demoFail')) throw new Error('ทดสอบ: เน็ตหลุด'); res(JSON.parse(JSON.stringify(local[a](JSON.parse(JSON.stringify(d || {})))))); } catch (e) { rej(e); } }, a === 'save' ? +(localStorage.getItem('jmb.demoDelay') || 250) : 250));
     }
   };
 })();

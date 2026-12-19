@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.8';
-  const NEED_SCRIPT = 'v0.1.8';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.9';
+  const NEED_SCRIPT = 'v0.1.9';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -46,7 +46,7 @@
     const s = sumOf(t, b), cols = stripeColors(t, b);
     const refErr = b.ref && /ผิดพลาด/.test(b.ref), wantSync = t.sync && t.sync.to !== 'none' && ((t.sync.when === 'issue') || (b.done && (t.sync.to !== 'repair' || (t.sync.result || {})[b.st])));
     return '<div class="card" data-no="' + esc(b.no) + '"><div class="strip">' + cols.map(c => '<i style="background:' + esc(c) + '"></i>').join('') + '</div>' +
-      '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span>' +
+      '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span>' + (b.pending ? ' <span class="pend">⏳ กำลังบันทึก</span>' : '') +
       '<span class="no">' + esc(b.no) + '</span> ' + (refErr || (wantSync && !b.ref) ? '<span class="warnb">ยังไม่ส่งแอปหลัก</span>' : '') +
       '<br>' + esc([s.name, s.item, s.sym].filter(Boolean).join(' · ')) + (s.amt ? ' · ' + esc(s.amt) + ' ฿' : '') +
       '<br><span class="sm">' + esc(R.thDateTime(b.at)) + (s.tel ? ' · ' + esc(s.tel) : '') + (b.done ? '' : ' · ' + esc(ago(b.sat || b.at))) + '</span></div>';
@@ -60,6 +60,7 @@
     bindChrome(); draw();
     await reload();
     if (!S.user) askUser();
+    qLoad();
   }
   function vnum(v) { return String(v || '').replace(/[^\d.]/g, '').split('.').reduce((a, x) => a * 1000 + (+x || 0), 0); }
   function showVer(sv) {
@@ -70,7 +71,7 @@
   }
   async function reload() {
     try {
-      const r = await API.call('init'); S.tpls = r.tpls; S.bills = r.bills; S.since = r.since; S.loaded = true; saveCache(); showVer(r.sv);
+      const r = await API.call('init'); S.tpls = r.tpls; S.bills = r.bills.concat(S.bills.filter(b => b.pending && !r.bills.some(x => x.no === b.no))); S.since = r.since; S.loaded = true; saveCache(); showVer(r.sv);
       if (!tpl() && S.tpls.length) S.cur = S.tpls[0].code;
       draw(); loadModels();
     } catch (e) { S.loaded = true; draw(); toast('โหลดข้อมูลไม่สำเร็จ: ' + e.message, 4000); }
@@ -374,11 +375,12 @@
     if (!form || form.tpl !== t.code) form = newForm(t, null);
     const editing = !!form.bill, list = editing ? fieldsFor(t, '*') : fieldsFor(t, '@issue');
     const issueF = list.filter(f => f.at.indexOf('@issue') >= 0), laterF = list.filter(f => f.at.indexOf('@issue') < 0);
-    m.innerHTML = (editing ? '<div class="warn">กำลังแก้ไขบิล <b>' + esc(form.bill.no) + '</b> <button class="btn sm" id="cancelEdit">ยกเลิกแก้ไข</button></div>' : '<div class="nextno">ผู้ออกบิล: ' + esc(S.user || '-') + ' · เลขบิลได้หลังบันทึก (JMB' + t.code + '…)</div>') +
+    m.innerHTML = (editing ? '<div class="warn">กำลังแก้ไขบิล <b>' + esc(form.bill.no) + '</b> <button class="btn sm" id="cancelEdit">ยกเลิกแก้ไข</button></div>' : '<div class="nextno">ผู้ออกบิล: ' + esc(S.user || '-') + ' · เลขบิลถัดไป <b id="nxno">' + esc(rsvGet(t.code) || 'JMB' + t.code + '…') + '</b></div>') +
       '<form id="frm" autocomplete="off">' + issueF.map(f => fieldHtml(t, f, form)).join('') +
       (laterF.length ? '<div class="sec">หัวข้อที่กรอกตอนเปลี่ยนสถานะ</div>' + laterF.map(f => fieldHtml(t, f, form)).join('') : '') +
       '</form><div class="bar"><button class="btn" id="clr">' + (editing ? 'ยกเลิก' : 'ล้าง') + '</button><button class="btn p" id="sv">' + (editing ? 'บันทึกการแก้ไข' : 'บันทึก + ดูบิล') + '</button></div>';
     const root = $('frm'); bindFields(root, t, form, list);
+    if (!editing) rsvEnsure(t.code);
     form.bill && form.bill.img && Object.values(form.bill.img).length && loadFiles([].concat(...Object.values(form.bill.img))).then(() => list.filter(f => f.type === 'image').forEach(f => rerenderField(root, t, form, list, f)));
     root.onsubmit = e => e.preventDefault();
     root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); const ins = [...root.querySelectorAll('input:not([type=file]),textarea')]; const i = ins.indexOf(e.target); if (ins[i + 1]) ins[i + 1].focus(); else $('sv').click(); } });
@@ -387,6 +389,18 @@
     $('sv').onclick = async () => {
       if (!S.user) { askUser(); return; }
       if (!validate(root, t, form, editing ? list.filter(f => f.at.indexOf('@issue') >= 0) : list)) return;
+      const no = !editing && rsvGet(t.code);
+      if (no) { // ปริ้นก่อน บันทึกเบื้องหลัง
+        rsvTake(t.code);
+        const now = new Date().toISOString(), st0 = (t.statuses[0] || {}).name || '', img = {}, images = payloadImgs(form, list);
+        Object.keys(images).forEach(fid => { img[fid] = images[fid].map((p, i) => { const id = 'tmp_' + no + '_' + fid + '_' + i; FILES[id] = p.data; return id; }); });
+        const b = { no, tpl: t.code, at: now, by: S.user, st: st0, sat: now, done: false, ref: '', v: JSON.parse(JSON.stringify(form.v)), img, pending: true, log: [{ at: now, from: '', to: st0, by: S.user, note: 'ออกบิล' }] };
+        upsert(b); saveCache(); form = null; draw();
+        preview(b, t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id));
+        qAdd({ no, bill: { no, rsv: 1, at: now, tpl: t.code, by: S.user, v: b.v }, images });
+        rsvEnsure(t.code);
+        return;
+      }
       const btn = $('sv'); busy(btn, 1);
       try {
         const b = await API.call('save', { bill: { no: editing ? form.bill.no : '', tpl: t.code, by: S.user, v: form.v }, images: payloadImgs(form, list) });
@@ -396,6 +410,56 @@
       } catch (e) { busy(btn, 0); toast('บันทึกไม่สำเร็จ: ' + e.message, 5000); }
     };
   }
+  // ---------- จองเลขบิล + คิวบันทึกเบื้องหลัง ----------
+  const rsvAll = () => { try { return JSON.parse(localStorage.getItem('jmb.rsv') || '{}'); } catch (e) { return {}; } };
+  function rsvGet(code) {
+    const no = rsvAll()[code], d = new Date(), ym = String(d.getFullYear() + 543).slice(-2) + String(d.getMonth() + 1).padStart(2, '0');
+    return no && no.slice(3 + code.length, 7 + code.length) === ym ? no : '';   // เลขของเดือนก่อน = ทิ้ง จองใหม่
+  }
+  function rsvTake(code) { const a = rsvAll(); delete a[code]; localStorage.setItem('jmb.rsv', JSON.stringify(a)); }
+  const rsvBusy = {};
+  async function rsvEnsure(code) {
+    if (rsvGet(code) || rsvBusy[code]) return; rsvBusy[code] = 1;
+    try { const r = await API.call('reserve', { tpl: code }); const a = rsvAll(); a[code] = r.no; localStorage.setItem('jmb.rsv', JSON.stringify(a)); const n = $('nxno'); if (n && S.cur === code) n.textContent = r.no; }
+    catch (e) {} finally { rsvBusy[code] = 0; }
+  }
+  // คิวเก็บใน IndexedDB (มีรูป) ปิดแอปแล้วเปิดใหม่ก็ส่งต่อได้
+  let Q = [], qRun = false, qErr = '', qWait = 0;
+  const idb = () => new Promise((res, rej) => { const r = indexedDB.open('jmbill', 1); r.onupgradeneeded = () => r.result.createObjectStore('q', { keyPath: 'no' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  async function idbDo(mode, fn) { try { const d = await idb(); return await new Promise((res, rej) => { const tx = d.transaction('q', mode), st = tx.objectStore('q'), r = fn(st); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); }); } catch (e) { return null; } }
+  async function qLoad() {
+    Q = (await idbDo('readonly', st => st.getAll())) || [];
+    Q.forEach(q => { if (!S.bills.some(b => b.no === q.no)) { const t = tpl(q.bill.tpl); if (!t) return; const st0 = (t.statuses[0] || {}).name || ''; S.bills.push({ no: q.no, tpl: q.bill.tpl, at: q.bill.at, by: q.bill.by, st: st0, sat: q.bill.at, done: false, ref: '', v: q.bill.v, img: {}, pending: true, log: [] }); } });
+    qBadge(); qPump();
+  }
+  async function qAdd(item) { Q.push(item); await idbDo('readwrite', st => st.put(item)); qBadge(); qPump(); }
+  async function qPump() {
+    if (qRun || !Q.length) return; qRun = true;
+    while (Q.length) {
+      const it = Q[0];
+      try {
+        const b = await API.call('save', { bill: it.bill, images: it.images });
+        const old = S.bills.find(x => x.no === it.no);
+        if (old) Object.keys(old.img || {}).forEach(fid => (old.img[fid] || []).forEach((id, i) => { const nid = (b.img[fid] || [])[i]; if (nid && FILES[id]) FILES[nid] = FILES[id]; }));
+        upsert(b); saveCache(); Q.shift(); await idbDo('readwrite', st => st.delete(it.no)); qErr = ''; qWait = 0;
+        if (S.view !== 'issue') draw();
+      } catch (e) {
+        qErr = e.message; qWait = Math.min(60000, (qWait || 3000) * 2); qBadge();
+        qRun = false; setTimeout(qPump, qWait); return;
+      }
+      qBadge();
+    }
+    qRun = false; qBadge();
+  }
+  function qBadge() {
+    const el = $('qb'); if (!el) return;
+    el.hidden = !Q.length; if (!Q.length) return;
+    el.className = 'qb' + (qErr ? ' bad' : '');
+    el.textContent = qErr ? '⚠ ยังไม่ได้บันทึก ' + Q.length : '⏳ กำลังบันทึก ' + Q.length;
+    el.onclick = () => { if (qErr) { toast('บันทึกไม่สำเร็จ: ' + qErr + ' · กำลังลองใหม่', 4000); qWait = 0; qPump(); } else toast('กำลังบันทึกบิล ' + Q.map(q => q.no).join(', ') + ' เบื้องหลัง'); };
+  }
+  window.addEventListener('online', () => { qWait = 0; qPump(); });
+  window.addEventListener('beforeunload', e => { if (Q.length) { e.preventDefault(); e.returnValue = ''; } });
   function keepLocalFiles(st, b) { Object.keys(st.img).forEach(fid => (st.img[fid] || []).forEach((p, i) => { const id = (b.img[fid] || [])[i]; if (p.data && id) FILES[id] = p.data; })); }
   function upsert(b) { const i = S.bills.findIndex(x => x.no === b.no); if (i >= 0) S.bills[i] = b; else S.bills.push(b); }
   async function loadFiles(ids) {
@@ -455,8 +519,9 @@
       '<div class="row"><button class="btn" id="bed">✏️ แก้ไข</button><button class="btn" id="bpr">🖨 ปริ้นซ้ำ</button></div>' +
       (refErr || (t.sync && t.sync.to !== 'none' && !b.ref && (t.sync.when === 'issue' || b.done)) ? '<button class="btn sm" id="bsync" style="margin-top:8px">ส่งไปแอปหลักอีกครั้ง</button>' : ''));
     if (imgIds.length) loadFiles(imgIds).then(() => { const th = o.querySelector('#th'); if (th) th.innerHTML = imgIds.map(id => FILES[id] ? '<img src="' + FILES[id] + '">' : '').join(''); });
-    o.querySelectorAll('[data-st]').forEach(x => x.onclick = () => { close(o); statusForm(b, x.dataset.st); });
-    o.querySelector('#bed').onclick = () => { close(o); form = newForm(t, b); S.cur = t.code; S.view = 'issue'; draw(); window.scrollTo(0, 0); };
+    const wait = () => { if (!b.pending) return false; toast('บิลนี้ยังบันทึกไม่เสร็จ รอสักครู่ค่ะ'); qPump(); return true; };
+    o.querySelectorAll('[data-st]').forEach(x => x.onclick = () => { if (wait()) return; close(o); statusForm(b, x.dataset.st); });
+    o.querySelector('#bed').onclick = () => { if (wait()) return; close(o); form = newForm(t, b); S.cur = t.code; S.view = 'issue'; draw(); window.scrollTo(0, 0); };
     o.querySelector('#bpr').onclick = () => { close(o); const sto = t.statuses.find(x => x.name === b.st) || {}, ps = t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0 || (sto.print || []).indexOf(p.id) >= 0).map(p => p.id); preview(b, ps); };
     const sy = o.querySelector('#bsync'); if (sy) sy.onclick = async () => { busy(sy, 1, 'กำลังส่ง…'); try { const nb = await API.call('resync', { tpl: t.code, no: b.no }); upsert(nb); saveCache(); close(o); draw(); toast('แอปหลัก: ' + (nb.ref || '-')); } catch (e) { busy(sy, 0); toast(e.message); } };
   }

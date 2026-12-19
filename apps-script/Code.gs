@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.8';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.9';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -225,12 +225,14 @@ const API = {
     const L = logsFor_(bills.map(b => b.no)); bills.forEach(b => b.log = L[b.no] || []);
     return { bills: bills, since: new Date(since).toISOString() };
   },
-  save: d => lock_(() => { // ออกบิลใหม่ หรือแก้ไขบิล
-    const t = tplGet_(d.bill.tpl), sh = syncColsIfNeeded_(t), isNew = !d.bill.no;
+  reserve: d => lock_(() => ({ no: nextNo_(tplGet_(d.tpl).code) })), // จองเลขบิลไว้ก่อน (แอปปริ้นได้ทันที แล้วค่อยส่ง save เบื้องหลัง)
+  save: d => lock_(() => { // ออกบิลใหม่ หรือแก้ไขบิล · d.bill.rsv = เลขที่จองไว้ (บิลใหม่)
+    const t = tplGet_(d.bill.tpl), sh = syncColsIfNeeded_(t), rsv = !!(d.bill.rsv && d.bill.no), isNew = !d.bill.no || rsv;
+    if (rsv) { const r0 = findRow_(sh, d.bill.no); if (r0 > 0) { const ex = rowToBill_(t, sh.getRange(r0, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh)); ex.log = logsFor_([ex.no])[ex.no] || []; return ex; } } // ส่งซ้ำ (เน็ตหลุดตอนรอผล) = คืนบิลเดิม ไม่เพิ่มแถว
     const b = { no: d.bill.no || nextNo_(t.code), tpl: t.code, by: s_(d.bill.by), v: d.bill.v || {}, img: {} };
     let row = -1, prev = null;
     if (!isNew) { row = findRow_(sh, b.no); if (row < 0) throw new Error('ไม่พบบิล ' + b.no); prev = rowToBill_(t, sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh)); }
-    b.at = prev ? prev.at : new Date().toISOString(); b.by = prev ? prev.by : b.by;
+    b.at = prev ? prev.at : (rsv && d.bill.at && !isNaN(new Date(d.bill.at)) ? new Date(d.bill.at).toISOString() : new Date().toISOString()); b.by = prev ? prev.by : b.by;
     b.st = prev ? prev.st : (t.statuses[0] || {}).name || ''; b.sat = prev ? prev.sat : b.at; b.done = prev ? prev.done : false; b.ref = prev ? prev.ref : '';
     b.img = prev ? prev.img : {};
     t.fields.forEach(f => { if ((f.type === 'image' || f.type === 'signature') && d.images && d.images[f.id]) saveImages_(t, b, d.images[f.id], f); });
@@ -239,7 +241,7 @@ const API = {
     if (isNew) logStatus_(b.no, '', b.st, b.by, 'ออกบิล');
     else logStatus_(b.no, b.st, b.st, s_(d.bill.by), 'แก้ไขบิล');
     if (isNew && t.sync && t.sync.to !== 'none' && t.sync.when === 'issue') trySync_(t, sh, b);
-    b.log = logsFor_([b.no])[b.no] || [];
+    b.log = isNew ? [{ at: b.at, from: '', to: b.st, by: b.by, note: 'ออกบิล' }] : (logsFor_([b.no])[b.no] || []);   // บิลใหม่ไม่ต้องอ่านประวัติทั้งแท็บ
     return b;
   }),
   status: d => lock_(() => { // เปลี่ยนสถานะ + กรอกหัวข้อของสถานะนั้น
@@ -344,9 +346,12 @@ function splitModel_(v) { v = s_(v); const i = v.indexOf(' '); return i < 0 ? { 
 function modelAdd_(t, b) { // รุ่นใหม่ที่ยังไม่มีในแท็บ รุ่น ของไฟล์ซ่อม -> เพิ่มให้ (แบบเดียวกับแอปหลัก)
   try {
     const fs = t.fields.filter(f => f.type === 'model' && b.v[f.id]); if (!fs.length) return;
-    const sh = SpreadsheetApp.openById(CFG.REPAIR_ID).getSheetByName('รุ่น'), v = sh.getDataRange().getValues(), z = x => s_(x).toUpperCase().replace(/[\s-]/g, '');
+    const z = x => s_(x).toUpperCase().replace(/[\s-]/g, ''), C = CacheService.getScriptCache(), hit = C.get('mk');   // จำรุ่นที่มีแล้ว ไม่ต้องเปิดไฟล์ซ่อมทุกครั้ง
+    if (hit) { const set = JSON.parse(hit); if (fs.every(f => { const p = splitModel_(b.v[f.id]); return !p.b || !p.m || set[z(p.b) + '|' + z(p.m)]; })) return; }
+    const sh = SpreadsheetApp.openById(CFG.REPAIR_ID).getSheetByName('รุ่น'), v = sh.getDataRange().getValues();
     fs.forEach(f => { const p = splitModel_(b.v[f.id]); if (!p.b || !p.m) return; if (v.some(r => z(r[0]) === z(p.b) && z(r[1]) === z(p.m))) return; sh.appendRow([p.b.toUpperCase(), p.m.toUpperCase()]); v.push([p.b, p.m]); });
-    CacheService.getScriptCache().remove('models');
+    C.remove('models'); const set = {}; v.forEach(r => set[z(r[0]) + '|' + z(r[1])] = 1);
+    try { C.put('mk', JSON.stringify(set), 21600); } catch (e) {}
   } catch (e) {}
 }
 function ymdBE_(iso) { // 'yyyy-MM-dd' (ค.ศ.) -> Date ที่ปีเป็น พ.ศ. แบบแอปหลัก
