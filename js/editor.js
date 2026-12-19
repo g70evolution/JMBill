@@ -328,7 +328,7 @@
   }
 
   // ---------- หน้าปริ้น ----------
-  const ELN = { text: 'ข้อความ', image: 'รูป/โลโก้', fimage: 'รูปจากฟอร์ม', fpattern: 'ลายวาดรหัส', duetbl: 'ตารางครบกำหนด', stripe: 'แถบสี', stamp: 'แถบคาดสถานะ', line: 'เส้น', box: 'กรอบ' };
+  const ELN = { text: 'ข้อความ', image: 'รูป/โลโก้', fimage: 'รูปจากฟอร์ม', fpattern: 'ลายวาดรหัส', table: 'ตาราง', stripe: 'แถบสี', stamp: 'แถบคาดสถานะ', line: 'เส้น', box: 'กรอบ' };
   function sample(t, st) {
     const S = window.App.S, real = S.bills.filter(b => b.tpl === t.code).slice(-1)[0];
     if (E.useReal && real) return Object.assign(clone(real), { st: st || real.st });
@@ -355,7 +355,7 @@
     if (E.page >= t.pages.length) E.page = 0;
     const p = t.pages[E.page], els = p.same ? [] : p.els, el = els[E.sel];
     const labels = t.fields.map(f => f.label);
-    const ICON = { text: 'T', image: '🖼', fimage: '📷', fpattern: '⣿', duetbl: '▦', stripe: '▌', stamp: '⧄', line: '—', box: '▢' };
+    const ICON = { text: 'T', image: '🖼', fimage: '📷', fpattern: '⣿', table: '▦', duetbl: '▦', stripe: '▌', stamp: '⧄', line: '—', box: '▢' };
     const elName = e => e.t === 'text' ? (e.role === 'head' ? 'หัวบิล: ' : e.role === 'title' ? 'หัวเรื่อง: ' : '') + String(e.text || '').split('\n')[0] : e.t === 'stripe' ? 'แถบสี ' + (e.parts || []).map(x => x === '@แบบบิล' ? 'แบบบิล' : x === '@เลขบิล' ? 'เลขบิล' : x).join(' · ') : e.t === 'stamp' ? 'แถบคาด ' + ((e.status || []).join(', ') || String(e.text || '').split('\n')[0]) : ELN[e.t] + (e.field ? ' ' + e.field : '');
     body.innerHTML = '<div class="ecol">' +
       '<div class="panel ecside" style="width:240px"><h4>ชิ้นในแผ่น <span class="hint">(' + els.length + ')</span></h4>' +
@@ -420,7 +420,7 @@
   function addEl(t, p, k, body) {
     const firstOpt = t.fields.filter(f => f.type === 'select' || f.type === 'multi').map(f => f.label);
     if (k === 'image') { E.replaceImg = false; body.querySelector('#pimg').click(); return; }
-    const e = { text: { t: 'text', x: 6, y: 40, w: 60, text: 'ข้อความ', size: 9 }, duetbl: { t: 'duetbl', x: 6, y: 84, w: 85, h: 26, field: (t.fields.find(f => f.type === 'date') || {}).label || 'วันที่', step: 15, cols: 2, size: 8, title: 'วันครบกำหนดต่อดอก (ทุก 15 วัน)' }, fimage: { t: 'fimage', x: 6, y: 80, w: 40, h: 30, field: (t.fields.find(f => f.type === 'image' || f.type === 'signature') || {}).label || '', idx: 0 },
+    const e = { text: { t: 'text', x: 6, y: 40, w: 60, text: 'ข้อความ', size: 9 }, table: { t: 'table', x: 6, y: 80, w: 85, h: 40, rows: 6, size: 8, title: '', field: (t.fields.find(f => f.type === 'date') || {}).label || 'วันที่', step: 15, cols: [{ h: 'รอบที่', w: 1, k: 'n' }, { h: 'วันที่กำหนด', w: 2, k: 'due' }, { h: 'วันที่ชำระ', w: 2, k: '' }, { h: 'ผู้รับเงิน', w: 2, k: '' }] }, duetbl: { t: 'duetbl', x: 6, y: 84, w: 85, h: 26, field: (t.fields.find(f => f.type === 'date') || {}).label || 'วันที่', step: 15, cols: 2, size: 8, title: 'วันครบกำหนดต่อดอก (ทุก 15 วัน)' }, fimage: { t: 'fimage', x: 6, y: 80, w: 40, h: 30, field: (t.fields.find(f => f.type === 'image' || f.type === 'signature') || {}).label || '', idx: 0 },
       stripe: { t: 'stripe', side: 'r', thick: 8, parts: ['@แบบบิล'].concat(firstOpt.slice(0, 2)), label: true, x: 97, y: 0, w: 8, h: 148 },
       stamp: { t: 'stamp', status: [t.statuses.filter(s => s.done)[0] ? t.statuses.filter(s => s.done)[0].name : t.statuses[0].name], text: 'รับเครื่องแล้ว\n{วันเวลาสถานะ}', color: '#16a34a', op: 0.85, angle: -28, size: 16, x: 0, y: 72, w: 105, h: 18 },
       fpattern: { t: 'fpattern', x: 66, y: 60, w: 24, h: 24, field: (t.fields.find(f => f.type === 'passcode') || {}).label || '' },
@@ -522,6 +522,14 @@
     if (el.t === 'stamp') h += '<div class="f"><label>แสดงเมื่อสถานะเป็น</label><div class="chips">' + t.statuses.map(s => '<button class="chip sm' + ((el.status || []).indexOf(s.name) >= 0 ? ' on' : '') + '" data-sst="' + esc(s.name) + '">' + esc(s.name) + '</button>').join('') + '</div></div>' +
       '<div class="f"><label>ข้อความ (บรรทัดแรกตัวใหญ่)</label><textarea data-k="text" rows="3">' + esc(el.text) + '</textarea></div>' +
       col('color', 'สีแถบ', '#16a34a') + rng('op', 'ความเข้ม-ใส', 0.1, 1, 0.05, 0.85) + rng('angle', 'มุมเอียง', -60, 60, 1, -28, '°') + rng('size', 'ขนาดอักษร', 8, 30, 0.5, 16, ' pt') + rng('lh', 'ระยะห่างระหว่างบรรทัด', 1, 2.2, 0.05, 1.3, ' เท่า') + rng('y', 'ตำแหน่งแนวตั้ง', 10, 140, 0.5, 72, ' มม.');
+    if (el.t === 'table') { const CK = [['n', 'เลขรอบ 1,2,3…'], ['due', 'วันครบกำหนด'], ['', 'ว่าง (เว้นเขียน)'], ['txt', 'ข้อความ']];
+      h += '<div class="f"><label>หัวตาราง (ว่าง = ไม่มี)</label><input type="text" data-k="title" value="' + esc(el.title || '') + '"></div>' +
+        '<div class="grid2">' + num('rows', 'จำนวนแถว', 1, 1, 40) + num('size', 'ขนาดตัวอักษร (pt)', 0.5, 5, 20) + '</div>' +
+        '<div class="chips" style="margin-bottom:8px">' + chk('head', 'แถวหัวคอลัมน์', true) + '</div>' +
+        '<div class="f"><label>คอลัมน์ (หัวคอลัมน์ · ความกว้างเป็นส่วน · เนื้อหา)</label>' + (el.cols || []).map((c, i) => '<div class="tcol"><input type="text" data-tc="' + i + '" data-tk="h" value="' + esc(c.h || '') + '" placeholder="หัวคอลัมน์"><input type="number" data-tc="' + i + '" data-tk="w" min="0.5" step="0.5" value="' + (c.w || 1) + '" title="ความกว้าง (ส่วน)"><select data-tc="' + i + '" data-tk="k" style="grid-column:1/3;grid-row:2">' + CK.map(o => '<option value="' + o[0] + '"' + ((c.k || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select><button class="mv" data-tcm="' + i + '" data-d="-1" title="เลื่อนซ้าย">◀</button><button class="mv" data-tcm="' + i + '" data-d="1" title="เลื่อนขวา">▶</button><button class="mv" data-tcx="' + i + '" title="ลบคอลัมน์" style="color:#dc2626">✕</button>' + (c.k === 'txt' ? '<input type="text" data-tc="' + i + '" data-tk="v" value="' + esc(c.v || '') + '" placeholder="เช่น {ยอดจำนำ} ใช้ {รอบ} = เลขรอบ" style="grid-column:1/-1">' : '') + '</div>').join('') +
+        '<button class="btn sm" id="tcadd">+ เพิ่มคอลัมน์</button></div>';
+      if ((el.cols || []).some(c => c.k === 'due')) h += '<div class="grid2"><div class="f"><label>วันครบกำหนด นับจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'date').map(f => '<option' + ((el.field || 'วันที่') === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + num('step', 'บวกทีละ (วัน)', 1, 1, 365) + '</div>';
+      h += col('color', 'สีเส้น/ตัวอักษร', '#111111') + '<div class="hint">ความสูงแถว = ความสูงกรอบ ÷ จำนวนแถว (ลากมุมกรอบเพื่อขยาย) · วันครบกำหนดคิดตอนปริ้น ไม่บันทึก</div>'; }
     if (el.t === 'duetbl') h += '<div class="f"><label>นับจากวันที่ในหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'date').map(f => '<option' + ((el.field || 'วันที่') === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' +
       '<div class="grid2">' + num('step', 'บวกทีละ (วัน)', 1, 1, 365) + num('cols', 'จำนวนคอลัมน์', 1, 1, 4) + num('size', 'ขนาดตัวอักษร (pt)', 0.5, 5, 20) + '<div class="f"><label>คำนำหน้า</label><input type="text" data-k="label" value="' + esc(el.label || 'รอบที่') + '"></div></div>' +
       '<div class="f"><label>หัวตาราง (ว่าง = ไม่มี)</label><input type="text" data-k="title" value="' + esc(el.title || '') + '"></div>' + col('color', 'สี', '#111111') +
@@ -556,6 +564,10 @@
       to.forEach(q => { q.els = q.els || []; const same = q.els.findIndex(e => JSON.stringify(e) === JSON.stringify(el)); if (same < 0) q.els.push(clone(el)); });
       dirty(); drawPrint(document.getElementById('ebody'), t); toast('คัดลอกไป ' + to.map(q => q.name).join(', ') + ' แล้ว');
     });
+    box.querySelectorAll('[data-tc]').forEach(x => x.oninput = () => { const c = el.cols[+x.dataset.tc], k = x.dataset.tk; c[k] = k === 'w' ? (+x.value || 1) : x.value; upd(); if (k === 'k') refreshProps(); });
+    box.querySelectorAll('[data-tcx]').forEach(x => x.onclick = () => { el.cols.splice(+x.dataset.tcx, 1); upd(); refreshProps(); });
+    box.querySelectorAll('[data-tcm]').forEach(x => x.onclick = () => { const i = +x.dataset.tcm, j = i + +x.dataset.d; if (j < 0 || j >= el.cols.length) return; const [c] = el.cols.splice(i, 1); el.cols.splice(j, 0, c); upd(); refreshProps(); });
+    const tca = box.querySelector('#tcadd'); if (tca) tca.onclick = () => { (el.cols = el.cols || []).push({ h: 'คอลัมน์', w: 1, k: '' }); upd(); refreshProps(); };
     box.querySelectorAll('[data-dash]').forEach(x => x.onclick = () => { if (x.dataset.dash) el.dash = x.dataset.dash; else delete el.dash; upd(); refreshProps(); });
     box.querySelectorAll('[data-al]').forEach(x => x.onclick = () => { el.align = x.dataset.al; upd(); refreshProps(); });
     box.querySelectorAll('[data-nobg]').forEach(x => x.onclick = () => { delete el.bg; upd(); refreshProps(); });

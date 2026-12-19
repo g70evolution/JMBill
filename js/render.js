@@ -159,6 +159,29 @@
     } else if (el.t === 'box') {
       if (el.bg) { g.fillStyle = el.bg; g.fillRect(x, y, w, h); }
       g.strokeStyle = el.color || '#111'; g.lineWidth = (el.bw || 0.35) * k; dashOf(g, el, k); g.strokeRect(x, y, w, h);
+    } else if (el.t === 'table') { // ตาราง: หัวตาราง + หัวคอลัมน์ + rows แถว · คอลัมน์ k: 'n' รอบที่, 'due' วันครบกำหนด (วันที่ + step×รอบ), '' ว่างไว้เขียน, 'txt' ข้อความ (แทน {หัวข้อ} {รอบ})
+      const cols = (el.cols && el.cols.length ? el.cols : [{ h: '', w: 1, k: '' }]), rows = Math.max(1, el.rows || 5), size = (el.size || 8) * PT * k, col = el.color || '#111';
+      const f = tpl.fields.find(f => f.label === (el.field || 'วันที่')), base = new Date(((f && bill.v[f.id]) || bill.at || new Date().toISOString()).slice(0, 10) + 'T00:00:00'), step = Math.max(1, el.step || 15);
+      const nHead = (el.title ? 1 : 0) + (el.head === false ? 0 : 1), rh = h / (rows + nHead), sw = cols.reduce((a, c) => a + (+c.w || 1), 0);
+      g.strokeStyle = col; g.fillStyle = col; g.lineWidth = (el.bw || 0.2) * k; g.textBaseline = 'middle'; dashOf(g, el, k);
+      const fit = (txt, maxW) => { txt = String(txt); while (txt.length > 1 && g.measureText(txt).width > maxW) txt = txt.slice(0, -1); return txt; };
+      let yy = y;
+      if (el.title) { g.font = 'bold ' + size + 'px ' + FONT; g.textAlign = 'center'; g.strokeRect(x, yy, w, rh); g.fillText(fit(fill(tpl, bill, el.title), w - 2 * k), x + w / 2, yy + rh / 2); yy += rh; }
+      const xs = []; let ax = x; cols.forEach(c => { const cw = w * (+c.w || 1) / sw; xs.push([ax, cw]); ax += cw; });
+      if (el.head !== false) { g.font = 'bold ' + size + 'px ' + FONT; g.textAlign = 'center'; if (el.hbg) { g.fillStyle = el.hbg; g.fillRect(x, yy, w, rh); g.fillStyle = col; } cols.forEach((c, i) => { g.strokeRect(xs[i][0], yy, xs[i][1], rh); g.fillText(fit(c.h || '', xs[i][1] - 1.5 * k), xs[i][0] + xs[i][1] / 2, yy + rh / 2); }); yy += rh; }
+      const dfmt = d => d.getDate() + '/' + (d.getMonth() + 1) + '/' + String(d.getFullYear() + 543).slice(-2);
+      for (let r = 0; r < rows; r++) {
+        const n = (el.start || 1) + r;
+        cols.forEach((c, i) => {
+          g.strokeRect(xs[i][0], yy, xs[i][1], rh);
+          let txt = '';
+          if (c.k === 'n') txt = (c.pre || '') + n;
+          else if (c.k === 'due' && !isNaN(base)) { const d = new Date(base.getTime()); d.setDate(d.getDate() + step * n); txt = dfmt(d); }
+          else if (c.k === 'txt') txt = fill(tpl, bill, String(c.v || '').replace(/\{รอบ\}/g, n));
+          if (txt) { g.font = (c.b ? 'bold ' : '') + size + 'px ' + FONT; g.textAlign = c.a === 'l' ? 'left' : c.a === 'r' ? 'right' : 'center'; g.fillText(fit(txt, xs[i][1] - 1.5 * k), c.a === 'l' ? xs[i][0] + 1 * k : c.a === 'r' ? xs[i][0] + xs[i][1] - 1 * k : xs[i][0] + xs[i][1] / 2, yy + rh / 2); }
+        });
+        yy += rh;
+      }
     } else if (el.t === 'duetbl') { // ตารางวันครบกำหนด: บวกทีละ step วันจากวันที่ในหัวข้อ จนเต็มกรอบ (แสดงอย่างเดียว ไม่บันทึก)
       const f = tpl.fields.find(f => f.label === (el.field || 'วันที่')), base = new Date(((f && bill.v[f.id]) || bill.at || new Date().toISOString()).slice(0, 10) + 'T00:00:00');
       const size = (el.size || 8) * PT * k, rh = size * 1.75, cols = Math.max(1, el.cols || 2), step = Math.max(1, el.step || 15), col = el.color || '#111';

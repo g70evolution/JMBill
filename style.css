@@ -199,3 +199,4 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 .fpwrap{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;justify-content:center}.fpwrap .phone{margin:0;flex:0 0 auto}
 .fppr{flex:1;min-width:260px;max-width:420px;max-height:calc(100vh - 210px);overflow:auto}
 .fppcv{width:100%;height:auto;display:block;margin-bottom:10px;box-shadow:0 2px 8px rgba(0,0,0,.18);background:#fff}
+.tcol{display:grid;grid-template-columns:1fr 52px auto auto auto;border-bottom:1px dashed #e5e7eb;padding-bottom:4px;gap:4px;margin-bottom:4px;align-items:center}
