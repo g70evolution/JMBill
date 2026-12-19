@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.44';
+  const VERSION = 'v0.1.45';
   const NEED_SCRIPT = 'v0.1.44';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -636,28 +636,7 @@
     const b = atob(h.replace(/-/g, '+').replace(/_/g, '/').replace(/\s/g, '') + '==='.slice((h.length + 3) % 4));
     return JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))));
   }
-  function toIsoDate(x) {
-    x = String(x == null ? '' : x).trim(); let m;
-    if (/^\d{8}$/.test(x)) { let y = +x.slice(0, 4); if (y > 2400) y -= 543; return y + '-' + x.slice(4, 6) + '-' + x.slice(6, 8); }   // 25691219 (พ.ศ. แบบแอปหลัก)
-    if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(x))) { let y = +m[3]; if (y < 100) y += 2500; if (y > 2400) y -= 543; return y + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); }
-    if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(x))) { let y = +m[1]; if (y > 2400) y -= 543; return y + '-' + m[2] + '-' + m[3]; }
-    return x;
-  }
-  function pmBill(t, d) {
-    const raw = d.v || {}, v = {};
-    t.fields.forEach(f => {
-      let x = raw[f.label];
-      if (f.type === 'model' && raw['ยี่ห้อ'] != null && raw['รุ่น'] != null && (x == null || x === raw['ยี่ห้อ'] || x === raw['รุ่น'])) x = (String(raw['ยี่ห้อ'] || '') + ' ' + String(raw['รุ่น'] || '')).trim();   // แอปหลักส่ง ยี่ห้อ/รุ่น แยก แต่แม่แบบใช้ช่อง ยี่ห้อ-รุ่น ช่องเดียว
-      if (x == null || x === '') return;
-      if (f.type === 'date') x = toIsoDate(x);
-      else if (f.type === 'multi') x = Array.isArray(x) ? x : String(x).split(/\s*,\s*/).filter(Boolean);
-      else if (f.type === 'money' || f.type === 'number') x = String(x).replace(/,/g, '');
-      else if (Array.isArray(x)) x = x.join(', ');
-      v[f.id] = x;
-    });
-    const at = d.at && !isNaN(new Date(d.at)) ? new Date(d.at).toISOString() : new Date().toISOString(), s0 = (t.statuses[0] || {}).name || '';
-    return { no: String(d.no || raw['เลขที่สัญญา'] || ''), tpl: t.code, at, sat: at, by: String(d.by || raw['ผู้บันทึก'] || ''), st: s0, done: false, ref: '', v, img: {}, log: [] };
-  }
+  const pmBill = (t, d) => R.fromRaw(t, d);   // ย้ายไปไว้ใน render.js ให้แอปหลักใช้ร่วม
   async function printMode(code) {
     document.body.classList.add('pm');
     const m = $('main'); if (m) m.innerHTML = '<div class="empty">กำลังเตรียมบิลจากแอปหลัก…</div>';

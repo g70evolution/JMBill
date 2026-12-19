@@ -330,5 +330,28 @@
   }
   function openPdf(blob) { const url = URL.createObjectURL(blob), w = window.open(url, '_blank'); if (!w) location.href = url; setTimeout(() => URL.revokeObjectURL(url), 60000); }
 
-  window.BillRender = { calcVal, noColor, parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
+  function toIsoDate(x) {
+    x = String(x == null ? '' : x).trim(); let m;
+    if (/^\d{8}$/.test(x)) { let y = +x.slice(0, 4); if (y > 2400) y -= 543; return y + '-' + x.slice(4, 6) + '-' + x.slice(6, 8); }   // 25691219 (พ.ศ. แบบแอปหลัก)
+    if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(x))) { let y = +m[3]; if (y < 100) y += 2500; if (y > 2400) y -= 543; return y + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); }
+    if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(x))) { let y = +m[1]; if (y > 2400) y -= 543; return y + '-' + m[2] + '-' + m[3]; }
+    return x;
+  }
+  // ข้อมูลตามชื่อหัวข้อ (เช่นจากแอปหลัก) → บิลสำหรับวาด · d = { no, at, by, v: { 'ชื่อหัวข้อ': ค่า } } · แอปหลักใช้ฟังก์ชันนี้ด้วย
+  function fromRaw(t, d) {
+    const raw = d.v || {}, v = {};
+    t.fields.forEach(f => {
+      let x = raw[f.label];
+      if (f.type === 'model' && raw['ยี่ห้อ'] != null && raw['รุ่น'] != null && (x == null || x === raw['ยี่ห้อ'] || x === raw['รุ่น'])) x = (String(raw['ยี่ห้อ'] || '') + ' ' + String(raw['รุ่น'] || '')).trim();   // แอปหลักส่ง ยี่ห้อ/รุ่น แยก แต่แม่แบบใช้ช่อง ยี่ห้อ-รุ่น ช่องเดียว
+      if (x == null || x === '') return;
+      if (f.type === 'date') x = toIsoDate(x);
+      else if (f.type === 'multi') x = Array.isArray(x) ? x : String(x).split(/\s*,\s*/).filter(Boolean);
+      else if (f.type === 'money' || f.type === 'number') x = String(x).replace(/,/g, '');
+      else if (Array.isArray(x)) x = x.join(', ');
+      v[f.id] = x;
+    });
+    const at = d.at && !isNaN(new Date(d.at)) ? new Date(d.at).toISOString() : new Date().toISOString(), s0 = (t.statuses[0] || {}).name || '';
+    return { no: String(d.no || raw['เลขที่สัญญา'] || ''), tpl: t.code, at, sat: at, by: String(d.by || raw['ผู้บันทึก'] || ''), st: s0, done: false, ref: '', v, img: {}, log: [] };
+  }
+  window.BillRender = { fromRaw, toIsoDate, calcVal, noColor, parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
 })();
