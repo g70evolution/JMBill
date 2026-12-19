@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.29';
+  const VERSION = 'v0.1.30';
   const NEED_SCRIPT = 'v0.1.21';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -58,6 +58,7 @@
   async function boot() {
     $('ver').textContent = VERSION; if (window.API.DEMO) $('demo').hidden = false;
     try { const c = JSON.parse(localStorage.getItem('jmb.cache') || 'null'); if (c && c.tpls) { S.tpls = c.tpls; S.bills = c.bills || []; S.since = c.since; S.loaded = true; } } catch (e) {}
+    const pm = new URLSearchParams(location.search).get('print'); if (pm) { printMode(pm.toUpperCase()); return; }
     bindChrome(); draw();
     await qLoad();
     await reload();
@@ -502,8 +503,51 @@
     for (let i = 0; i < need.length; i += 6) { try { (await API.call('files', { ids: need.slice(i, i + 6) })).forEach(x => { if (x.data) FILES[x.id] = x.data; }); } catch (e) { toast('โหลดรูปไม่สำเร็จ'); } }
   }
 
+  // ---------- โหมดปริ้นอย่างเดียว (เปิดจากแอปหลัก) ----------
+  // ลิงก์: index.html?print=B#<base64url ของ JSON แบบ UTF-8> หรือ #<JSON ที่ encodeURIComponent>
+  // JSON: { no: 'P-000123', at: ISO, by: 'ชื่อผู้บันทึก', v: { 'ชื่อหัวข้อในแม่แบบ': ค่า, ... } } · ไม่บันทึกบิล ไม่ส่งเข้าชีท
+  function decodeHash(h) {
+    h = String(h || '').replace(/^#/, '').replace(/^d=/, ''); if (!h) throw new Error('ไม่มีข้อมูลบิลในลิงก์');
+    if (/^(\{|%7B)/i.test(h)) return JSON.parse(decodeURIComponent(h));
+    const b = atob(h.replace(/-/g, '+').replace(/_/g, '/').replace(/\s/g, '') + '==='.slice((h.length + 3) % 4));
+    return JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))));
+  }
+  function toIsoDate(x) {
+    x = String(x == null ? '' : x).trim(); let m;
+    if (/^\d{8}$/.test(x)) { let y = +x.slice(0, 4); if (y > 2400) y -= 543; return y + '-' + x.slice(4, 6) + '-' + x.slice(6, 8); }   // 25691219 (พ.ศ. แบบแอปหลัก)
+    if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(x))) { let y = +m[3]; if (y < 100) y += 2500; if (y > 2400) y -= 543; return y + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); }
+    if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(x))) { let y = +m[1]; if (y > 2400) y -= 543; return y + '-' + m[2] + '-' + m[3]; }
+    return x;
+  }
+  function pmBill(t, d) {
+    const raw = d.v || {}, v = {};
+    t.fields.forEach(f => {
+      let x = raw[f.label]; if (x == null || x === '') return;
+      if (f.type === 'date') x = toIsoDate(x);
+      else if (f.type === 'multi') x = Array.isArray(x) ? x : String(x).split(/\s*,\s*/).filter(Boolean);
+      else if (f.type === 'money' || f.type === 'number') x = String(x).replace(/,/g, '');
+      else if (Array.isArray(x)) x = x.join(', ');
+      v[f.id] = x;
+    });
+    const at = d.at && !isNaN(new Date(d.at)) ? new Date(d.at).toISOString() : new Date().toISOString(), s0 = (t.statuses[0] || {}).name || '';
+    return { no: String(d.no || raw['เลขที่สัญญา'] || ''), tpl: t.code, at, sat: at, by: String(d.by || raw['ผู้บันทึก'] || ''), st: s0, done: false, ref: '', v, img: {}, log: [] };
+  }
+  async function printMode(code) {
+    document.body.classList.add('pm');
+    const m = $('main'); if (m) m.innerHTML = '<div class="empty">กำลังเตรียมบิลจากแอปหลัก…</div>';
+    let d; try { d = decodeHash(location.hash); } catch (e) { if (m) m.innerHTML = '<div class="empty">ลิงก์ปริ้นไม่ถูกต้อง: ' + esc(e.message) + '</div>'; return; }
+    const show = () => { const t = tpl(code); if (!t) return false; document.querySelectorAll('.ov').forEach(close); const b = pmBill(t, d); $('ttl').textContent = 'ปริ้นบิล' + t.name; if (m) { m.innerHTML = '<div class="empty">บิล' + esc(t.name) + ' ' + esc(b.no) + ' จากแอปหลัก<br><br><button class="btn g" id="pmre">🖨 เปิดหน้าปริ้นอีกครั้ง</button></div>'; $('pmre').onclick = show; } preview(b, t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id), { done: () => { try { window.close(); } catch (e) {} } }); return t.updated || '1'; };
+    let shown = show();
+    try { // ดึงแม่แบบล่าสุด ถ้าแก้หลังจากที่จำไว้ ให้วาดใหม่
+      const r = await API.call('init'); const old = tpl(code); S.tpls = r.tpls; S.bills = r.bills; S.since = r.since; saveCache();
+      const nt = tpl(code); if (!nt) { if (m) m.innerHTML = '<div class="empty">ไม่พบแม่แบบ ' + esc(code) + '</div>'; return; }
+      if (!shown || (old && old.updated !== nt.updated)) shown = show();
+    } catch (e) { if (!shown && m) m.innerHTML = '<div class="empty">โหลดแม่แบบไม่สำเร็จ: ' + esc(e.message) + '</div>'; }
+  }
+
   // ---------- ดูตัวอย่าง + ปริ้น ----------
-  async function preview(b, pageIds) {
+  async function preview(b, pageIds, opt) {
+    opt = opt || {};
     const t = tpl(b.tpl), pages = t.pages;
     let sel = new Set(pageIds && pageIds.length ? pageIds : pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id));
     const o = ov('<h3>บิล ' + esc(b.no) + ' <button class="x" data-close>✕</button></h3><div class="row pvbar"><button class="btn" data-close>ปิด</button><button class="btn g" id="prn" disabled>🖨 ปริ้น</button></div><div class="pgchips">' + pages.map(p => '<button class="chip sm' + (sel.has(p.id) ? ' on' : '') + '" data-p="' + p.id + '">' + esc(p.name) + '</button>').join('') +
@@ -518,7 +562,7 @@
     const show = () => { pv.innerHTML = ''; pages.filter(p => sel.has(p.id)).forEach(p => pv.appendChild(canv[p.id])); if (!sel.size) pv.innerHTML = '<div class="empty">เลือกแผ่นที่จะปริ้น</div>'; btn.disabled = !sel.size; btn.textContent = '🖨 ปริ้น ' + sel.size + ' แผ่น'; };
     o.querySelectorAll('[data-p]').forEach(c => c.onclick = () => { const id = c.dataset.p; sel.has(id) ? sel.delete(id) : sel.add(id); c.classList.toggle('on', sel.has(id)); show(); });
     show();
-    btn.onclick = () => { R.print(pages.filter(p => sel.has(p.id)).map(p => canv[p.id]), b.no, cfg.PRINT); setTimeout(() => close(o), 400); };   // สั่งปริ้นแล้วปิดหน้านี้เอง
+    btn.onclick = () => { R.print(pages.filter(p => sel.has(p.id)).map(p => canv[p.id]), b.no, cfg.PRINT); setTimeout(() => { close(o); if (opt.done) opt.done(); }, 400); };   // สั่งปริ้นแล้วปิดหน้านี้เอง
   }
 
   // ---------- จัดการบิล ----------

@@ -115,6 +115,8 @@
     body.innerHTML = '<div class="panel" style="max-width:520px"><div class="grid2"><div class="f"><label>ตัวอักษร</label><input type="text" value="' + t.code + '" disabled></div><div class="f"><label>สีของแบบบิล (แถบสี/ป้าย)</label><input type="color" id="gc" value="' + esc(t.color || '#ea580c') + '"></div></div>' +
       '<div class="f"><label>ชื่อแบบบิล</label><input type="text" id="gn" value="' + esc(t.name) + '"></div>' +
       '<label class="chip" style="margin-bottom:10px"><input type="checkbox" id="gm"' + (t.manage ? ' checked' : '') + '> แสดงในหน้า "จัดการบิล"</label>' +
+      '<label class="chip" style="margin-bottom:6px"><input type="checkbox" id="gmp"' + (t.mainPrint ? ' checked' : '') + '> ปริ้นจากแอปหลักได้ (ใช้แม่แบบนี้)</label>' +
+      (t.mainPrint ? '<div class="f"><label>หัวข้อที่แอปหลักส่งมาได้ (คั่นด้วย ,)</label><input type="text" id="gmpf" value="' + esc((t.mainPrint.fields || []).join(', ')) + '"><div class="hint">หัวข้อนอกจากนี้จะว่างเมื่อปริ้นจากแอปหลัก หน้าปริ้นจะขึ้น ⚠ ที่ชิ้นที่ใช้ช่องเหล่านั้น · "เลขที่สัญญา" ใช้เป็นเลขบิล "ผู้บันทึก" ใช้เป็นผู้ออกบิล</div></div>' : '') +
       '<div class="hint">เลขบิล: JMB' + t.code + 'ปีเดือน-ลำดับ เช่น JMB' + t.code + '6912-001 (นับใหม่ทุกเดือน แยกแต่ละแบบ)</div>' +
       (t.updated ? '<div class="hint">แก้ล่าสุด ' + esc(R.thDateTime(t.updated)) + '</div>' : '') +
       ((window.BILL_DEFAULTS || []).some(d => d.code === t.code) ? '<div style="margin-top:16px"><button class="btn sm" id="greset">↺ ใช้แม่แบบเริ่มต้นของ ' + t.code + '</button> <span class="hint">แทนที่ฟอร์ม/สถานะ/หน้าปริ้นทั้งหมดของแบบนี้ (กดบันทึกถึงจะมีผล)</span></div>' : '') +
@@ -122,11 +124,13 @@
     body.querySelector('#gc').oninput = e => { t.color = e.target.value; dirty(); };
     body.querySelector('#gn').oninput = e => { t.name = e.target.value.trim(); dirty(); };
     body.querySelector('#gm').onchange = e => { t.manage = e.target.checked; dirty(); };
+    body.querySelector('#gmp').onchange = e => { if (e.target.checked) t.mainPrint = { fields: MAIN_DEF.slice() }; else delete t.mainPrint; dirty(); drawGen(body, t); };
+    const gmpf = body.querySelector('#gmpf'); if (gmpf) gmpf.oninput = () => { t.mainPrint.fields = gmpf.value.split(',').map(x => x.trim()).filter(Boolean); dirty(); };
     const gr = body.querySelector('#greset');
     if (gr) gr.onclick = () => {
       if (!confirm('แทนที่แม่แบบ ' + t.code + ' ด้วยแม่แบบเริ่มต้น? (ฟอร์ม สถานะ หน้าปริ้น การส่งแอปหลัก) กดย้อนกลับได้ถ้ายังไม่บันทึก')) return;
       const d = clone(window.BILL_DEFAULTS.find(x => x.code === t.code));
-      ['fields', 'statuses', 'pages', 'sync', 'name', 'color', 'manage'].forEach(k => { t[k] = d[k]; });
+      ['fields', 'statuses', 'pages', 'sync', 'name', 'color', 'manage', 'mainPrint'].forEach(k => { t[k] = d[k]; });
       E.sel = -1; E.page = 0; dirty(); draw(); toast('ใช้แม่แบบเริ่มต้นแล้ว ตรวจดูแล้วกดบันทึก');
     };
     body.querySelector('#gdel').onclick = async () => {
@@ -317,6 +321,15 @@
     const now = new Date().toISOString(), s0 = st || t.statuses[0].name;
     return { no: 'JMB' + t.code + '6912-001', tpl: t.code, at: now, sat: now, by: S.user || 'ผู้ใช้', st: s0, v, img: {}, log: [{ at: now, from: '', to: s0, by: S.user || 'ผู้ใช้' }] };
   }
+  // ปริ้นจากแอปหลัก: หัวข้อที่แอปหลักส่งมาได้ (ชื่อหัวข้อ) · ช่องอื่นจะว่างเมื่อปริ้นจากแอปหลัก
+  const MAIN_DEF = ['เลขที่สัญญา', 'วันที่', 'ชื่อ', 'นามสกุล', 'เลขบัตรประชาชน', 'เบอร์โทร', 'ยี่ห้อ', 'รุ่น', 'ตำหนิ', 'ยอดจำนำ', 'หมายเหตุ', 'ผู้บันทึก'];
+  function mainMiss(t, e) {
+    if (!t.mainPrint || !e) return [];
+    const ok = t.mainPrint.fields || [], labels = t.fields.map(f => f.label), refs = [];
+    String((e.t === 'text' || e.t === 'stamp') ? e.text || '' : '').replace(/\{([^{}|]+)(?:\|[^{}]*)?\}/g, (m, k) => { refs.push(k.trim()); return m; });
+    if (e.field) refs.push(e.field); if (e.ifField) refs.push(e.ifField); if (e.ifPaid) refs.push(e.ifPaid); (e.parts || []).forEach(x => refs.push(x));
+    return [...new Set(refs.filter(k => labels.indexOf(k) >= 0 && ok.indexOf(k) < 0))];
+  }
   function drawPrint(body, t) {
     if (E.page >= t.pages.length) E.page = 0;
     const p = t.pages[E.page], els = p.same ? [] : p.els, el = els[E.sel];
@@ -326,7 +339,7 @@
     body.innerHTML = '<div class="ecol">' +
       '<div class="panel ecside" style="width:240px"><h4>ชิ้นในแผ่น <span class="hint">(' + els.length + ')</span></h4>' +
         (p.same ? '<div class="hint">แผ่นนี้ใช้แบบเดียวกับแผ่น "' + esc((t.pages.find(q => q.id === p.same) || {}).name || '') + '" แก้ที่แผ่นนั้น</div>' :
-        els.map((e, i) => '<div class="lyr' + (i === E.sel ? ' on' : '') + '" data-el="' + i + '"><span class="ic">' + ICON[e.t] + '</span><span class="nm">' + esc(elName(e)) + '</span></div>').join('') || '<div class="hint">ยังไม่มีชิ้น กดเพิ่มจากแถบด้านบน</div>') +
+        els.map((e, i) => '<div class="lyr' + (i === E.sel ? ' on' : '') + '" data-el="' + i + '"><span class="ic">' + ICON[e.t] + '</span><span class="nm">' + esc(elName(e)) + '</span>' + (mainMiss(t, e).length ? '<span title="มีช่องที่แอปหลักส่งมาไม่ได้" style="color:#dc2626">⚠</span>' : '') + '</div>').join('') || '<div class="hint">ยังไม่มีชิ้น กดเพิ่มจากแถบด้านบน</div>') +
       '</div>' +
       '<div class="panel" style="flex:1;background:#d9dee6;min-width:0">' +
         '<div class="ptabs">' + t.pages.map((q, i) => '<button class="ptab' + (i === E.page ? ' on' : '') + '" data-pg="' + i + '">' + esc(q.name) + ((q.at || []).indexOf('@issue') >= 0 ? ' <small>ออกบิล</small>' : '') + '</button>').join('') +
@@ -469,6 +482,7 @@
     const col = (k, label, def) => '<div class="f"><label>' + label + '</label><input type="color" data-k="' + k + '" value="' + esc(el[k] || def) + '"></div>';
     const rng = (k, label, min, max, step, def, unit) => '<div class="f"><label>' + label + ' <b id="rv_' + k + '">' + (el[k] == null ? def : el[k]) + (unit || '') + '</b></label><input type="range" data-r="' + k + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + (el[k] == null ? def : el[k]) + '"></div>';
     let h = '<h4>ชิ้นที่เลือก: ' + ELN[el.t] + '</h4>';
+    { const mm = mainMiss(t, el); if (mm.length) h += '<div class="mwarn">⚠ ช่องนี้ส่งจากแอปหลักไม่ได้: <b>' + esc(mm.join(', ')) + '</b><br>ปริ้นจากแอปหลักจะเว้นว่าง (ปริ้นจากแอปบิลแสดงปกติ)</div>'; }
     if (el.t === 'text') h += '<div class="f"><label>ข้อความ (Enter = ขึ้นบรรทัด)</label><textarea data-k="text" rows="4">' + esc(el.text) + '</textarea></div>' + phChips + '<div class="grid2">' + num('size', 'ขนาดอักษร (pt)', 0.5, 4, 40) + '<div></div></div>' + rng('lh', 'ระยะห่างระหว่างบรรทัด', 0.9, 2.5, 0.05, 1.35, ' เท่า') +
       '<div class="f"><label>ตัวอักษรในกล่อง</label><div class="chips">' + chk('bold', 'ตัวหนา') + chk('border', 'กรอบ') + ['l', 'c', 'r'].map(a => '<button class="chip sm' + ((el.align || 'l') === a ? ' on' : '') + '" data-al="' + a + '">' + { l: '⫷ ซ้าย', c: '☰ กลาง', r: '⫸ ขวา' }[a] + '</button>').join('') + '</div></div>' +
       '<div class="grid2">' + col('color', 'สีตัวอักษร', '#111111') + '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div></div>' +

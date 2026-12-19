@@ -187,3 +187,5 @@ input[type=range]{width:100%;accent-color:var(--c)}
 .stwrap .stage{margin:0 auto}
 .calcv{padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:10px;background:#f8fafc;font-weight:700;font-size:17px}
 .calcv.paid{border-color:#16a34a;background:#f0fdf4;color:#15803d}
+.mwarn{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:6px 8px;font-size:12.5px;margin-bottom:8px}
+body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
