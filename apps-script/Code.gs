@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.50';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.53';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -42,7 +42,7 @@ function doPost(e) {
 }
 // ===== รหัสเข้าใช้ 2 ชั้น (ค่าอยู่ใน Script Properties ไม่อยู่ในโค้ด) =====
 // ชั้น 1 ADMIN_PIN: แอดมินใส่ให้ครั้งเดียวต่อเครื่อง → dev token (ใช้ได้ตลอด)
-// ชั้น 2 MEMBER_PIN: สมาชิกใส่เองวันละครั้ง → ses token หมดอายุเที่ยงคืน (เวลาไทย) ผูกกับเครื่องนั้น
+// ชั้น 2 MEMBER_PIN + ชื่อสมาชิก (ต้องอยู่ใน MEMBERS คั่นด้วย , หรือเว้นวรรค): สมาชิกใส่เองวันละครั้ง → ses token หมดอายุเที่ยงคืน (เวลาไทย) ผูกกับเครื่องและชื่อ
 // ลายเซ็น HMAC ด้วย TOKEN_SECRET (สร้างเองครั้งแรก) + รหัส → เปลี่ยนรหัสชั้นไหน = token ชั้นนั้นทุกเครื่องใช้ไม่ได้ · ลบ TOKEN_SECRET = ทุกเครื่องเริ่มใหม่
 function pinKey_(name) {
   const P = PropertiesService.getScriptProperties(), pin = s_(P.getProperty(name));
@@ -52,7 +52,7 @@ function pinKey_(name) {
 }
 function tokSig_(v, k) { return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(v, k)).replace(/=+$/, ''); }
 function devId_(tok) { const p = String(tok || '').split('.'); return p.length === 2 && p[0].length > 20 && tokSig_('D' + p[0], pinKey_('ADMIN_PIN').k) === p[1] ? p[0] : ''; }
-function sesOk_(ses, dev) { const p = String(ses || '').split('.'); return p.length === 2 && +p[0] > Date.now() && tokSig_('S' + p[0] + dev, pinKey_('MEMBER_PIN').k) === p[1]; }
+function sesOk_(ses, dev) { const p = String(ses || '').split('.'); return p.length === 3 && +p[0] > Date.now() && tokSig_('S' + p[0] + dev + p[1], pinKey_('MEMBER_PIN').k) === p[2]; }   // ses = หมดอายุ.ชื่อ(base64url).ลายเซ็น
 function authCheck_(d) { const dev = devId_(d.tok); if (!dev) throw new Error('NEED_ADMIN'); if (!sesOk_(d.ses, dev)) throw new Error('NEED_MEMBER'); }
 function pinTry_(name, pin) {
   const c = CacheService.getScriptCache(), ck = 'fail.' + name, n = +c.get(ck) || 0, K = pinKey_(name);
@@ -63,9 +63,12 @@ function pinTry_(name, pin) {
 function login_(d) {
   if (d.step === 'admin') { const k = pinTry_('ADMIN_PIN', d.pin), id = Utilities.getUuid(); return { tok: id + '.' + tokSig_('D' + id, k) }; }
   const dev = devId_(d.tok); if (!dev) throw new Error('NEED_ADMIN');
-  const k = pinTry_('MEMBER_PIN', d.pin), day = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  const mem = s_(PropertiesService.getScriptProperties().getProperty('MEMBERS')).split(/[,\s]+/).filter(Boolean), name = s_(d.name);
+  if (!mem.length) throw new Error('ยังไม่ได้ตั้งรายชื่อสมาชิก (Script Properties: MEMBERS)');
+  if (mem.indexOf(name) < 0) throw new Error(name ? 'ไม่มีชื่อ "' + name + '" ในรายชื่อสมาชิก' : 'ใส่ชื่อผู้ใช้');
+  const k = pinTry_('MEMBER_PIN', d.pin), day = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), nb = Utilities.base64EncodeWebSafe(Utilities.newBlob(name).getBytes()).replace(/=+$/, '');
   const exp = String(new Date(day + 'T00:00:00+07:00').getTime() + 864e5);   // เที่ยงคืนนี้ เวลาไทย
-  return { ses: exp + '.' + tokSig_('S' + exp + dev, k) };
+  return { ses: exp + '.' + nb + '.' + tokSig_('S' + exp + dev + nb, k), name: name };
 }
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 

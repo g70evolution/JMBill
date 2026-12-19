@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.52';
-  const NEED_SCRIPT = 'v0.1.50';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.53';
+  const NEED_SCRIPT = 'v0.1.53';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -65,7 +65,7 @@
     bindChrome(); draw();
     await qLoad();
     await reload();
-    if (!S.user) askUser();
+    if (!S.user && window.API.DEMO) askUser();   // ใช้จริง: ชื่อมาจากหน้าเข้าใช้งาน
   }
   function vnum(v) { return String(v || '').replace(/[^\d.]/g, '').split('.').reduce((a, x) => a * 1000 + (+x || 0), 0); }
   function showVer(sv) {
@@ -106,8 +106,9 @@
     const done = () => { bg.remove(); m.remove(); };
     bg.onclick = done; document.body.append(bg, m);
     m.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { done(); if (S.cur !== b.dataset.c) { S.cur = b.dataset.c; localStorage.setItem('jmb.cur', S.cur); form = null; draw(); } });
-    m.querySelector('[data-u]').onclick = () => { done(); askUser(); };
+    m.querySelector('[data-u]').onclick = () => { done(); if (window.API.DEMO) { askUser(); return; } if (confirm('เปลี่ยนผู้ใช้? ต้องใส่ชื่อและรหัสใหม่')) { localStorage.removeItem('jmb.ses'); location.reload(); } };   // ใช้จริง: เปลี่ยนผู้ใช้ = ออกแล้วเข้าใหม่
   }
+  window.addEventListener('jmb-user', e => { S.user = e.detail; draw(); });   // เข้าใช้งานสำเร็จ → ชื่อผู้ออกบิล
   function askUser() {
     const o = ov('<h3>ชื่อผู้ใช้</h3><div class="hint">ชื่อนี้จะขึ้นเป็น "ผู้ออกบิล" และอยู่ในประวัติสถานะ (จำไว้ในเครื่องนี้)</div><div class="f" style="margin-top:8px"><input type="text" id="un" value="' + esc(S.user) + '" placeholder="เช่น ภพ"></div><button class="btn p" id="unok" style="width:100%">ตกลง</button>');
     const i = o.querySelector('#un'); setTimeout(() => i.focus(), 50);
@@ -554,7 +555,7 @@
     $('clr').onclick = () => { if (!editing && !confirm('ล้างข้อมูลที่กรอก?')) return; form = null; drawIssue(m); };
     if ($('cancelEdit')) $('cancelEdit').onclick = () => { form = null; drawIssue(m); };
     $('sv').onclick = async () => {
-      if (!S.user) { askUser(); return; }
+      if (!S.user) { if (window.API.DEMO) askUser(); else { localStorage.removeItem('jmb.ses'); location.reload(); } return; }
       if (!validate(root, t, form, editing ? list.filter(f => f.at.indexOf('@issue') >= 0) : list)) return;
       applyCalc(t, form.v, form.bill ? form.bill.v : null);
       const no = !editing && rsvGet(t.code);
