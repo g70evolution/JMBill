@@ -108,6 +108,8 @@
     });
     return parts;
   }
+  // แบบเส้น: el.dash = 'dash' (ประ) | 'dot' (จุดไข่ปลา) | ว่าง = ทึบ
+  function dashOf(g, el, k) { const lw = g.lineWidth; if (el.dash === 'dash') { g.lineCap = 'butt'; g.setLineDash([Math.max(1.5 * k, lw * 4), Math.max(1 * k, lw * 2.5)]); } else if (el.dash === 'dot') { g.lineCap = 'round'; g.setLineDash([0.01, Math.max(0.9 * k, lw * 2.2)]); } else g.setLineDash([]); }
   function showFor(el, bill, tpl) {
     if (el.ifPaid && tpl) { const f = tpl.fields.find(f => f.label === el.ifPaid && f.type === 'calc'); const x = f ? calcVal(tpl, f, bill.v) : ''; if (x === '' || x > 0) return false; }
     if (el.ifField && tpl) { const f = tpl.fields.find(f => f.label === el.ifField); if (!f || isEmpty(f, bill.v[f.id])) return false; }
@@ -151,11 +153,12 @@
       bnd.h = hh / k;
     } else if (el.t === 'line') {
       g.strokeStyle = el.color || '#111'; g.lineWidth = (el.bw || 0.3) * k;
+      dashOf(g, el, k);
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + w, y); g.stroke();
       bnd = { x: el.x, y: el.y - 1, w: el.w || 10, h: 2 };
     } else if (el.t === 'box') {
       if (el.bg) { g.fillStyle = el.bg; g.fillRect(x, y, w, h); }
-      g.strokeStyle = el.color || '#111'; g.lineWidth = (el.bw || 0.35) * k; g.strokeRect(x, y, w, h);
+      g.strokeStyle = el.color || '#111'; g.lineWidth = (el.bw || 0.35) * k; dashOf(g, el, k); g.strokeRect(x, y, w, h);
     } else if (el.t === 'fpattern') {
       const f = tpl.fields.find(f => f.label === el.field), pc = parsePass(f ? bill.v[f.id] : ''), side = Math.min(w, h);
       g.strokeStyle = '#999'; g.lineWidth = 0.2 * k; if (el.border !== false) g.strokeRect(x, y, w, h);
