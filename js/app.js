@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.47';
-  const NEED_SCRIPT = 'v0.1.44';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.48';
+  const NEED_SCRIPT = 'v0.1.48';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -306,6 +306,10 @@
     return out.sort((a, b) => b.w - a.w || b.u[10] - a.u[10]).slice(0, 5).map(x => x.u);
   }
   const outer = box => box.parentNode && box.parentNode.classList.contains('frow') ? box.parentNode : box;   // หัวข้อที่อยู่บรรทัดเดียวกัน: แทรกต่อท้ายทั้งแถว
+  function custFindIdc(q) { // เลขบัตรตรงบางส่วน (4 ตัวขึ้นไป) · ขึ้นต้นตรงมาก่อน แล้วใหม่สุดก่อน · สูงสุด 5
+    if (q.length < 4) return [];
+    return PAWN.c.filter(u => u[12] && u[12].indexOf(q) >= 0).sort((a, b) => (b[12].indexOf(q) === 0) - (a[12].indexOf(q) === 0) || b[10] - a[10]).slice(0, 5);
+  }
   const custById = cid => PAWN.c.find(u => u[0] === cid);
   const pdt = d => d ? (d % 100) + '/' + (Math.floor(d / 100) % 100) + '/' + String(Math.floor(d / 10000)).slice(-2) : '';
   const maskTel = s => { const d = String(s || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-xxxx' : ''; };
@@ -325,7 +329,7 @@
     loadPawnRef();
     if (root._pawn !== st) {   // ผูกครั้งเดียวต่อฟอร์ม (ช่องที่วาดใหม่ยังใช้ได้เพราะฟังที่ root)
       root._pawn = st;
-      const ids = [c.name, c.sur].filter(Boolean).map(x => 'f_' + x.id);
+      const ids = [c.name, c.sur, c.idc].filter(Boolean).map(x => 'f_' + x.id);
       root.addEventListener('input', e => { if (root._pawn !== st) return; if (ids.indexOf(e.target.id) >= 0) { if (st.pc && !st.pcLock) st.pc = ''; pawnBox(root, t, st); custDrop(root, t, st, e.target); } else pawnPrice(root, t, st); });
       root.addEventListener('click', e => { if (root._pawn === st) setTimeout(() => pawnPrice(root, t, st), 0); });
       root.addEventListener('focusout', e => { if (ids.indexOf(e.target.id) >= 0) setTimeout(() => { const d = root.querySelector('.cdrop'); if (d && !d.contains(document.activeElement) && ids.indexOf((document.activeElement || {}).id) < 0) d.remove(); }, 250); });
@@ -341,9 +345,10 @@
   }
   function custDrop(root, t, st, inp) {
     const c = pawnCfg(t), old = root.querySelector('.cdrop'); if (old) old.remove();
-    const qn = pawnGet(st, c.name), qs = pawnGet(st, c.sur), L = custFind(qn, qs); if (!L.length) return;
+    const byId = c.idc && inp.id === 'f_' + c.idc.id, qi = byId ? String(inp.value).replace(/\D/g, '') : '';   // พิมพ์เลขบัตร 4 ตัวขึ้นไป = ค้นจากเลขบัตร
+    const qn = byId ? '' : pawnGet(st, c.name), qs = byId ? '' : pawnGet(st, c.sur), L = byId ? custFindIdc(qi) : custFind(qn, qs); if (!L.length) return;
     const d = document.createElement('div'); d.className = 'cdrop';
-    d.innerHTML = L.map(u => '<button type="button" data-cid="' + esc(u[0]) + '"><b>' + hl(u[1], qn) + ' ' + hl(u[2], qs) + '</b><small>' + [maskTel(u[3]), 'จำนำ ' + u[6] + ' ครั้ง', u[8] ? '<span class="bad">หลุด ' + u[8] + '</span>' : '', u[4] ? '<span class="bad">⚠ Blacklist</span>' : '', u[11][0] ? 'ล่าสุด ' + esc((u[11][0][0] + ' ' + u[11][0][1]).trim()) + ' (' + pdt(u[11][0][3]) + ')' : ''].filter(Boolean).join(' · ') + '</small></button>').join('');
+    d.innerHTML = L.map(u => '<button type="button" data-cid="' + esc(u[0]) + '"><b>' + hl(u[1], qn) + ' ' + hl(u[2], qs) + '</b><small>' + [byId ? '🪪 ' + hl(u[12] || '', qi) : '', maskTel(u[3]), 'จำนำ ' + u[6] + ' ครั้ง', u[8] ? '<span class="bad">หลุด ' + u[8] + '</span>' : '', u[4] ? '<span class="bad">⚠ Blacklist</span>' : '', u[11][0] ? 'ล่าสุด ' + esc((u[11][0][0] + ' ' + u[11][0][1]).trim()) + ' (' + pdt(u[11][0][3]) + ')' : ''].filter(Boolean).join(' · ') + '</small></button>').join('');
     d.onmousedown = e => e.preventDefault();   // ไม่ให้ช่องชื่อหลุดโฟกัสก่อนจิ้ม
     d.onclick = e => { const b = e.target.closest('[data-cid]'); if (b) { d.remove(); custPick(root, t, st, b.dataset.cid, true); } };
     outer(inp.closest('[data-f]')).after(d);
@@ -351,7 +356,7 @@
   // เลือกลูกค้า: fill = กรอกชื่อ/สกุล/เบอร์ทันที แล้วดึงเลขบัตรตามมา · จากบัตร (fill=false) แสดงกล่องอย่างเดียว
   async function custPick(root, t, st, cid, fill) {
     const c = pawnCfg(t), u = custById(cid); st.pc = cid; st.pcLock = 1;
-    if (fill && u) { pawnSet(root, t, st, c.name, u[1]); pawnSet(root, t, st, c.sur, u[2]); if (u[3]) pawnSet(root, t, st, c.tel, u[3]); }
+    if (fill && u) { pawnSet(root, t, st, c.name, u[1]); pawnSet(root, t, st, c.sur, u[2]); if (u[3]) pawnSet(root, t, st, c.tel, u[3]); if (u[12]) pawnSet(root, t, st, c.idc, u[12]); }
     st.pcLock = 0; pawnBox(root, t, st); refreshReq(root, t, st, t.fields);
     if (fill && c.idc) { try { const r = await API.call('custGet', { cid }); if (r && st.pc === cid) { if (r.idc && !pawnGet(st, c.idc)) pawnSet(root, t, st, c.idc, r.idc); if (r.tel && !pawnGet(st, c.tel)) pawnSet(root, t, st, c.tel, r.tel); } } catch (e) {} }
   }
