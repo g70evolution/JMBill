@@ -14,10 +14,13 @@
   function seqOf(no) { const m = /-(\d+)$/.exec(String(no || '')); return m ? +m[1] : 0; }
   function noColor(no) { const n = seqOf(no); if (!n) return '#9ca3af'; return 'hsl(' + Math.round((n * 137.508) % 360) + ',' + (62 + (n % 3) * 10) + '%,' + [40, 30, 50][n % 3] + '%)'; }
   // ช่องคำนวณ เช่น ค้างจ่าย = (ราคาจริง หรือ ราคาประเมิน) - มัดจำ · f.calc = { base: [id ที่ใช้ค่าแรกที่มี], minus: [id ที่หักออก] }
-  function calcVal(t, f, v) {
-    const c = f.calc || {}, num = x => { const n = Number(String(x == null ? '' : x).replace(/,/g, '')); return x === '' || x == null || isNaN(n) ? null : n; };
-    const bid = (c.base || []).find(id => num(v[id]) != null); if (bid == null) return '';
-    return num(v[bid]) - (c.minus || []).reduce((a, id) => a + (num(v[id]) || 0), 0);
+  // c.pct = คิดเป็น % ของยอดหลัก (เช่น ค่าต่อสัญญา 10%) · c.plus = บวกเพิ่ม · ช่องที่อ้างเป็นช่องคำนวณก็ได้
+  function calcVal(t, f, v, depth) {
+    const c = f.calc || {}, d = (depth || 0) + 1;
+    const num = id => { const g = d < 5 && t.fields.find(x => x.id === id && x.type === 'calc'); const x = g ? calcVal(t, g, v, d) : v[id]; const n = Number(String(x == null ? '' : x).replace(/,/g, '')); return x === '' || x == null || isNaN(n) ? null : n; };
+    const bid = (c.base || []).find(id => num(id) != null); if (bid == null) return '';
+    const r = num(bid) * (+c.pct ? +c.pct / 100 : 1) + (c.plus || []).reduce((a, id) => a + (num(id) || 0), 0) - (c.minus || []).reduce((a, id) => a + (num(id) || 0), 0);
+    return Math.round(r * 100) / 100;
   }
   function splitModel(v) { v = String(v || '').trim(); const i = v.indexOf(' '); return i < 0 ? { b: '', m: v } : { b: v.slice(0, i), m: v.slice(i + 1).trim() }; }
   function money(x) { const n = Number(String(x).replace(/,/g, '')); return isNaN(n) || x === '' || x == null ? String(x || '') : n.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
@@ -38,6 +41,7 @@
       case 'เงิน': return money(x);
       case 'วันที่': return thDate(x);
       case 'วันที่ย่อ': return thDate(x, 1);
+      case 'ว/ด/ป': { const d = new Date(String(x).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? x : d.getDate() + '/' + (d.getMonth() + 1) + '/' + String(d.getFullYear() + 543).slice(-2); }
       case 'ปิดกลาง': { const d = x.replace(/\D/g, ''); return d.length >= 9 ? d.slice(0, 3) + '-xxx-' + d.slice(-4) : x; }
       case '4ท้าย': return x.replace(/\s/g, '').slice(-4);
       case '7ท้าย': return '...' + x.replace(/\s/g, '').slice(-7);
@@ -208,7 +212,7 @@
         g.fillStyle = '#fff'; g.font = 'bold ' + s * 0.2 + 'px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; const p0 = P(seq[0]); if (seq.length) g.fillText('1', p0[0], p0[1] + s * 0.01);
       } else if (pc.c) {
         // ตัวเลข/ตัวอักษร: ไม่มีกรอบ แสดง "รหัส : 1234"
-        const txt = 'รหัส : ' + pc.c; let fs = 3.6 * k; g.font = 'bold ' + fs + 'px ' + FONT; const tw = g.measureText(txt).width; if (tw > w) { fs *= w / tw; g.font = 'bold ' + fs + 'px ' + FONT; }
+        const txt = (el.pre == null ? 'รหัส : ' : el.pre) + pc.c; let fs = 3.6 * k; g.font = 'bold ' + fs + 'px ' + FONT; const tw = g.measureText(txt).width; if (tw > w) { fs *= w / tw; g.font = 'bold ' + fs + 'px ' + FONT; }
         g.fillStyle = el.color || '#111'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(txt, x, y);
       } else { // ไม่มีรหัส = จุดว่าง 9 จุด ให้ลูกค้าวาดลงกระดาษเองได้
         const s = side / 3, ox = x + (w - side) / 2, oy = y + (h - side) / 2;

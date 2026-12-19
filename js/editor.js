@@ -6,7 +6,7 @@
   const uid = p => (p || 'f') + Math.random().toString(36).slice(2, 8);
   const TYPES = [['text', 'ข้อความสั้น'], ['textarea', 'ข้อความยาว'], ['number', 'ตัวเลข'], ['money', 'จำนวนเงิน'], ['phone', 'เบอร์โทร'], ['date', 'วันที่'], ['select', 'ตัวเลือกเดียว'], ['multi', 'หลายตัวเลือก'], ['image', 'รูปภาพ'], ['signature', 'ลายเซ็น'], ['imei', 'IMEI'], ['passcode', 'รหัสปลดล็อก'], ['model', 'ยี่ห้อ-รุ่น'], ['check', 'ติ้กเลือก'], ['calc', 'คำนวณ (เช่น ค้างจ่าย)']];
   const TNAME = Object.fromEntries(TYPES);
-  const FMTS = ['', 'เงิน', 'วันที่', 'วันที่ย่อ', 'ปิดกลาง', '4ท้าย', '7ท้าย', 'ตัวใหญ่'];
+  const FMTS = ['', 'เงิน', 'วันที่', 'วันที่ย่อ', 'ว/ด/ป', 'ปิดกลาง', '4ท้าย', '7ท้าย', 'ตัวใหญ่'];
   const SPECIAL = ['เลขบิล', 'วันที่ออกบิล', 'เวลาออกบิล', 'ผู้ออกบิล', 'สถานะ', 'วันเวลาสถานะ', 'ผู้เปลี่ยนสถานะ', 'แบบบิล'];
   const SYNC_KEYS = {
     pawn: ['ชื่อ', 'นามสกุล', 'เลขบัตรประชาชน', 'เบอร์โทร', 'ยี่ห้อ', 'รุ่น', 'ตำหนิ', 'ยอดจำนำ', 'หมายเหตุ'],
@@ -223,8 +223,10 @@
         (f.type === 'money' ? '<div class="grid2"><div class="f"><label>ราคาแนะนำจากรุ่น</label><select id="psm"><option value="">ไม่ใช้ราคาแนะนำ</option>' + others.filter(x => x.type === 'model').map(x => '<option value="' + x.id + '"' + (f.sug && f.sug.m === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div>' +
           '<div class="f"><label>+ อาการจากหัวข้อ</label><select id="pss">' + others.filter(x => x.type === 'multi' || x.type === 'select').map(x => '<option value="' + x.id + '"' + (f.sug && f.sug.s === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div></div>' +
           '<div class="hint" style="margin:-4px 0 8px">ดึงราคาจากชีทสรุปค่าซ่อม (ราคาที่ใช้บ่อย) หลายอาการจะรวมกัน พนักงานกด − / + ปรับทีละ 100 ได้ · ชื่ออาการในตัวเลือกต้องตรงกับชื่ออาการในแอปซ่อมหลัก</div>' : '') +
-        (f.type === 'calc' ? (() => { const nums = others.filter(x => x.type === 'money' || x.type === 'number'), c = f.calc = f.calc || { base: [], minus: [] };
+        (f.type === 'calc' ? (() => { const nums = others.filter(x => x.type === 'money' || x.type === 'number' || x.type === 'calc'), c = f.calc = f.calc || { base: [], minus: [] }; c.plus = c.plus || [];
           return '<div class="f"><label>ยอดหลัก (ใช้ช่องแรกที่มีค่า เรียงตามที่กด)</label><div class="chips">' + nums.map(x => '<button class="chip sm' + (c.base.indexOf(x.id) >= 0 ? ' on' : '') + '" data-cb="' + x.id + '">' + (c.base.indexOf(x.id) >= 0 ? (c.base.indexOf(x.id) + 1) + '. ' : '') + esc(x.label) + '</button>').join('') + '</div></div>' +
+            '<div class="f"><label>คิดเป็น % ของยอดหลัก (ว่าง = เต็มจำนวน)</label><input type="number" id="pcpct" min="0" step="any" value="' + (c.pct || '') + '" placeholder="เช่น 10"></div>' +
+            '<div class="f"><label>บวกเพิ่ม</label><div class="chips">' + nums.map(x => '<button class="chip sm' + (c.plus.indexOf(x.id) >= 0 ? ' on' : '') + '" data-cp="' + x.id + '">+ ' + esc(x.label) + '</button>').join('') + '</div></div>' +
             '<div class="f"><label>หักออก</label><div class="chips">' + nums.map(x => '<button class="chip sm' + (c.minus.indexOf(x.id) >= 0 ? ' on' : '') + '" data-cm="' + x.id + '">− ' + esc(x.label) + '</button>').join('') + '</div></div>' +
             '<div class="hint" style="margin:-4px 0 8px">ตัวอย่าง ค้างจ่าย: ยอดหลัก 1. ราคาจริง 2. ราคาประเมิน · หักออก มัดจำ → ถ้ายังไม่มีราคาจริงจะใช้ราคาประเมิน · ช่องนี้กรอกเองไม่ได้ คำนวณให้และบันทึกลงชีท</div>'; })() : '') +
         (f.type === 'check' ? '<div class="f"><label>ข้อความข้างช่องติ้ก</label><input type="text" id="phint" value="' + esc(f.hint || '') + '" placeholder="ใช่"></div><div class="hint" style="margin:-4px 0 8px">ติ้กแล้วเก็บในชีทเป็น "ใช่" · ในหน้าปริ้นใช้ข้อความที่ตั้ง "แสดงเมื่อหัวข้อนี้มีค่า" เพื่อโชว์เฉพาะตอนติ้ก</div>' : '') +
@@ -279,6 +281,8 @@
       const sugUpd = () => { const m = $q('#psm').value, x = $q('#pss').value; f.sug = m && x ? { m, s: x } : undefined; };
       if ($q('#psm')) { $q('#psm').onchange = sugUpd; $q('#pss').onchange = sugUpd; }
       box.querySelectorAll('[data-cb]').forEach(b => b.onclick = () => { const a = f.calc.base, i = a.indexOf(b.dataset.cb); i >= 0 ? a.splice(i, 1) : a.push(b.dataset.cb); render(); });
+      box.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => { const a = f.calc.plus, i = a.indexOf(b.dataset.cp); i >= 0 ? a.splice(i, 1) : a.push(b.dataset.cp); render(); });
+      if ($q('#pcpct')) $q('#pcpct').oninput = e => { const n = +e.target.value; if (n > 0) f.calc.pct = n; else delete f.calc.pct; };
       box.querySelectorAll('[data-cm]').forEach(b => b.onclick = () => { const a = f.calc.minus, i = a.indexOf(b.dataset.cm); i >= 0 ? a.splice(i, 1) : a.push(b.dataset.cm); render(); });
       if ($q('#phint')) $q('#phint').oninput = e => { f.hint = e.target.value.trim() || undefined; };
       $q('#pok').onclick = () => {
@@ -349,7 +353,7 @@
     const ok = t.mainPrint.fields || [], labels = t.fields.map(f => f.label), refs = [];
     String((e.t === 'text' || e.t === 'stamp') ? e.text || '' : '').replace(/\{([^{}|]+)(?:\|[^{}]*)?\}/g, (m, k) => { refs.push(k.trim()); return m; });
     if (e.field) refs.push(e.field); if (e.ifField) refs.push(e.ifField); if (e.ifPaid) refs.push(e.ifPaid); (e.parts || []).forEach(x => refs.push(x));
-    return [...new Set(refs.filter(k => labels.indexOf(k) >= 0 && ok.indexOf(k) < 0))];
+    return [...new Set(refs.filter(k => labels.indexOf(k) >= 0 && ok.indexOf(k) < 0 && (t.fields.find(f => f.label === k) || {}).type !== 'calc'))];
   }
   function drawPrint(body, t) {
     if (E.page >= t.pages.length) E.page = 0;
@@ -534,7 +538,7 @@
       '<div class="grid2">' + num('step', 'บวกทีละ (วัน)', 1, 1, 365) + num('cols', 'จำนวนคอลัมน์', 1, 1, 4) + num('size', 'ขนาดตัวอักษร (pt)', 0.5, 5, 20) + '<div class="f"><label>คำนำหน้า</label><input type="text" data-k="label" value="' + esc(el.label || 'รอบที่') + '"></div></div>' +
       '<div class="f"><label>หัวตาราง (ว่าง = ไม่มี)</label><input type="text" data-k="title" value="' + esc(el.title || '') + '"></div>' + col('color', 'สี', '#111111') +
       '<div class="hint">จำนวนรอบเพิ่มเองตามความสูงกรอบ (ลากขยายได้) · ใช้แสดงอย่างเดียว ไม่บันทึก · ปริ้นจากแอปหลักก็คำนวณจากวันที่ได้</div>';
-    if (el.t === 'fpattern') h += '<div class="f"><label>รหัสจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'passcode').map(f => '<option' + (el.field === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + col('color', 'สีเส้น', '#111111') + '<div class="chips" style="margin-bottom:8px">' + chk('border', 'กรอบ', true) + chk('hideEmpty', 'ซ่อนเมื่อไม่มีรหัส', true) + '</div><div class="hint">รหัสตัวเลข/ตัวอักษร = พิมพ์เป็นข้อความ · ไม่มีรหัสและไม่ติ้กซ่อน = จุดว่าง 9 จุด ให้ลูกค้าวาดเอง</div>';
+    if (el.t === 'fpattern') h += '<div class="f"><label>รหัสจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'passcode').map(f => '<option' + (el.field === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + col('color', 'สีเส้น', '#111111') + '<div class="chips" style="margin-bottom:8px">' + chk('border', 'กรอบ', true) + chk('hideEmpty', 'ซ่อนเมื่อไม่มีรหัส', true) + '</div><div class="f"><label>คำนำหน้ารหัสตัวเลข/ตัวอักษร</label><input type="text" data-k="pre" value="' + esc(el.pre == null ? 'รหัส : ' : el.pre) + '"></div><div class="hint">รหัสตัวเลข/ตัวอักษร = พิมพ์เป็นข้อความ · ไม่มีรหัสและไม่ติ้กซ่อน = จุดว่าง 9 จุด ให้ลูกค้าวาดเอง</div>';
     if (el.t === 'line' || el.t === 'box') h += col('color', 'สีเส้น', '#111111') + '<div class="f"><label>แบบเส้น</label><div class="chips">' + [['', '━ ทึบ'], ['dash', '╍ ประ'], ['dot', '┈ จุดไข่ปลา']].map(d => '<button class="chip sm' + ((el.dash || '') === d[0] ? ' on' : '') + '" data-dash="' + d[0] + '">' + d[1] + '</button>').join('') + '</div></div>' + num('bw', 'ความหนาเส้น (มม.)', 0.05, 0.1, 3) + (el.t === 'box' ? '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div>' : '');
     if (el.t !== 'stripe' && el.t !== 'stamp') h += '<div class="f"><label>จัดตำแหน่งบนกระดาษ</label><div class="algn">' +
       [['l', '⇤', 'ชิดซ้าย'], ['c', '↔', 'กลาง'], ['r', '⇥', 'ชิดขวา'], ['fw', '⟷', 'เต็มกว้าง'], ['t', '⤒', 'ชิดบน'], ['m', '↕', 'กลางตั้ง'], ['b', '⤓', 'ชิดล่าง'], ['ct', '✛', 'กลางหน้า']].map(a => '<button class="ab" data-pos="' + a[0] + '" title="' + a[2] + '"><b>' + a[1] + '</b>' + a[2] + '</button>').join('') + '</div><div class="hint">เว้นขอบ 6 มม. และหลบแถบสีให้เอง</div></div>';

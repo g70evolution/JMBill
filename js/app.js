@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.39';
+  const VERSION = 'v0.1.40';
   const NEED_SCRIPT = 'v0.1.32';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -299,7 +299,7 @@
     });
   }
   function refreshCalc(root, t, st) {
-    t.fields.filter(f => f.type === 'calc').forEach(f => { const el = root.querySelector('#f_' + f.id); if (!el) return; const x = R.calcVal(t, f, Object.assign({}, st.bill ? st.bill.v : {}, st.v)); el.textContent = x === '' ? '-' : x <= 0 ? '✓ จ่ายแล้ว' + (x < 0 ? ' (เกิน ' + R.money(-x) + ' บาท)' : '') : R.money(x) + ' บาท'; el.classList.toggle('paid', x !== '' && x <= 0); });
+    t.fields.filter(f => f.type === 'calc').forEach(f => { const el = root.querySelector('#f_' + f.id); if (!el) return; const x = R.calcVal(t, f, Object.assign({}, st.bill ? st.bill.v : {}, st.v)); el.textContent = x === '' ? '-' : x <= 0 && (f.calc.minus || []).length ? '✓ จ่ายแล้ว' + (x < 0 ? ' (เกิน ' + R.money(-x) + ' บาท)' : '') : R.money(x) + ' บาท'; el.classList.toggle('paid', x !== '' && x <= 0 && (f.calc.minus || []).length > 0); });
   }
   // แสดงช่องตามเงื่อนไข f.showIf = { f: id, op: 'has'|'eq'|'ne', v }
   function showOk(t, f, v) {
