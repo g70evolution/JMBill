@@ -24,7 +24,7 @@
       F('a_pass', 'รหัสหน้าจอ', 'passcode'),
       F('a_sym', 'อาการที่ต้องการซ่อม', 'multi', { opts: clone(SYMS), other: true, req: true }),
       F('a_flaw', 'ตำหนิ/อาการเสียอื่น', 'multi', { opts: clone(FLAWS), other: true }),
-      F('a_est', 'ราคาประเมิน', 'money'),
+      F('a_est', 'ราคาประเมิน', 'money', { sug: { m: 'a_mdl', s: 'a_sym' } }),
       F('a_dep', 'มัดจำ', 'money'),
       F('a_take', 'ลูกค้านำเครื่องกลับไปใช้ก่อน', 'check', { hint: 'ใช่ ลูกค้านำเครื่องกลับไปก่อน (ร้านสั่งอะไหล่ ของมาแล้วแจ้งลูกค้า)' }),
       F('a_bf', 'รูปก่อนซ่อม', 'image', { abbr: 'BF', max: 2 }),

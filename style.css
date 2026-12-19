@@ -143,3 +143,6 @@ input[type=range]{width:100%;accent-color:var(--c)}
 .mchips .chips{margin-bottom:4px}.mchips .chip small{color:#888;font-size:11px}
 .ckrow{display:flex;align-items:center;gap:10px;border:1px solid #cfd5df;border-radius:10px;padding:10px 12px;background:#fff;font-size:15px}
 .ckrow input{width:22px;height:22px;flex:none}
+.mny{display:grid;grid-template-columns:48px 1fr 48px;gap:6px}
+.mny .pm{border:1px solid #cfd5df;background:#fff;border-radius:10px;font-size:22px;line-height:1;color:#333}
+.mny .pm:active{background:#eef2f7}

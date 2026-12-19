@@ -1,10 +1,11 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.5';   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.6';   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const S = { tpls: [], bills: [], cur: localStorage.getItem('jmb.cur') || 'A', view: 'issue', user: localStorage.getItem('jmb.user') || '', since: '', loaded: false };
+  let PRICES = {}; try { PRICES = JSON.parse(localStorage.getItem('jmb.prices') || '{}'); } catch (e) {}
   let MODELS = []; try { MODELS = JSON.parse(localStorage.getItem('jmb.models') || '[]'); } catch (e) {}
   const FILES = {};      // id -> dataURL (รูปที่โหลดมาแล้ว)
   const IMGCACHE = {};   // src -> Image สำหรับตัววาด
@@ -67,6 +68,7 @@
     } catch (e) { S.loaded = true; draw(); toast('โหลดข้อมูลไม่สำเร็จ: ' + e.message, 4000); }
   }
   async function loadModels() {
+    if (S.tpls.some(t => t.fields.some(f => f.sug))) API.call('prices').then(p => { if (p && typeof p === 'object') { PRICES = p; localStorage.setItem('jmb.prices', JSON.stringify(p)); document.querySelectorAll('.mchips').forEach(x => { const i = x.parentNode.querySelector('.mm'); if (i) i.dispatchEvent(new Event('input')); }); } }).catch(() => {});
     if (!S.tpls.some(t => t.fields.some(f => f.type === 'model'))) return;
     try { const m = await API.call('models'); if (Array.isArray(m)) { MODELS = m; localStorage.setItem('jmb.models', JSON.stringify(m)); document.querySelectorAll('.mchips').forEach(x => { const i = x.parentNode.querySelector('.mm'); if (i) i.dispatchEvent(new Event('input')); }); } } catch (e) {}
   }
@@ -136,7 +138,8 @@
       if (bill) { if (bill.v[f.id] != null) v[f.id] = JSON.parse(JSON.stringify(bill.v[f.id])); if (bill.img[f.id]) img[f.id] = bill.img[f.id].map(id => ({ id })); }
       else if (f.at.indexOf('@issue') >= 0) { const d = defVal(f); if (d) v[f.id] = f.type === 'multi' ? [d] : d; }
     });
-    return { tpl: t.code, bill, v, img };
+    const man = {}; if (bill) t.fields.forEach(f => { if (f.sug && v[f.id] != null && v[f.id] !== '') man[f.id] = 1; });
+    return { tpl: t.code, bill, v, img, man };
   }
   function fieldsFor(t, stage) { return t.fields.filter(f => stage === '*' ? true : f.at.indexOf(stage) >= 0); }
   function remembered(t, f) { const s = new Set(); S.bills.filter(b => b.tpl === t.code).slice(-400).forEach(b => { const x = b.v[f.id]; if (x && typeof x === 'string') s.add(x); }); return [...s].slice(-60); }
@@ -147,12 +150,13 @@
     switch (f.type) {
       case 'textarea': h += '<textarea id="' + id + '">' + esc(val) + '</textarea>'; break;
       case 'date': h += '<input type="date" id="' + id + '" value="' + esc(val) + '"' + (f.lock ? ' disabled' : '') + '>'; break;
-      case 'money': case 'number': h += '<input type="text" inputmode="decimal" id="' + id + '" value="' + esc(f.type === 'money' && val !== '' ? R.money(val) : val) + '">'; break;
+      case 'money': h += '<div class="mny"><button type="button" class="pm" data-step="-100">−</button><input type="text" inputmode="decimal" id="' + id + '" value="' + esc(val !== '' ? R.money(val) : val) + '"><button type="button" class="pm" data-step="100">+</button></div><div class="hint psug" hidden></div>'; break;
+      case 'number': h += '<input type="text" inputmode="decimal" id="' + id + '" value="' + esc(val) + '">'; break;
       case 'phone': h += '<input type="tel" inputmode="tel" id="' + id + '" value="' + esc(val) + '" placeholder="0xx-xxx-xxxx">'; break;
       case 'imei': h += '<input type="text" inputmode="numeric" id="' + id + '" value="' + esc(val) + '">'; break;
       case 'select': case 'multi': {
         const sel = [].concat(val || []), opts = (f.opts || []).map(o => o.v), extra = sel.filter(x => opts.indexOf(x) < 0);
-        h += '<div class="chips">' + (f.opts || []).map(o => '<button type="button" class="chip' + (sel.indexOf(o.v) >= 0 ? ' on' : '') + '" data-o="' + esc(o.v) + '"><span class="dot" style="background:' + esc(o.c || R.hashColor(o.v)) + '"></span>' + esc(o.v) + '</button>').join('') + '</div>';
+        h += '<div class="chips">' + (f.opts || []).map(o => '<button type="button" class="chip' + (sel.indexOf(o.v) >= 0 ? ' on' : '') + '" data-o="' + esc(o.v) + '">' + esc(o.v) + '</button>').join('') + '</div>';
         if (f.other) h += '<input type="text" class="other in" id="' + id + '" placeholder="' + (f.type === 'multi' ? 'อื่นๆ (คั่นด้วย ,)' : 'อื่นๆ พิมพ์เอง') + '" value="' + esc(extra.join(', ')) + '"' + (f.remember ? ' list="dl_' + f.id + '"' : '') + '>';
         break;
       }
@@ -210,7 +214,7 @@
         const pcl = box.querySelector('.pcl'); if (pcl) pcl.onclick = () => { st.v[f.id] = 'วาด: '; rerenderField(root, t, st, list, f); };
       } else if (f.type === 'model') {
         const ib = box.querySelector('.mb'), im = box.querySelector('.mm');
-        const upd = () => { readField(box, f, st); modelChips(box, f, st); };
+        const upd = () => { readField(box, f, st); modelChips(box, f, st); priceSug(root, t, st, list); };
         ib.oninput = () => { st.mOpen = false; upd(); }; im.oninput = upd;
         ib.onblur = () => { ib.value = ib.value.trim().toUpperCase(); readField(box, f, st); };
         im.onblur = () => { im.value = im.value.trim().toUpperCase(); readField(box, f, st); };
@@ -227,6 +231,8 @@
         sigPad(box.querySelector('.sig'), d => { st.img[f.id] = d ? [{ data: d }] : (st.bill && st.bill.img[f.id] ? st.bill.img[f.id].map(id => ({ id })) : []); });
       } else if (inp) {
         inp.oninput = () => readField(box, f, st);
+        if (f.type === 'money') box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const n = Math.max(0, (+inp.value.replace(/,/g, '') || 0) + +b.dataset.step); inp.value = R.money(n); readField(box, f, st); (st.man = st.man || {})[f.id] = 1; priceSug(root, t, st, list); });
+        if (f.type === 'money' && f.sug) inp.addEventListener('input', () => { (st.man = st.man || {})[f.id] = inp.value.trim() !== ''; priceSug(root, t, st, list); });
         if (f.type === 'money') inp.onblur = () => { if (inp.value.trim() !== '' && !isNaN(+inp.value.replace(/,/g, ''))) inp.value = R.money(inp.value.replace(/,/g, '')); };
         if (f.type === 'phone') inp.onblur = () => { const d = inp.value.replace(/\D/g, ''); if (d.length === 10) inp.value = d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6); readField(box, f, st); };
       }
@@ -248,7 +254,30 @@
     } else if (inp) { let x = inp.value.trim(); if (f.type === 'money' || f.type === 'number') x = x.replace(/,/g, ''); st.v[f.id] = x; }
   }
   function isReq(f, st) { if (f.req) return true; if (f.reqIf) { const x = st.v[f.reqIf.f]; return [].concat(x || []).indexOf(f.reqIf.v) >= 0; } return false; }
-  function refreshReq(root, t, st, list) { list.forEach(f => { if (!f.reqIf) return; const l = root.querySelector('[data-f="' + f.id + '"] > label'); if (l) l.innerHTML = esc(f.label) + (isReq(f, st) ? ' <i>*</i>' : ' <span class="hint">(ไม่บังคับ)</span>'); }); }
+  // ราคาแนะนำ: รุ่น + อาการ → ราคาจากชีทสรุปค่าซ่อม (หลายอาการ = รวมกัน) · กรอกให้เองถ้ายังไม่ได้แก้มือ
+  const mkey = (b, m) => (String(b || '') + String(m || '')).toUpperCase().replace(/[\s\-_.()/]+/g, '');
+  function priceCalc(t, st, f) {
+    const mf = t.fields.find(x => x.id === f.sug.m), sf = t.fields.find(x => x.id === f.sug.s); if (!mf || !sf) return null;
+    const p = modelParts(st, mf); if (!p.b || !p.m) return null;
+    const syms = [].concat(st.v[sf.id] || []).filter(Boolean); if (!syms.length) return null;
+    const row = PRICES[mkey(p.b, p.m)] || {}, keys = Object.keys(row), parts = [];
+    syms.forEach(s => { const u = s.toUpperCase().replace(/\s/g, ''); const k = keys.find(k => k.toUpperCase().replace(/\s/g, '') === u) || keys.find(k => k.toUpperCase().replace(/\s/g, '').indexOf(u) >= 0); parts.push([s, k ? row[k] : null]); });
+    return { parts, sum: parts.reduce((a, x) => a + (x[1] || 0), 0), miss: parts.filter(x => x[1] == null).map(x => x[0]) };
+  }
+  function priceSug(root, t, st, list) {
+    (list || []).filter(f => f.type === 'money' && f.sug).forEach(f => {
+      const box = root.querySelector('[data-f="' + f.id + '"]'); if (!box) return;
+      const inp = box.querySelector('#f_' + f.id), hint = box.querySelector('.psug'), r = priceCalc(t, st, f);
+      if (!r) { hint.hidden = true; return; }
+      const man = st.man && st.man[f.id];
+      if (!man && r.sum) { inp.value = R.money(r.sum); readField(box, f, st); }
+      hint.hidden = false;
+      hint.innerHTML = (r.sum ? 'ราคาแนะนำ ' + r.parts.filter(x => x[1] != null).map(x => esc(x[0]) + ' ' + R.money(x[1])).join(' + ') + (r.parts.length > 1 ? ' = <b>' + R.money(r.sum) + '</b>' : '') : 'ไม่มีราคาแนะนำของรุ่นนี้') +
+        (r.miss.length && r.sum ? ' · ไม่มีราคา: ' + esc(r.miss.join(', ')) : '') + (man && r.sum && +st.v[f.id] !== r.sum ? ' <button type="button" class="btn sm psu">ใช้ราคาแนะนำ</button>' : '');
+      const b = hint.querySelector('.psu'); if (b) b.onclick = () => { st.man[f.id] = 0; priceSug(root, t, st, list); };
+    });
+  }
+  function refreshReq(root, t, st, list) { priceSug(root, t, st, list); list.forEach(f => { if (!f.reqIf) return; const l = root.querySelector('[data-f="' + f.id + '"] > label'); if (l) l.innerHTML = esc(f.label) + (isReq(f, st) ? ' <i>*</i>' : ' <span class="hint">(ไม่บังคับ)</span>'); }); }
   function validate(root, t, st, list) {
     let bad = null;
     list.forEach(f => {
@@ -276,7 +305,7 @@
     const p = modelParts(st, f), B = p.b.toUpperCase(), M = p.m.toUpperCase(), cnt = {};
     MODELS.forEach(r => { const b = String(r[0]).toUpperCase(); cnt[b] = (cnt[b] || 0) + (+r[2] || 0); });
     (f.opts || []).forEach(o => { const b = String(o.v).toUpperCase(); if (cnt[b] == null) cnt[b] = 0; });
-    const chip = (attr, txt, n, c) => '<button type="button" class="chip sm" ' + attr + '>' + (c ? '<span class="dot" style="background:' + esc(c) + '"></span>' : '') + esc(txt) + (n ? ' <small>' + n + '</small>' : '') + '</button>';
+    const chip = (attr, txt, n, c) => '<button type="button" class="chip sm" ' + attr + '>' + esc(txt) + (n ? ' <small>' + n + '</small>' : '') + '</button>';
     let h = '';
     if (!B || !cnt.hasOwnProperty(B)) {
       const bs = Object.keys(cnt).filter(b => !B || b.indexOf(B) === 0).sort((a, b) => cnt[b] - cnt[a] || (a < b ? -1 : 1)).slice(0, 16);

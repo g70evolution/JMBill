@@ -61,6 +61,7 @@
       D.tpls = D.tpls.filter(x => x.code !== d.tpl.code).concat([d.tpl]).sort((a, b) => a.code < b.code ? -1 : 1); put(D); return d.tpl;
     },
     tplDel: d => { if (PIN && d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); const D = db(); D.tpls = D.tpls.filter(x => x.code !== d.code); put(D); return true; },
+    prices: () => ({ APPLEIPHONE11: { 'จอ': 1500, 'แบต': 900 }, APPLEIPHONE13: { 'จอ': 2500, 'แบต': 1200, 'ตูดชาร์จ': 800 }, VIVOY36: { 'จอ': 1300 } }),
     models: () => [['APPLE', 'IPHONE 11', 30], ['APPLE', 'IPHONE 13', 25], ['APPLE', 'IPHONE 12', 20], ['SAMSUNG', 'A54', 12], ['SAMSUNG', 'A14', 9], ['OPPO', 'A58', 10], ['OPPO', 'RENO 8', 6], ['VIVO', 'Y36', 15], ['VIVO', 'Y17', 8], ['XIAOMI', 'REDMI NOTE 12', 9], ['REALME', 'C55', 5]],
     checkPin: d => { if (PIN && d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
     files: d => { const D = db(); return (d.ids || []).map(id => ({ id, data: D.files[id] })); }

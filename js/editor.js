@@ -177,6 +177,9 @@
           '<div class="row"><button class="btn sm" id="oadd">+ ตัวเลือก</button><button class="btn sm" id="ornd">🎲 สุ่มสีใหม่</button></div><div id="owarn"></div>' +
           '<label class="chip sm" style="margin-top:6px"><input type="checkbox" id="poth"' + (f.other ? ' checked' : '') + '> ให้พิมพ์ค่าอื่นเองได้ (สีสุ่มคงที่ตามชื่อ)</label></div>' : '') +
         (f.type === 'model' ? '<div class="hint" style="margin:-4px 0 8px">ช่องยี่ห้อ + ช่องรุ่น มีชิปให้เลือกจากแท็บ "รุ่น" ของแอปซ่อมหลัก (เรียงตามที่ใช้บ่อย) รุ่นใหม่จะถูกเพิ่มเข้าแท็บนั้นให้อัตโนมัติ · ในหน้าปริ้นใช้ {' + esc(f.label) + '|ยี่ห้อ} หรือ {' + esc(f.label) + '|รุ่น} แยกได้</div>' : '') +
+        (f.type === 'money' ? '<div class="grid2"><div class="f"><label>ราคาแนะนำจากรุ่น</label><select id="psm"><option value="">ไม่ใช้ราคาแนะนำ</option>' + others.filter(x => x.type === 'model').map(x => '<option value="' + x.id + '"' + (f.sug && f.sug.m === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div>' +
+          '<div class="f"><label>+ อาการจากหัวข้อ</label><select id="pss">' + others.filter(x => x.type === 'multi' || x.type === 'select').map(x => '<option value="' + x.id + '"' + (f.sug && f.sug.s === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div></div>' +
+          '<div class="hint" style="margin:-4px 0 8px">ดึงราคาจากชีทสรุปค่าซ่อม (ราคาที่ใช้บ่อย) หลายอาการจะรวมกัน พนักงานกด − / + ปรับทีละ 100 ได้ · ชื่ออาการในตัวเลือกต้องตรงกับชื่ออาการในแอปซ่อมหลัก</div>' : '') +
         (f.type === 'check' ? '<div class="f"><label>ข้อความข้างช่องติ้ก</label><input type="text" id="phint" value="' + esc(f.hint || '') + '" placeholder="ใช่"></div><div class="hint" style="margin:-4px 0 8px">ติ้กแล้วเก็บในชีทเป็น "ใช่" · ในหน้าปริ้นใช้ข้อความที่ตั้ง "แสดงเมื่อหัวข้อนี้มีค่า" เพื่อโชว์เฉพาะตอนติ้ก</div>' : '') +
         '<div class="f"><label>กรอกตอน</label><div class="chips">' + ['@issue'].concat(stNames).map(a => '<button class="chip sm' + (f.at.indexOf(a) >= 0 ? ' on' : '') + '" data-at="' + esc(a) + '">' + esc(a === '@issue' ? 'ออกบิล' : 'สถานะ: ' + a) + '</button>').join('') + '</div></div>' +
         '<div class="chips" style="margin-bottom:8px"><label class="chip sm"><input type="checkbox" id="preq"' + (f.req ? ' checked' : '') + '> บังคับกรอก</label>' +
@@ -216,6 +219,8 @@
         if (!confirm('ลบหัวข้อ "' + f0.label + '"? (คอลัมน์ในชีทจะขึ้น (เลิกใช้) ข้อมูลเก่ายังอยู่)')) return;
         t.fields = t.fields.filter(x => x.id !== f0.id); dirty(); window.App.close(o); redraw();
       };
+      const sugUpd = () => { const m = $q('#psm').value, x = $q('#pss').value; f.sug = m && x ? { m, s: x } : undefined; };
+      if ($q('#psm')) { $q('#psm').onchange = sugUpd; $q('#pss').onchange = sugUpd; }
       if ($q('#phint')) $q('#phint').oninput = e => { f.hint = e.target.value.trim() || undefined; };
       $q('#pok').onclick = () => {
         f.label = f.label.trim(); if (!f.label) { toast('ใส่ชื่อหัวข้อ'); return; }
@@ -225,6 +230,7 @@
         if ((f.type === 'image' || f.type === 'signature') && !f.abbr) f.abbr = f.type === 'signature' ? 'SG' : 'IMG';
         if (f.opts) f.opts = f.opts.filter(o => o.v);
         if (f.type !== 'select' && f.type !== 'multi') { delete f.opts; delete f.other; }
+        if (f.type !== 'money') delete f.sug;
         if (!isNew) renameRefs(t, f0.label, f.label);
         if (isNew) t.fields.push(f); else t.fields[t.fields.findIndex(x => x.id === f.id)] = f;
         dirty(); window.App.close(o); redraw();

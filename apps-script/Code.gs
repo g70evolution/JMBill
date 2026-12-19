@@ -15,6 +15,9 @@ const CFG = {
   PAWN_ID: '1BC2S5cVquCrBsD3yySg672nD-28RaW1eeDYHjFpDvrE',
   REPAIR_ID: '1k0GQvN0iW1-gq7tn2CSs1SKJpVHF8pv6wUYiAdH-zW8',
   REPAIR_PHOTO_FOLDER_ID: '1IYWfhPTafWirkJRoXwgkAScnoPz_Fen1',
+  PRICE_ID: '1ZhSyYLVBMYrJAPubSB81VDJmfpNeMSa7eq_k9v3i5UE',   // ไฟล์ "สรุปถามตอบ" (ราคาซ่อมแนะนำ) · เว้นว่าง = ไม่ดึงราคา
+  PRICE_GID: 2025987347,         // แท็บ สรุปซ่อม (ถ้าหาไม่เจอใช้ชื่อแท็บ PRICE_TAB)
+  PRICE_TAB: 'สรุปซ่อม',
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
 const TZ = 'Asia/Bangkok';
@@ -293,6 +296,23 @@ const API = {
     try { c.put('models', JSON.stringify(out), 21600); } catch (e) {}
     return out;
   },
+  prices: d => { // ราคาซ่อมแนะนำ { คีย์รุ่น: { อาการ: ราคา } } ราคา = ราคาที่ใช้บ่อย (ไม่มี = ราคาล่าสุด)
+    if (!CFG.PRICE_ID) return {};
+    const c = CacheService.getScriptCache(), hit = !d.force && c.get('prices'); if (hit) return JSON.parse(hit);
+    const ss = SpreadsheetApp.openById(CFG.PRICE_ID);
+    const sh = ss.getSheets().filter(x => x.getSheetId() === CFG.PRICE_GID)[0] || ss.getSheetByName(CFG.PRICE_TAB);
+    if (!sh || sh.getLastRow() < 2) return {};
+    const v = sh.getDataRange().getValues(), H = hm_(v[0]), out = {};
+    const need = ['ยี่ห้อ', 'รุ่น', 'อาการ']; need.forEach(k => { if (H[k] == null) throw new Error('แท็บราคาซ่อมไม่มีคอลัมน์ ' + k); });
+    const num = x => Number(String(x).replace(/,/g, '')) || 0;
+    for (let i = 1; i < v.length; i++) {
+      const r = v[i], k = mkey_(r[H['ยี่ห้อ']], r[H['รุ่น']]), sy = s_(r[H['อาการ']]);
+      const p = (H['ราคาที่ใช้บ่อย'] != null && num(r[H['ราคาที่ใช้บ่อย']])) || (H['ราคาล่าสุด'] != null && num(r[H['ราคาล่าสุด']])) || (H['ราคา'] != null && num(r[H['ราคา']])) || 0;
+      if (k && sy && p) (out[k] = out[k] || {})[sy] = p;
+    }
+    try { c.put('prices', JSON.stringify(out), 21600); } catch (e) {}
+    return out;
+  },
   checkPin: d => { if (CFG.EDIT_PIN && String(d.pin) !== CFG.EDIT_PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
   files: d => (d.ids || []).slice(0, 12).map(id => {
     try { const b = DriveApp.getFileById(id).getBlob(); return { id: id, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; }
@@ -318,6 +338,7 @@ function fill_(t, b, tmpl) { // แทน {ชื่อหัวข้อ} ด�
     return [].concat(x).join(', ');
   }));
 }
+function mkey_(b, m) { return (s_(b) + s_(m)).toUpperCase().replace(/[\s\-_.()/]+/g, ''); }   // ตรงกับคีย์ค้นหาของแอปถามตอบ เช่น OPPOA15
 function splitModel_(v) { v = s_(v); const i = v.indexOf(' '); return i < 0 ? { b: '', m: v } : { b: v.slice(0, i), m: v.slice(i + 1).trim() }; }
 function modelAdd_(t, b) { // รุ่นใหม่ที่ยังไม่มีในแท็บ รุ่น ของไฟล์ซ่อม -> เพิ่มให้ (แบบเดียวกับแอปหลัก)
   try {
