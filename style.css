@@ -141,8 +141,9 @@ input[type=range]{width:100%;accent-color:var(--c)}
 #ver{font-size:10.5px;opacity:.9;white-space:nowrap;text-align:right;line-height:1.25}
 .mrow{display:grid;grid-template-columns:2fr 3fr;gap:6px;margin-bottom:6px}
 .mchips .chips{margin-bottom:4px}.mchips .chip small{color:#888;font-size:11px}
-.ckrow{display:flex;align-items:center;gap:10px;border:1px solid #cfd5df;border-radius:10px;padding:10px 12px;background:#fff;font-size:15px}
-.ckrow input{width:22px;height:22px;flex:none}
+.ckrow,.f label.ckrow{display:flex;align-items:center;gap:10px;border:1px solid #cfd5df;border-radius:10px;padding:10px 12px;background:#fff;font-size:15px}
+.ckrow input{width:22px;height:22px;flex:none;margin:0;vertical-align:middle}
+.ckrow span{display:block;line-height:22px;padding-top:1px}
 .mny{position:relative}.mny.on>input{padding-left:40px;padding-right:40px;text-align:center}
 .mny .pm{position:absolute;top:50%;transform:translateY(-50%);width:36px;height:34px;border:0;background:none;border-radius:8px;font-size:20px;line-height:1;color:#555}
 .mny .pm[data-step^="-"]{left:3px}.mny .pm:not([data-step^="-"]){right:3px}
