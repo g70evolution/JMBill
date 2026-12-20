@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.82';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.83';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -347,6 +347,7 @@ const API = {
     sh_(TAB.tlog).appendRow([new Date(), d.code, s_(d.by), 'ลบแม่แบบ (ข้อมูลบิลในแท็บยังอยู่)']);
     return true;
   }),
+  bmList: d => bmList_(s_(d.ver)),   // ปุ่มยี่ห้อ-รุ่นจากฐานกลาง (ไฟล์ ฐานยี่ห้อรุ่น จาโมบาย ของแอปหลัก) · none = ยังไม่มีไฟล์ → ใช้ models แบบเดิม
   models: d => { // รายการยี่ห้อ/รุ่นจากแอปหลัก (แท็บ รุ่น + ประวัติซ่อม นับจำนวนครั้ง) [[ยี่ห้อ, รุ่น, ครั้ง]]
     const c = CacheService.getScriptCache(), hit = !d.force && c.get('models'); if (hit) return JSON.parse(hit);
     const cnt = {}, add = (b, m, n) => { b = s_(b).toUpperCase(); m = s_(m).toUpperCase(); if (!b || !m) return; const k = b + '|' + m; cnt[k] = (cnt[k] || 0) + n; };
@@ -798,4 +799,84 @@ function syncRepair_(t, b) {
   sh.getRange(lr, H['วันที่'] + 1).setNumberFormat('dd/mm/yyyy'); sh.getRange(lr, H['เวลา'] + 1).setNumberFormat('hh:mm');
   if (r[H['เบอร์โทร']]) sh.getRange(lr, H['เบอร์โทร'] + 1).setNumberFormat('@').setValue(r[H['เบอร์โทร']]);
   return rid;
+}
+
+/* =====================================================================
+   ฐานยี่ห้อ-รุ่นกลาง (อ่านอย่างเดียว) จากไฟล์ "ฐานยี่ห้อรุ่น จาโมบาย" ที่แอปหลักสร้าง (main/BrandModel.gs)
+   ตรรกะคัด/เรียงคัดลอกจาก bmBuild_ ของแอปหลัก · ใช้แถว แอปออกบิล ในแท็บ ตั้งค่า (ว่าง = ค่ากลาง) · นับเฉพาะแอปนี้ = คอลัมน์ จำนำ
+   ไฟล์: Script Property BM_SHEET_ID (ถ้าไม่ใส่ หาไฟล์จากชื่อใน Drive ของบัญชีที่รันสคริปต์)
+   ===================================================================== */
+const BM_ = {
+  name: 'ฐานยี่ห้อรุ่น จาโมบาย', app: 'แอปออกบิล',
+  t: { set: 'ตั้งค่า', br: 'ยี่ห้อ', md: 'รุ่น', mo: 'นับรายเดือน' },
+  sorts: ['ใช้บ่อย มาก→น้อย', 'ใช้บ่อย น้อย→มาก', 'ใช้ล่าสุด', 'ชื่อ ก-ฮ', 'ลำดับเอง'], shows: ['ตามเกณฑ์', 'ปักหมุด', 'ซ่อน'], from: ['ทุกแอป', 'เฉพาะแอปนี้'], si: 0
+};
+const bmCl_ = x => s_(x).replace(/(^|[^\u0E01-\u0E2E\u0E31\u0E34-\u0E3A\u0E47-\u0E4E])[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]+/g, '$1').replace(/\s+/g, ' ').trim().toUpperCase();
+const bmZ_ = x => bmCl_(x).replace(/[\s\-_.]/g, '');
+const bmMonth_ = ymd => { ymd = Number(ymd) || 0; if (!ymd) return 0; let y = Math.floor(ymd / 10000); if (y < 2400) y += 543; return y * 100 + Math.floor(ymd / 100) % 100; };
+const bmYmd_ = ymd => { ymd = Number(ymd) || 0; if (!ymd) return 0; return Math.floor(ymd / 10000) < 2400 ? ymd + 5430000 : ymd; };
+const bmMoNum_ = t => { const x = String(t).match(/(\d{4})\D?(\d{1,2})/); return x ? (+x[1] < 2400 ? +x[1] + 543 : +x[1]) * 100 + +x[2] : 0; };
+const bmDNum_ = t => { if (t instanceof Date) return bmYmd_(+Utilities.formatDate(t, TZ, 'yyyyMMdd')); const x = String(t || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return x ? bmYmd_(+x[3] * 10000 + +x[2] * 100 + +x[1]) : 0; };
+const bmNowMo_ = () => bmMonth_(+Utilities.formatDate(new Date(), TZ, 'yyyyMMdd'));
+const bmMoBack_ = (now, n) => { const y = Math.floor(now / 100), m = now % 100 - n, yy = y + Math.floor(m / 12), mm = ((m % 12) + 12) % 12 + 1; return yy * 100 + mm; };
+function bmFileId_() {
+  const P = PropertiesService.getScriptProperties(), id = s_(P.getProperty('BM_SHEET_ID')); if (id) return id;
+  const C = CacheService.getScriptCache(), hit = C.get('bmFid'); if (hit) return hit === '-' ? '' : hit;
+  let f = ''; try { const it = DriveApp.getFilesByName(BM_.name); while (it.hasNext()) { const x = it.next(); if (x.getMimeType() === MimeType.GOOGLE_SHEETS && !x.isTrashed()) { f = x.getId(); break; } } } catch (e) {}
+  C.put('bmFid', f || '-', f ? 21600 : 600); return f;
+}
+function bmRead_(ss) {
+  const val = n => { const sh = ss.getSheetByName(n); return sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues() : []; };
+  const B = {}, bAl = {}, M = {}, mAl = {};
+  val(BM_.t.br).forEach(r => { const k = bmZ_(r[0]); if (!k || B[k]) return; B[k] = { name: bmCl_(r[0]), show: s_(r[1]) || BM_.shows[0], ord: r[2] === '' ? '' : Number(r[2]) || 0 }; s_(r[3]).split(',').forEach(a => { a = bmZ_(a); if (a && a !== k) bAl[a] = k; }); });
+  const bk = x => { const k = bmZ_(x); return bAl[k] || k; };
+  val(BM_.t.md).forEach(r => {
+    const b = bk(r[0]), k = b + '|' + bmZ_(r[1]); if (!bmZ_(r[1]) || M[k]) return;
+    M[k] = { b: b, name: bmCl_(r[1]), show: s_(r[2]) || BM_.shows[0], ord: r[3] === '' ? '' : Number(r[3]) || 0, al: s_(r[4]), last: bmDNum_(r[11]) };
+    s_(r[4]).split(',').forEach(a => { a = bmZ_(a); if (a && b + '|' + a !== k) mAl[b + '|' + a] = k; });
+  });
+  return { B: B, M: M, bk: bk, mk: (b, m) => { const x = bk(b) + '|' + bmZ_(m); return mAl[x] || x; } };
+}
+function bmCfg_(ss) {   // แถว แอปออกบิล (ช่องว่าง = ใช้ค่ากลาง)
+  const sh = ss.getSheetByName(BM_.t.set), v = sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues() : [];
+  const c = { mo: 6, min: 3, sort: BM_.sorts[0], nb: 12, nm: 24, from: BM_.from[0] }, keys = ['mo', 'min', 'sort', 'nb', 'nm', 'from'];
+  const take = r => r && keys.forEach((k, i) => { const x = r[i + 1]; if (x === '' || x == null) return; c[k] = k === 'sort' || k === 'from' ? s_(x) : +x || 0; });
+  take(v.find(r => s_(r[0]) === 'ค่ากลาง')); take(v.find(r => s_(r[0]) === BM_.app));
+  return c;
+}
+function bmMonths_(ss, R) {
+  const sh = ss.getSheetByName(BM_.t.mo), n = sh ? sh.getLastRow() - 1 : 0, out = {}; if (n < 1) return out;
+  sh.getRange(2, 1, n, 7).getValues().forEach(r => {
+    const b = bmZ_(r[0]), m = bmZ_(r[1]); if (!b && !m) return;
+    const k = m ? R.mk(r[0], r[1]) : R.bk(r[0]) + '|', mo = bmMoNum_(r[2]); if (!mo) return;
+    const o = out[k] = out[k] || {}, x = o[mo] = o[mo] || [0, 0, 0, 0];
+    for (let i = 0; i < 4; i++) x[i] += +r[3 + i] || 0;
+  });
+  return out;
+}
+function bmBuild_(ss) {
+  const c = bmCfg_(ss), R = bmRead_(ss), mon = bmMonths_(ss, R), now = bmNowMo_(), from = c.mo ? bmMoBack_(now, c.mo) : 0;
+  const si = c.from === BM_.from[1] ? BM_.si : undefined;
+  const cnt = k => { const o = mon[k] || {}; let n = 0; Object.keys(o).forEach(mo => { if (+mo >= from) n += si === undefined ? o[mo][0] + o[mo][1] + o[mo][2] + o[mo][3] : o[mo][si]; }); return n; };
+  const lastOf = k => { const o = mon[k] || {}; let l = 0; Object.keys(o).forEach(mo => { const x = o[mo]; if ((si === undefined ? x[0] + x[1] + x[2] + x[3] : x[si]) > 0 && +mo > l) l = +mo; }); return l; };
+  const hidB = {}; Object.keys(R.B).forEach(k => { if (R.B[k].show === 'ซ่อน') hidB[k] = 1; });
+  const M = [], bc = {}, bl = {};
+  Object.keys(R.M).forEach(k => { const o = R.M[k]; if (o.show === 'ซ่อน' || hidB[o.b]) return; const n = cnt(k), last = Math.max(o.last ? bmMonth_(o.last) * 100 + o.last % 100 : 0, lastOf(k) * 100);
+    M.push({ b: o.b, name: o.name, pin: o.show === 'ปักหมุด' ? 1 : 0, ord: o.ord === '' ? 1e9 : o.ord, n: n, last: last, al: o.al }); bc[o.b] = (bc[o.b] || 0) + n; bl[o.b] = Math.max(bl[o.b] || 0, last); });
+  Object.keys(mon).forEach(k => { const p = k.split('|'); if (!p[1] && !hidB[p[0]]) bc[p[0]] = (bc[p[0]] || 0) + cnt(k); });
+  const B = Object.keys(R.B).filter(k => !hidB[k]).map(k => { const o = R.B[k]; return { k: k, name: o.name, pin: o.show === 'ปักหมุด' ? 1 : 0, ord: o.ord === '' ? 1e9 : o.ord, n: bc[k] || 0, last: bl[k] || 0 }; });
+  const srt = (a, b) => b.pin - a.pin || (c.sort === BM_.sorts[1] ? a.n - b.n : c.sort === BM_.sorts[2] ? b.last - a.last || b.n - a.n : c.sort === BM_.sorts[3] ? (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) : c.sort === BM_.sorts[4] ? a.ord - b.ord || b.n - a.n : b.n - a.n) || (a.name < b.name ? -1 : 1);
+  B.sort(srt); M.sort(srt); const bName = {}; B.forEach(x => bName[x.k] = x.name);
+  const ok = x => x.pin || x.n >= c.min ? 1 : 0;
+  return { c: c, B: B.map(x => [x.name, x.pin, ok(x), x.n]), M: M.filter(x => bName[x.b] || !R.B[x.b]).map(x => [bName[x.b] || x.b, x.name, x.pin, ok(x), x.n, x.al]) };
+}
+function bmList_(ver) {   // เวอร์ชัน = เวลาแก้ไฟล์ล่าสุด (แอปหลักนับใหม่/แก้ชีท → เปลี่ยนเอง) · ตรงกับที่เครื่องมี = same
+  const id = bmFileId_(); if (!id) return { v: '0', none: 1 };
+  const C = CacheService.getScriptCache();
+  let v = C.get('bmV_' + id); if (!v) { try { v = String(DriveApp.getFileById(id).getLastUpdated().getTime()); } catch (e) { return { v: '0', none: 1, err: 'เปิดไฟล์ฐานยี่ห้อรุ่นไม่ได้' }; } C.put('bmV_' + id, v, 300); }
+  if (ver && ver === v) return { v: v, same: 1 };
+  try { const j = C.get('bmL_' + v); if (j) return JSON.parse(j); } catch (e) {}
+  const out = bmBuild_(SpreadsheetApp.openById(id)); out.v = v;
+  try { const j = JSON.stringify(out); if (j.length < 95000) C.put('bmL_' + v, j, 21600); } catch (e) {}
+  return out;
 }

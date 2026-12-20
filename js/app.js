@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.82';
-  const NEED_SCRIPT = 'v0.1.82';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.83';
+  const NEED_SCRIPT = 'v0.1.83';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -12,6 +12,7 @@
   let CU_IDX = null;
   let PRICES = {}; try { PRICES = JSON.parse(localStorage.getItem('jmb.prices') || '{}'); } catch (e) {}
   let MODELS = []; try { MODELS = JSON.parse(localStorage.getItem('jmb.models') || '[]'); } catch (e) {}
+  let BM = null; try { BM = JSON.parse(localStorage.getItem('jmb.bm') || 'null'); } catch (e) {}   // ฐานยี่ห้อ-รุ่นกลางของร้าน {v,c,B,M} · null = ใช้ปุ่มแบบเดิม (MODELS)
   const FILES = {};      // id -> dataURL (รูปที่โหลดมาแล้ว)
   const IMGCACHE = {};   // src -> Image สำหรับตัววาด
   let form = null;       // ฟอร์มที่กำลังกรอก { tpl, bill(ถ้าแก้), v, img }
@@ -104,6 +105,9 @@
     loadPawnRef(true);
     if (S.tpls.some(t => t.fields.some(f => f.sug))) API.call('prices').then(p => { if (p && typeof p === 'object') { PRICES = p; PRICE_ERR = ''; localStorage.setItem('jmb.prices', JSON.stringify(p)); document.querySelectorAll('.mchips').forEach(x => { const i = x.parentNode.querySelector('.mm'); if (i) i.dispatchEvent(new Event('input')); }); } }).catch(e => { PRICE_ERR = e.message; });
     if (!S.tpls.some(t => t.fields.some(f => f.type === 'model'))) return;
+    const reChips = () => document.querySelectorAll('.mchips').forEach(x => { const i = x.parentNode.querySelector('.mm'); if (i) i.dispatchEvent(new Event('input')); });
+    try { const r = await API.call('bmList', { ver: BM && BM.v || '' }); if (r && r.B && r.M) { BM = r; localStorage.setItem('jmb.bm', JSON.stringify(r)); reChips(); } else if (r && r.none) { BM = null; localStorage.removeItem('jmb.bm'); } } catch (e) {}
+    if (BM) return;
     try { const m = await API.call('models'); if (Array.isArray(m)) { MODELS = m; localStorage.setItem('jmb.models', JSON.stringify(m)); document.querySelectorAll('.mchips').forEach(x => { const i = x.parentNode.querySelector('.mm'); if (i) i.dispatchEvent(new Event('input')); }); } } catch (e) {}
   }
   function bindChrome() {
@@ -607,7 +611,29 @@
   }
   // ---- ชนิด "รุ่น": ยี่ห้อ + รุ่น เลือกจากชิป (เรียงตามที่ใช้บ่อย เหมือนแอปซ่อมหลัก) ----
   function modelParts(st, f) { const k = st.mp && st.mp[f.id]; return k || R.splitModel(st.v[f.id]); }
+  // ฐานกลาง: ยังไม่เลือกยี่ห้อ = ปุ่มยี่ห้อที่ผ่านเกณฑ์ (ไม่เกิน nb, ปักหมุดอยู่หน้า) · พิมพ์ = ค้นทุกยี่ห้อ
+  // เลือกยี่ห้อแล้ว = ปุ่มรุ่นที่ผ่านเกณฑ์ (ไม่เกิน nm) + ดูทั้งหมด · พิมพ์ = ค้นทุกรุ่นของยี่ห้อ รวมชื่อเรียกอื่น · ตรงรุ่นแล้วซ่อนปุ่ม
+  const bmZ = x => String(x || '').toUpperCase().replace(/[\s\-_.]/g, '');
+  function bmChips(box, f, st) {
+    const p = modelParts(st, f), bz = bmZ(p.b), mz = bmZ(p.m), c = BM.c || {}, br = BM.B.find(x => bmZ(x[0]) === bz);
+    const chip = (attr, txt, n, pin) => '<button type="button" class="chip sm" ' + attr + '>' + (pin ? '📌 ' : '') + esc(txt) + (n ? ' <small>' + n + '</small>' : '') + '</button>';
+    let h = '';
+    if (!br) {
+      const bs = bz ? BM.B.filter(x => bmZ(x[0]).indexOf(bz) >= 0).sort((a, b) => (bmZ(b[0]).indexOf(bz) === 0) - (bmZ(a[0]).indexOf(bz) === 0)).slice(0, 30) : BM.B.filter(x => x[2]).slice(0, c.nb || 12);
+      h = bs.length ? '<div class="hint">ยี่ห้อ</div><div class="chips">' + bs.map(x => chip('data-b="' + esc(x[0]) + '"', x[0], 0, x[1])).join('') + '</div>' : (bz ? '<div class="hint">ไม่พบยี่ห้อนี้ในรายการ จะบันทึกเป็นยี่ห้อใหม่</div>' : '');
+    } else {
+      const ms = BM.M.filter(x => bmZ(x[0]) === bz), exact = mz && ms.some(x => bmZ(x[1]) === mz);   // พิมพ์ชื่อเรียกอื่น = ขึ้นปุ่มรุ่นหลักให้กดแทน
+      let show, all = ms.length;
+      if (exact) show = [];
+      else if (mz) { show = ms.filter(x => bmZ(x[1]).indexOf(mz) >= 0 || String(x[5] || '').split(',').some(a => bmZ(a).indexOf(mz) >= 0)); all = show.length; }
+      else show = st.mOpen ? ms : ms.filter(x => x[3]).slice(0, c.nm || 24);
+      h = '<div class="hint">รุ่นของ ' + esc(br[0]) + (mz && !exact && !show.length ? ' · ไม่พบในรายการ จะเพิ่มเป็นรุ่นใหม่' : '') + '</div><div class="chips">' + show.map(x => chip('data-m="' + esc(x[1]) + '"', x[1], x[4], x[2])).join('') +
+        (!exact && !mz && all > show.length ? chip('data-all="1"', 'ดูทั้งหมด (' + all + ')', 0) : '') + '</div>';
+    }
+    box.querySelector('.mchips').innerHTML = h;
+  }
   function modelChips(box, f, st) {
+    if (BM && BM.B && BM.B.length) return bmChips(box, f, st);
     const p = modelParts(st, f), B = p.b.toUpperCase(), M = p.m.toUpperCase(), cnt = {};
     MODELS.forEach(r => { const b = String(r[0]).toUpperCase(); cnt[b] = (cnt[b] || 0) + (+r[2] || 0); });
     (f.opts || []).forEach(o => { const b = String(o.v).toUpperCase(); if (cnt[b] == null) cnt[b] = 0; });
