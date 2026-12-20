@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.67';
+  const VERSION = 'v0.1.68';
   const NEED_SCRIPT = 'v0.1.65';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -199,8 +199,11 @@
       case 'image': {
         const list = st.img[f.id] || [], max = f.max || 4;
         // ปุ่มกล้อง/อัลบั้มเป็นไอคอนเล็กต่อท้ายชื่อหัวข้อ (กระชับ) · รูปที่เพิ่มแล้วแสดงด้านล่าง
-        h += '<span class="picbtns">' + (list.length < max ? '<label class="pib" title="ถ่ายรูป">' + (idcardOf(t, f) ? '<button type="button" class="idcam" title="ถ่ายบัตรด้วยกล้องที่มีกรอบ">📷</button>' : '📷') + '<input type="file" accept="image/*" capture="environment" hidden></label><label class="pib" title="เลือกจากอัลบั้ม">🖼<input type="file" accept="image/*" hidden ' + (max - list.length > 1 ? 'multiple' : '') + '></label>' : '') + '<span class="pic-n">' + list.length + '/' + max + '</span></span>' +
-          (idcardOf(t, f) ? '<div class="hint idst" id="ids_' + f.id + '">' + esc((st.ids && st.ids[f.id]) || '🪪 ถ่ายรูปบัตรประชาชน ระบบจะอ่านเลขบัตรและชื่อให้') + '</div>' : '') +
+        const idc = idcardOf(t, f) && list.length < max;
+        if (idc) h = h.replace('<label for=', '<label hidden for=');
+        h += idc ? '<span class="picbtns idbox"><span class="idcap">ดึงข้อมูลอัตโนมัติ</span><label class="pib idbig"><button type="button" class="idcam" title="ถ่ายบัตรด้วยกล้องที่มีกรอบ">' + 'ถ่ายบัตรประชาชน' + ' <span class="ico">📷</span></button><input type="file" accept="image/*" capture="environment" hidden></label><label hidden><input type="file" accept="image/*" hidden></label></span>' :
+          '<span class="picbtns">' + (list.length < max ? '<label class="pib" title="ถ่ายรูป">' + (idcardOf(t, f) ? '<button type="button" class="idcam" title="ถ่ายบัตรด้วยกล้องที่มีกรอบ">📷</button>' : '📷') + '<input type="file" accept="image/*" capture="environment" hidden></label><label class="pib" title="เลือกจากอัลบั้ม">🖼<input type="file" accept="image/*" hidden ' + (max - list.length > 1 ? 'multiple' : '') + '></label>' : '') + '<span class="pic-n">' + list.length + '/' + max + '</span></span>' +
+          (idcardOf(t, f) ? '<div class="hint idst" id="ids_' + f.id + '">' + esc((st.ids && st.ids[f.id]) || '') + '</div>' : '') +
           (list.length ? '<div class="pics">' + list.map((p, i) => '<div class="pic" data-i="' + i + '" style="background-image:url(' + esc(p.data || FILES[p.id] || '') + ')">' + (p.id && !FILES[p.id] ? '<span class="hint" style="padding:6px;display:block">รูปเดิม</span>' : '') + '<span class="x">✕</span></div>').join('') + '</div>' : '');
         break;
       }
