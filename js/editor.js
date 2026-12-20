@@ -376,7 +376,7 @@
       '</div>' +
       '<div class="panel" style="flex:1;background:#d9dee6;min-width:0">' +
         '<div class="ptabs">' + t.pages.map((q, i) => '<button class="ptab' + (i === E.page ? ' on' : '') + '" data-pg="' + i + '">' + esc(q.name) + ((q.at || []).indexOf('@issue') >= 0 ? ' <small>ออกบิล</small>' : '') + '</button>').join('') +
-          '<button class="ptab add" id="padd" title="เพิ่มแผ่น">+ แผ่น</button><span class="sp"></span><button class="btn sm" id="pset">⚙ ตั้งค่าแผ่นนี้</button></div>' +
+          '<button class="ptab add" id="padd" title="เพิ่มแผ่น">+ แผ่น</button>' + (defPages(t).length ? '<button class="ptab add" id="paddd" title="เพิ่มแผ่นที่มีในแม่แบบเริ่มต้นแต่แม่แบบนี้ยังไม่มี">+ แผ่นจากแม่แบบเริ่มต้น</button>' : '') + '<span class="sp"></span><button class="btn sm" id="pset">⚙ ตั้งค่าแผ่นนี้</button></div>' +
         (p.same ? '' : '<div class="tbar"><span class="hint">เพิ่ม</span>' + Object.keys(ELN).map(k => '<button class="tb" data-add="' + k + '" title="เพิ่ม' + ELN[k] + '"><b>' + ICON[k] + '</b>' + ELN[k] + '</button>').join('') + '</div><input type="file" id="pimg" accept="image/*" hidden>') +
         '<div class="zbar"><button class="btn sm" id="zout" title="ซูมออก (Ctrl+เลื่อนเมาส์)">−</button><button class="btn sm" id="zfit" title="พอดีหน้าจอ">' + Math.round((E.zoom || 1) * 100) + '%</button><button class="btn sm" id="zin" title="ซูมเข้า (Ctrl+เลื่อนเมาส์)">+</button></div>' +
         '<div class="stwrap" id="stwrap"><div class="stage' + (E.grid !== false ? ' grid' : '') + '" id="stage"></div></div>' +
@@ -389,6 +389,10 @@
     body.querySelectorAll('[data-el]').forEach(x => x.onclick = () => { E.sel = +x.dataset.el; const e = els[E.sel]; if (e.t === 'stamp' && e.status && e.status.length && e.status.indexOf(E.pvst) < 0) E.pvst = e.status[0]; drawPrint(body, t); });
     $q('#padd').onclick = () => { t.pages.push({ id: uid('p'), name: 'แผ่นใหม่', at: [], els: [] }); E.page = t.pages.length - 1; E.sel = -1; dirty(); drawPrint(body, t); };
     $q('#pset').onclick = () => pageSet(t, p, body);
+    if ($q('#paddd')) $q('#paddd').onclick = () => {
+      const list = defPages(t), pick = list.length === 1 ? list[0] : list[(+prompt('เลือกแผ่น\n' + list.map((q, i) => (i + 1) + '. ' + q.name).join('\n'), '1') || 0) - 1]; if (!pick) return;
+      t.pages.push(adaptPage(t, clone(pick))); E.page = t.pages.length - 1; E.sel = -1; dirty(); drawPrint(body, t); toast('เพิ่มแผ่น "' + pick.name + '" แล้ว · ตรวจชื่อหัวข้อใน {…} ให้ตรงกับฟอร์ม แล้วกดบันทึกแม่แบบ', 4000);
+    };
     const zoom = z => { E.zoom = Math.max(0.5, Math.min(4, Math.round(z * 4) / 4)); $q('#zfit').textContent = Math.round(E.zoom * 100) + '%'; drawStage(body, t, p); };
     $q('#zin').onclick = () => zoom((E.zoom || 1) + 0.25); $q('#zout').onclick = () => zoom((E.zoom || 1) - 0.25); $q('#zfit').onclick = () => zoom(1);
     $q('#stwrap').addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoom((E.zoom || 1) + (e.deltaY < 0 ? 0.25 : -0.25)); }, { passive: false });
@@ -401,15 +405,26 @@
     drawStage(body, t, p);
     drawProps(body, t, p);
   }
+  // แผ่นในแม่แบบเริ่มต้นของตัวอักษรเดียวกันที่แม่แบบนี้ยังไม่มี (ไม่รวมแผ่นที่ "เหมือนแผ่นอื่น")
+  function defPages(t) { const d = (window.BILL_DEFAULTS || []).find(x => x.code === t.code); return d ? d.pages.filter(q => !q.same && !t.pages.some(x => x.id === q.id)) : []; }
+  // ชื่อหัวข้อรูปในแผ่นเริ่มต้นไม่มีในแม่แบบนี้ → ใช้ช่องรูปที่ชื่อมีคำว่า "บัตร" หรือช่องรูปแรก
+  function adaptPage(t, q) {
+    const imgs = t.fields.filter(f => f.type === 'image'), has = l => t.fields.some(f => f.label === l), alt = l => ((/บัตร/.test(l) && imgs.find(f => /บัตร/.test(f.label))) || imgs[0] || {}).label;
+    q.els.forEach(e => { if (e.t === 'fimage' && !has(e.field) && alt(e.field)) e.field = alt(e.field); });
+    if (q.ifField && !has(q.ifField)) { const a = alt(q.ifField); if (a) q.ifField = a; else delete q.ifField; }
+    return q;
+  }
   function pageSet(t, p, body) {
     const o = window.App.ov('<h3>ตั้งค่าแผ่น <button class="x" data-close>✕</button></h3>' +
       '<div class="f"><label>ชื่อแผ่น</label><input type="text" id="pgn" value="' + esc(p.name) + '"></div>' +
       '<label class="chip" style="margin-bottom:10px"><input type="checkbox" id="pgi"' + ((p.at || []).indexOf('@issue') >= 0 ? ' checked' : '') + '> ปริ้นอัตโนมัติตอนออกบิล</label>' +
+      '<div class="f"><label>ปริ้นแผ่นนี้เฉพาะเมื่อ</label><select id="pgif"><option value="">ปริ้นทุกครั้ง</option>' + t.fields.filter(f => f.type !== 'calc').map(f => '<option' + (p.ifField === f.label ? ' selected' : '') + ' value="' + esc(f.label) + '">' + esc(f.label) + (f.type === 'image' ? ' มีรูป' : ' มีค่า') + '</option>').join('') + '</select><div class="hint">เช่น เลือก "บัตรประชาชน มีรูป" = ถ่ายรูปบัตรแล้วจึงปริ้นแผ่นนี้ (ตอนกดปริ้นยังเลือกเพิ่ม/เอาออกเองได้)</div></div>' +
       '<div class="f"><label>รูปแบบแผ่น</label><select id="pgs"><option value="">ออกแบบเอง</option>' + t.pages.filter(q => q !== p && !q.same).map(q => '<option value="' + q.id + '"' + (p.same === q.id ? ' selected' : '') + '>เหมือนแผ่น ' + esc(q.name) + '</option>').join('') + '</select></div>' +
       '<div class="f" id="pgtw"' + (p.same ? '' : ' hidden') + '><label>เปลี่ยนหัวเรื่องเป็น</label><input type="text" id="pgt" value="' + esc(p.title || '') + '"><div class="hint">ข้อความที่ตั้งเป็น "หัวเรื่อง" ในแผ่นต้นแบบจะถูกแทนด้วยข้อความนี้</div></div>' +
       '<div class="row" style="margin-top:10px"><button class="btn sm" id="pdup">คัดลอกแผ่น</button>' + (t.pages.length > 1 ? '<button class="btn sm r" id="pdel">ลบแผ่น</button>' : '') + '<span class="sp" style="flex:1"></span><button class="btn p" data-close>เสร็จ</button></div>', 'prop');
     const $o = s => o.querySelector(s), close = () => { window.App.close(o); drawPrint(body, t); };
     $o('#pgn').oninput = e => { p.name = e.target.value; dirty(); };
+    $o('#pgif').onchange = e => { if (e.target.value) p.ifField = e.target.value; else delete p.ifField; dirty(); };
     $o('#pgi').onchange = e => { p.at = (p.at || []).filter(a => a !== '@issue'); if (e.target.checked) p.at.push('@issue'); dirty(); };
     $o('#pgs').onchange = e => { if (e.target.value) { if (p.els && p.els.length && !confirm('แผ่นนี้จะใช้แบบของแผ่นอื่น ชิ้นที่วางไว้จะถูกลบ ตกลงไหม?')) { e.target.value = ''; return; } p.same = e.target.value; p.els = []; } else { const src = t.pages.find(q => q.id === p.same); p.els = src ? clone(R.pageEls(t, p)) : []; delete p.same; delete p.title; } E.sel = -1; dirty(); $o('#pgtw').hidden = !p.same; };
     $o('#pgt').oninput = e => { p.title = e.target.value; dirty(); };
@@ -523,7 +538,10 @@
       '<div class="f"><label>บทบาท</label><select data-k="role"><option value="">ทั่วไป</option><option value="title"' + (el.role === 'title' ? ' selected' : '') + '>หัวเรื่อง (แผ่นที่ "เหมือนแผ่นนี้" เปลี่ยนข้อความได้)</option><option value="head"' + (el.role === 'head' ? ' selected' : '') + '>หัวบิล</option></select></div>' +
       '<div class="chips" style="margin-bottom:8px">' + chk('hideEmpty', 'ซ่อนบรรทัดที่ข้อมูลว่าง (เช่น ไม่มีรหัส)') + '</div>';
     if (el.t === 'image') h += '<button class="btn sm" id="rimg">เปลี่ยนรูป</button>';
-    if (el.t === 'fimage') h += '<div class="f"><label>รูปจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'image' || f.type === 'signature').map(f => '<option' + (el.field === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + num('idx', 'รูปที่ (เริ่ม 0)', 1, 0, 7);
+    if (el.t === 'fimage') h += '<div class="f"><label>รูปจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'image' || f.type === 'signature').map(f => '<option' + (el.field === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + num('idx', 'รูปที่ (เริ่ม 0)', 1, 0, 7) +
+      '<div class="grid2"><div class="f"><label>การวางรูป</label><select data-k="fit"><option value="">ทั้งรูปอยู่ในกรอบ</option><option value="cover"' + (el.fit === 'cover' ? ' selected' : '') + '>เต็มกรอบ (ตัดขอบเกิน)</option></select></div>' +
+      '<div class="f"><label>หมุนรูป</label><select data-k="rot"><option value="">ไม่หมุน</option><option value="auto"' + (el.rot === 'auto' ? ' selected' : '') + '>ให้ตรงแนวกรอบ</option></select></div></div>' +
+      '<div class="chips" style="margin-bottom:8px">' + chk('border', 'เส้นกรอบรูป') + '</div>';
     if (el.t === 'stripe') {
       const opts = ['@แบบบิล', '@เลขบิล'].concat(t.fields.filter(f => f.type === 'select' || f.type === 'multi' || f.type === 'text' || f.type === 'model').map(f => f.label));
       h += '<div class="f"><label>ตำแหน่ง</label><div class="chips">' + [['r', 'ขอบขวา'], ['l', 'ขอบซ้าย'], ['t', 'ขอบบน']].map(s => '<button class="chip sm' + ((el.side || 'r') === s[0] ? ' on' : '') + '" data-side="' + s[0] + '">' + s[1] + '</button>').join('') + '</div></div>' +

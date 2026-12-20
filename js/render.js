@@ -65,7 +65,7 @@
       k = k.trim();
       if (k === 'เลขบิล') return bill.no || 'JMB' + tpl.code + '????-???';
       if (k === 'วันที่ออกบิล') return thDate(bill.at || new Date().toISOString(), fmt === 'วันที่ย่อ');
-      if (k === 'เวลาออกบิล') return thDateTime(bill.at || new Date().toISOString());
+      if (k === 'เวลาออกบิล') { const d = new Date(bill.at || Date.now()); return fmt === 'เวลา' ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : thDateTime(bill.at || new Date().toISOString()); }   // {เวลาออกบิล|เวลา} = 14:05
       if (k === 'ผู้ออกบิล') return bill.by || '';
       if (k === 'สถานะ') return bill.st || '';
       if (k === 'วันเวลาสถานะ') return thDateTime(bill.sat || (st && st.at));
@@ -241,8 +241,13 @@
       if (el.t === 'image') im = el.src && cache[el.src];
       else { const f = tpl.fields.find(f => f.label === el.field); im = f && imgs && imgs[f.id] && imgs[f.id][el.idx || 0]; }
       if (im && im.naturalWidth) {
-        const r = Math.min(w / im.naturalWidth, h / im.naturalHeight), iw = im.naturalWidth * r, ih = im.naturalHeight * r;
-        g.drawImage(im, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
+        // rot:'auto' = รูปแนวตั้งในกรอบแนวนอน (หรือกลับกัน) หมุน 90° ให้ตรงกรอบ · fit:'cover' = เต็มกรอบ ตัดส่วนเกิน (ค่าเดิม = ทั้งรูปอยู่ในกรอบ)
+        const turn = el.rot === 'auto' && (im.naturalWidth > im.naturalHeight) !== (w > h), nw = turn ? im.naturalHeight : im.naturalWidth, nh = turn ? im.naturalWidth : im.naturalHeight;
+        const r = (el.fit === 'cover' ? Math.max : Math.min)(w / nw, h / nh), iw = nw * r, ih = nh * r;
+        g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x + w / 2, y + h / 2); if (turn) g.rotate(-Math.PI / 2);
+        if (turn) g.drawImage(im, -ih / 2, -iw / 2, ih, iw); else g.drawImage(im, -iw / 2, -ih / 2, iw, ih);
+        g.restore();
+        if (el.border) { g.strokeStyle = '#9ca3af'; g.lineWidth = 0.3 * k; g.strokeRect(x, y, w, h); }
       } else if (el.t === 'fimage' && !bill.no) {
         g.strokeStyle = '#bbb'; g.setLineDash([1 * k, 1 * k]); g.strokeRect(x, y, w, h); g.setLineDash([]);
         g.fillStyle = '#999'; g.font = (2.5 * k) + 'px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(el.field || 'รูป', x + w / 2, y + h / 2);

@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.59';
+  const VERSION = 'v0.1.60';
   const NEED_SCRIPT = 'v0.1.54';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -200,7 +200,7 @@
         const list = st.img[f.id] || [], max = f.max || 4;
         // ปุ่มกล้อง/อัลบั้มเป็นไอคอนเล็กต่อท้ายชื่อหัวข้อ (กระชับ) · รูปที่เพิ่มแล้วแสดงด้านล่าง
         h += '<span class="picbtns">' + (list.length < max ? '<label class="pib" title="ถ่ายรูป">📷<input type="file" accept="image/*" capture="environment" hidden></label><label class="pib" title="เลือกจากอัลบั้ม">🖼<input type="file" accept="image/*" hidden ' + (max - list.length > 1 ? 'multiple' : '') + '></label>' : '') + '<span class="pic-n">' + list.length + '/' + max + '</span></span>' +
-          (f.idcard ? '<div class="hint idst" id="ids_' + f.id + '">' + esc((st.ids && st.ids[f.id]) || '🪪 ถ่ายรูปบัตรประชาชน ระบบจะอ่านเลขบัตรและชื่อให้') + '</div>' : '') +
+          (idcardOf(t, f) ? '<div class="hint idst" id="ids_' + f.id + '">' + esc((st.ids && st.ids[f.id]) || '🪪 ถ่ายรูปบัตรประชาชน ระบบจะอ่านเลขบัตรและชื่อให้') + '</div>' : '') +
           (list.length ? '<div class="pics">' + list.map((p, i) => '<div class="pic" data-i="' + i + '" style="background-image:url(' + esc(p.data || FILES[p.id] || '') + ')">' + (p.id && !FILES[p.id] ? '<span class="hint" style="padding:6px;display:block">รูปเดิม</span>' : '') + '<span class="x">✕</span></div>').join('') + '</div>' : '');
         break;
       }
@@ -243,7 +243,7 @@
         });
         if (inp) inp.oninput = () => { if (f.type === 'select' && inp.value) box.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); readField(box, f, st); refreshReq(root, t, st, list); };
       } else if (f.type === 'image') {
-        box.querySelectorAll('input[type=file]').forEach(fi => fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { const d = await shrink(file); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); if (f.idcard && files.length) readIdCard(root, t, st, list, f, st.img[f.id][st.img[f.id].length - 1].data); });
+        box.querySelectorAll('input[type=file]').forEach(fi => fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { const d = await shrink(file); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); if (idcardOf(t, f) && files.length) readIdCard(root, t, st, list, f, st.img[f.id][st.img[f.id].length - 1].data); });
         box.querySelectorAll('.pic .x').forEach(x => x.onclick = e => { e.preventDefault(); const i = +x.parentNode.dataset.i; st.img[f.id].splice(i, 1); rerenderField(root, t, st, list, f); });
       } else if (f.type === 'passcode') {
         box.querySelectorAll('[data-pm]').forEach(c => c.onclick = () => { const pc = parsePass(st.v[f.id]), m = c.dataset.pm; st.v[f.id] = m === 'ไม่มีรหัส' ? m : (pc.m === m ? st.v[f.id] : m + ': '); rerenderField(root, t, st, list, f); const i = root.querySelector('#f_' + f.id); if (i) i.focus(); });
@@ -281,8 +281,14 @@
     refreshReq(root, t, st, list);
   }
   // อ่านบัตรประชาชน: เลขบัตร → ค้นลูกค้าจำนำเดิม (มี = ใช้ชื่อเดิม) ไม่มี = ใช้ชื่อจากรูป · ไม่ทับค่าที่ผู้ใช้พิมพ์เอง
+  // ช่องรูปที่ตั้งอ่านบัตร (🪪) หรือชื่อหัวข้อมีคำว่า "บัตร" (แม่แบบที่สร้างเองก่อนมีฟังก์ชันนี้) → จับคู่ช่อง เลขบัตร/ชื่อ/นามสกุล/เบอร์ ให้เอง
+  function idcardOf(t, f) {
+    if (f.idcard) return f.idcard; if (f.type !== 'image' || !/บัตร/.test(f.label)) return null;
+    const by = re => (t.fields.find(x => x.type !== 'image' && re.test(x.label)) || {}).id;
+    return { id: by(/เลข.*บัตร|บัตรประ/), name: by(/^ชื่อ(ลูกค้า|ผู้ขายฝาก)?$/), sur: by(/นามสกุล/), tel: (t.fields.find(x => x.type === 'phone') || {}).id };
+  }
   async function readIdCard(root, t, st, list, f, data) {
-    const m = f.idcard || {}, say = s => { (st.ids = st.ids || {})[f.id] = s; const el = root.querySelector('#ids_' + f.id); if (el) el.textContent = s; };
+    const m = idcardOf(t, f) || {}, say = s => { (st.ids = st.ids || {})[f.id] = s; const el = root.querySelector('#ids_' + f.id); if (el) el.textContent = s; };
     st.auto = st.auto || {};
     const put = (fid, val) => { if (!fid || val == null || val === '') return; const tf = t.fields.find(x => x.id === fid); if (!tf) return; const cur = st.v[fid]; if (cur && cur !== st.auto[fid]) return; st.v[fid] = val; st.auto[fid] = val; if (root.querySelector('[data-f="' + fid + '"]')) rerenderField(root, t, st, list.indexOf(tf) >= 0 ? list : [tf], tf); };
     if (!window.IdCard) return;
@@ -291,9 +297,9 @@
     if (!r.id) { say('⚠ อ่านเลขบัตรไม่ได้ ลองถ่ายใหม่ให้ชัด ตรง ไม่สะท้อนแสง' + (r.name ? ' · ชื่อที่อ่านได้: ' + r.name + ' ' + r.sur : '')); put(m.name, r.name); put(m.sur, r.sur); refreshReq(root, t, st, list); return; }
     put(m.id, r.id);
     say('✓ เลขบัตร ' + r.id + ' · กำลังค้นลูกค้าเดิม…');
-    let c = null; try { c = await API.call('cust', { idc: r.id }); } catch (e) {}
+    let c = null, ce = ''; try { c = await API.call('cust', { idc: r.id }); } catch (e) { ce = e.message; }
     if (c && (c.name || c.sur)) { put(m.name, c.name); put(m.sur, c.sur); put(m.tel, c.tel); if (c.cid && custById(c.cid)) custPick(root, t, st, c.cid, false); say('✓ เลขบัตร ' + r.id + ' · ลูกค้าเดิม ' + (c.cid || '') + ' ' + c.name + ' ' + c.sur + ' (ใช้ชื่อจากข้อมูลเดิม)'); }
-    else { put(m.name, r.name); put(m.sur, r.sur); say('✓ เลขบัตร ' + r.id + ' · ลูกค้าใหม่ ชื่อจากรูป: ' + ((r.name + ' ' + r.sur).trim() || '(อ่านไม่ได้)') + ' · ตรวจและแก้ให้ถูกนะคะ'); }
+    else { put(m.name, r.name); put(m.sur, r.sur); say('✓ เลขบัตร ' + r.id + (ce ? ' · ค้นลูกค้าเดิมไม่สำเร็จ (' + ce + ')' : ' · ลูกค้าใหม่') + ' ชื่อจากรูป: ' + ((r.name + ' ' + r.sur).trim() || '(อ่านไม่ได้)') + ' · ตรวจและแก้ให้ถูกนะคะ'); }
     refreshReq(root, t, st, list);
   }
   // ===== ลูกค้าจำนำเดิม + ราคาแนะนำ (แม่แบบที่ส่งไปแอปจำนำ) =====
@@ -682,7 +688,8 @@
   async function preview(b, pageIds, opt) {
     opt = opt || {};
     const t = tpl(b.tpl), pages = t.pages;
-    let sel = new Set(pageIds && pageIds.length ? pageIds : pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id));
+    const okIf = p => { if (!p.ifField) return true; const f = t.fields.find(x => x.label === p.ifField); if (!f) return true; return f.type === 'image' || f.type === 'signature' ? !!((b.img || {})[f.id] || []).length : [].concat(b.v[f.id] == null ? [] : b.v[f.id]).join('').trim() !== ''; };   // แผ่นที่ตั้ง "ปริ้นเฉพาะเมื่อ"
+    let sel = new Set((pageIds && pageIds.length ? pageIds : pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id)).filter(id => okIf(pages.find(p => p.id === id) || {})));
     const o = ov('<h3>บิล ' + esc(b.no) + ' <button class="x" data-close>✕</button></h3><div class="row pvbar"><button class="btn" data-close>ปิด</button><button class="btn g" id="prn" disabled>🖨 ปริ้น</button></div><div class="pgchips">' + pages.map(p => '<button class="chip sm' + (sel.has(p.id) ? ' on' : '') + '" data-p="' + p.id + '">' + esc(p.name) + '</button>').join('') +
       '</div><div class="pv" id="pv"><div class="loading">กำลังเตรียมบิล…</div></div><div class="hint" style="margin-top:8px">' +
       (R.method(cfg.PRINT) === 'pdf' ? 'iPhone: กดปริ้นแล้วเลือก "พิมพ์" ในหน้าแชร์ · ต้องตั้ง Paper Size ที่เครื่อง Brother เป็น A6' : 'เลือกเครื่อง Brother และกระดาษ A6 ในหน้าต่างปริ้น · ระยะขอบ: ไม่มี') + '</div>');
