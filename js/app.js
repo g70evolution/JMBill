@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.72';
+  const VERSION = 'v0.1.73';
   const NEED_SCRIPT = 'v0.1.72';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -356,12 +356,11 @@
       const tn = q('#idtnew').value.trim(), to = q('#idtold').hidden ? '' : q('#idtold').value.trim(), tel = tn || to;
       if (!name) { toast('กรอกชื่อก่อน'); iv(sel, 'name').focus(); return; }
       if (idc && !(window.IdCard && IdCard.okId(idc))) { toast('เลขบัตรไม่ถูกต้อง ตรวจอีกครั้ง'); q('#idno').focus(); return; }
-      const b = q('#idsv'); b.disabled = true; b.textContent = '⏳ กำลังบันทึก…';
-      let r = null, er = ''; try { r = await API.call('custSave', { idc, name, sur, tel, cid: hist && hist.cid || '', upd: !!hist && sel === 'card' }); } catch (e) { er = e.message; }
+      // กรอกฟอร์มก่อน ปิดป๊อปอัพทันที แล้วบันทึกลูกค้าเบื้องหลัง (ป้ายหมุนมุมขวาบน)
       put(m.id, idc); put(m.name, name); put(m.sur, sur); put(m.tel, tel);
       if (hist && hist.cid && custById(hist.cid)) custPick(root, t, st, hist.cid, false);
       close(o); refreshReq(root, t, st, list);
-      toast(r && r.cid ? 'บันทึกข้อมูลลูกค้าแล้ว ' + r.cid + (r.isNew ? ' (ลูกค้าใหม่)' : '') : 'กรอกลงฟอร์มแล้ว · บันทึกลูกค้าไม่สำเร็จ (' + er + ') ระบบจะบันทึกให้ตอนออกบิล', 3500);
+      custBg(API.call('custSave', { idc, name, sur, tel, cid: hist && hist.cid || '', upd: !!hist && sel === 'card' }));
       if (onDone) onDone();
     };
     if (!window.IdCard) { st1('ตัวอ่านบัตรยังไม่พร้อม · พิมพ์เองในช่องได้'); ready(); return; }
@@ -763,6 +762,14 @@
   function fixTmp(images) { const out = {}; Object.keys(images || {}).forEach(fid => { out[fid] = images[fid].map(p => p.id && /^tmp_/.test(p.id) ? (TMPMAP[p.id] ? { id: TMPMAP[p.id] } : FILES[p.id] ? { data: FILES[p.id] } : null) : p).filter(Boolean); }); return out; }
   // รูปใหม่ในฟอร์ม -> ไอดีชั่วคราวเพื่อแสดง/ปริ้นได้ทันที
   function tmpImgs(b, images) { const img = Object.assign({}, b.img || {}), k = Date.now(); Object.keys(images).forEach(fid => { img[fid] = images[fid].map((p, i) => { if (p.id) return p.id; const id = 'tmp_' + b.no + '_' + fid + '_' + k + '_' + i; FILES[id] = p.data; return id; }); }); return img; }
+  // ป้ายบันทึกข้อมูลลูกค้าเบื้องหลัง (มุมขวาบน ข้างป้ายคิวบิล): หมุน "กำลังบันทึกข้อมูลลูกค้า" → "✓ บันทึกเสร็จ" แล้วหายไป
+  let cbN = 0;
+  function custBg(pr) {
+    let el = $('cb'); if (!el) { el = document.createElement('span'); el.id = 'cb'; const qb = $('qb'); qb.parentNode.insertBefore(el, qb); }
+    const n = ++cbN; clearTimeout(el._t); el.hidden = false; el.className = 'qb cbb'; el.innerHTML = '<i class="spin"></i>กำลังบันทึกข้อมูล'; el.onclick = null;
+    pr.then(r => { if (n !== cbN) return; el.className = 'qb cbb ok'; el.textContent = '✓ บันทึกเสร็จ' + (r && r.cid ? ' ' + r.cid : ''); el._t = setTimeout(() => el.hidden = true, 3000); },
+      e => { if (n !== cbN) return; el.className = 'qb bad'; el.textContent = '⚠ บันทึกลูกค้าไม่สำเร็จ'; el.onclick = () => { toast('บันทึกข้อมูลลูกค้าไม่สำเร็จ: ' + e.message + ' · ข้อมูลอยู่ในฟอร์มแล้ว ระบบจะบันทึกให้ตอนออกบิล', 4500); el.hidden = true; }; el._t = setTimeout(() => el.hidden = true, 15000); });
+  }
   function qBadge() {
     const el = $('qb'); if (!el) return;
     el.hidden = !Q.length; if (!Q.length) return;

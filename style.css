@@ -267,3 +267,6 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 .idrow .pick{flex:0 0 auto;border:1px solid #cfd5df;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;cursor:pointer}.idsel .pick{background:#ea580c;color:#fff;border-color:#ea580c}
 .idbtm{display:flex;gap:8px;margin-top:10px}.idbtm .btn{flex:1}
 .f.fimg .idpics{align-items:center}.f.fimg .idpics .pic{width:102px;height:64px;border-radius:6px}.idre2{white-space:nowrap}
+.cbb{display:inline-flex;align-items:center;gap:5px;margin-right:4px}.cbb.ok{color:#15803d}
+.cbb .spin{width:10px;height:10px;border:2px solid #fed7aa;border-top-color:#9a3412;border-radius:50%;animation:cbspin .8s linear infinite}
+@keyframes cbspin{to{transform:rotate(360deg)}}
