@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.65';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.70';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -126,6 +126,8 @@ function tplGet_(code) { const t = tplAll_().filter(x => x.code === code)[0]; if
 // ช่องรูปบัตรประชาชนของแม่แบบ = ช่องรูปที่ตั้งอ่านบัตร (🪪) หรือชื่อหัวข้อมีคำว่า "บัตร"
 function idPicField_(t) { return (t.fields || []).find(f => f.type === 'image' && (f.idcard || /บัตร/.test(f.label))) || null; }
 // คอลัมน์ "รูปบัตรล่าสุด" ในแท็บลูกค้าของชีทจำนำ (ไม่มี = เพิ่มท้ายตาราง) → เลขคอลัมน์ (เริ่ม 1)
+// หาคอลัมน์จากชื่อหัว (ไม่มี = เพิ่มท้ายตาราง) → เลขคอลัมน์ (เริ่ม 1) · ใช้ร่วมกับแอปหลัก ห้ามอิงตำแหน่ง
+function colOf_(sh, name) { const h = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(s_), i = h.indexOf(name); if (i >= 0) return i + 1; const c = h.length + 1; sh.getRange(1, c).setValue(name); return c; }
 function custPicCol_(cs) { const h = cs.getRange(1, 1, 1, cs.getLastColumn()).getValues()[0].map(s_), i = h.indexOf('รูปบัตรล่าสุด'); if (i >= 0) return i + 1; const c = h.length + 1; cs.getRange(1, c).setValue('รูปบัตรล่าสุด'); return c; }
 function billTab_(code) { return 'บิล_' + code; }
 
@@ -566,13 +568,20 @@ function syncPawn_(t, b) {
   // รูปบัตรของบิลนี้ → ลูกค้าเก็บรูปล่าสุด (ประวัติแต่ละบิลยังเก็บรูปของรอบนั้นในแท็บบิล)
   const pf = idPicField_(t), pic = pf && b.img && b.img[pf.id] && b.img[pf.id][0];
   if (pic) { let r2 = row; if (!r2) { const cv2 = cs.getDataRange().getValues(); for (let i = cv2.length - 1; i > 0; i--) if (s_(cv2[i][K['รหัสลูกค้า']]) === s_(cid)) { r2 = i; break; } } if (r2) cs.getRange(r2 + 1, custPicCol_(cs)).setValue(fileUrl_(pic)); }
+  // รหัสหน้าจอ + รูปบัตร(ไฟล์) + เลขบิล ของสัญญานี้ (ตกลงชื่อหัวกับแอปหลักแล้ว · แอปหลักเปิดได้ทั้งชื่อไฟล์และลิงก์)
+  const pcf = (t.fields || []).find(f => f.type === 'passcode'), pcv = pcf && !/^ไม่มี/.test(s_(b.v[pcf.id])) ? s_(b.v[pcf.id]) : '';
+  ['รหัสหน้าจอ', 'รูปบัตร(ไฟล์)', 'เลขบิล'].forEach(n => colOf_(ps, n));
   const H = hm_(ps.getRange(1, 1, 1, ps.getLastColumn()).getValues()[0]), pid = 'P-' + pad_(maxNum_(ps, H['รหัสสัญญา']) + 1, 6), dt = ymdBE_(b.v[(t.fields.filter(f => f.type === 'date')[0] || {}).id]);
   const r = []; Object.keys(H).forEach(k => r[H[k]] = '');
   r[H['รหัสสัญญา']] = pid; r[H['วันที่รับ']] = dt; r[H['เวลา']] = Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'); r[H['รหัสลูกค้า']] = cid; r[H['ชื่อ']] = name; r[H['นามสกุล']] = sur;
   r[H['ยี่ห้อ']] = BM.b.toUpperCase(); r[H['รุ่น']] = BM.m.toUpperCase(); r[H['ตำหนิ']] = v('ตำหนิ'); r[H['ยอดตอนรับ']] = amt; r[H['ยอดปัจจุบัน']] = amt;
   r[H['ต่อดอก(งวด)']] = 0; r[H['แถม(งวด)']] = 0; r[H['สถานะ']] = 'อยู่ในสัญญา'; r[H['หมายเหตุ']] = (v('หมายเหตุ') || ('บิล ' + b.no)) + (oldTel ? ' · เบอร์เดิม ' + oldTel : '');
   if (H['ประวัติ(log)'] != null) { r[H['ประวัติ(log)']] = Utilities.formatDate(dt, TZ, 'dd/MM/yy') + ' รับจำนำ ' + amt.toLocaleString('en-US'); }   // แบบเดียวกับแอปหลัก เช่น 20/12/69 รับจำนำ 1,000
+  if (pcv && H['รหัสหน้าจอ'] != null) r[H['รหัสหน้าจอ']] = pcv;
+  if (pic && H['รูปบัตร(ไฟล์)'] != null) r[H['รูปบัตร(ไฟล์)']] = fileUrl_(pic);
+  if (H['เลขบิล'] != null) r[H['เลขบิล']] = b.no;
   ps.appendRow(r); const lr = ps.getLastRow();
+  if (pcv && H['รหัสหน้าจอ'] != null) ps.getRange(lr, H['รหัสหน้าจอ'] + 1).setNumberFormat('@').setValue(pcv);   // กันรหัสขึ้นต้น 0 หาย
   ps.getRange(lr, H['วันที่รับ'] + 1).setNumberFormat('dd/mm/yyyy'); ps.getRange(lr, H['เวลา'] + 1).setNumberFormat('hh:mm');
   const eid = 'E-' + pad_(maxNum_(es, 0) + 1, 6);
   es.appendRow([eid, pid, dt, Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'), 'รับจำนำ', amt, '', 'บิล ' + b.no, 'แอปบิล:' + b.by, '', '']);
