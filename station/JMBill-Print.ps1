@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 [System.Windows.Forms.Application]::EnableVisualStyles()
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VER = 'v1.4'
+$VER = 'v1.5'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -107,7 +107,7 @@ $F.Controls.AddRange(@($big, $on, $gb, $chA, $btR, $cnt, $lv, $pvl, $pv, $tip, $
 $tray = New-Object Windows.Forms.NotifyIcon; $tray.Icon = [Drawing.SystemIcons]::Application; $tray.Text = 'JMBill เครื่องปริ้นกลาง'; $tray.Visible = $true
 $tray.add_DoubleClick({ $F.Show(); $F.WindowState = 'Normal'; $F.Activate() })
 $F.add_Resize({ if ($F.WindowState -eq 'Minimized') { $F.Hide(); $tray.ShowBalloonTip(2000, 'JMBill', 'ยังทำงานอยู่ ดับเบิลคลิกไอคอนเพื่อเปิด', 'Info') } })
-$F.add_FormClosing({ param($s, $e) if ([Windows.Forms.MessageBox]::Show('ปิดเครื่องปริ้นกลาง? มือถือจะส่งปริ้นไม่ได้จนกว่าจะเปิดใหม่', 'JMBill', 'YesNo') -ne 'Yes') { $e.Cancel = $true } else { $tray.Visible = $false } })
+$F.add_FormClosing({ param($src, $e) if ([Windows.Forms.MessageBox]::Show('ปิดเครื่องปริ้นกลาง? มือถือจะส่งปริ้นไม่ได้จนกว่าจะเปิดใหม่', 'JMBill', 'YesNo') -ne 'Yes') { $e.Cancel = $true } else { $tray.Visible = $false } })
 
 # ---------- เครื่องปริ้น / กระดาษ ----------
 foreach ($p in [Drawing.Printing.PrinterSettings]::InstalledPrinters) { [void]$cbP.Items.Add($p) }
@@ -136,19 +136,19 @@ function New-Doc($imgs, [string]$name) {
   foreach ($r in $doc.PrinterSettings.PrinterResolutions) { if ([string]$r.Kind -eq $S.quality) { $pg.PrinterResolution = $r; break } }
   $st = @{ i = 0; imgs = $imgs }
   $doc | Add-Member -NotePropertyName St -NotePropertyValue $st
-  $doc.add_BeginPrint({ param($s, $e) $s.St.i = 0 })
+  $doc.add_BeginPrint({ param($src, $e) $src.St.i = 0 })   # ห้ามตั้งชื่อ $s (PowerShell ไม่แยกตัวพิมพ์ จะทับ $S ค่าตั้ง)
   $doc.add_PrintPage({
-    param($s, $e)
-    $im = $s.St.imgs[$s.St.i]
+    param($src, $e)
+    $im = $src.St.imgs[$src.St.i]
     if ($S.orient -eq 'L') { $im = $im.Clone(); $im.RotateFlip([Drawing.RotateFlipType]::Rotate90FlipNone) }   # แนวนอน: หมุนแผ่นบิลให้พอดีกระดาษ
     # ย่อขนาด % = ย่อทั้งแผ่นบิลเข้าหากึ่งกลางกระดาษ (เช่น 99.5 = เหลือ 99.5% ของขนาดเดิม)
     [single]$k = [double]$S.pct / 100
     if ($S.scale -eq 'real') { [single]$w = $(if ($S.orient -eq 'L') { 582.7 } else { 413.4 }) * $k; [single]$h = $(if ($S.orient -eq 'L') { 413.4 } else { 582.7 }) * $k }
     else { [single]$w = $e.PageBounds.Width * $k; [single]$h = $e.PageBounds.Height * $k }
     [single]$x = ($e.PageBounds.Width - $w) / 2 - $e.PageSettings.HardMarginX; [single]$y = ($e.PageBounds.Height - $h) / 2 - $e.PageSettings.HardMarginY
-    if ($s.PrintController.IsPreview) { $x += $e.PageSettings.HardMarginX; $y += $e.PageSettings.HardMarginY }
+    if ($src.PrintController.IsPreview) { $x += $e.PageSettings.HardMarginX; $y += $e.PageSettings.HardMarginY }
     $e.Graphics.DrawImage($im, $x, $y, $w, $h)
-    $s.St.i++; $e.HasMorePages = $s.St.i -lt $s.St.imgs.Count
+    $src.St.i++; $e.HasMorePages = $src.St.i -lt $src.St.imgs.Count
   })
   return $doc
 }
