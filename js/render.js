@@ -117,6 +117,8 @@
     if (/^#([0-9a-f]{6})$/i.test(c)) { const n = parseInt(c.slice(1), 16); return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
     return c;
   }
+  // ระยะขอบปริ้นของแม่แบบ (มม.) 0-5 ตั้งต้น 3
+  function margin(t) { const v = +(t && t.margin); return !t || t.margin == null || isNaN(v) ? 3 : Math.max(0, Math.min(5, v)); }
   function stripeParts(tpl, bill, el) {
     const parts = [];
     (el.parts || []).forEach(p => {
@@ -249,13 +251,13 @@
       }
     } else if (el.t === 'stripe') {
       const parts = stripeParts(tpl, bill, el), th = (el.thick || 8) * k, side = el.side || 'r';
-      const W = g.canvas.width, H = g.canvas.height, vert = side !== 't';
-      bnd = vert ? { x: side === 'r' ? PAPER.w - (el.thick || 8) : 0, y: 0, w: el.thick || 8, h: PAPER.h } : { x: 0, y: 0, w: PAPER.w, h: el.thick || 8 };
-      const len = vert ? H : W, tot = parts.reduce((a, p) => a + p.w, 0) || 1, gap = 0.5 * k;
+      const mg = margin(tpl), m = mg * k, W = g.canvas.width, H = g.canvas.height, vert = side !== 't';   // แถบสีอยู่ด้านในเส้นขอบปริ้น
+      bnd = vert ? { x: side === 'r' ? PAPER.w - mg - (el.thick || 8) : mg, y: mg, w: el.thick || 8, h: PAPER.h - 2 * mg } : { x: mg, y: mg, w: PAPER.w - 2 * mg, h: el.thick || 8 };
+      const len = vert ? H - 2 * m : W - 2 * m, tot = parts.reduce((a, p) => a + p.w, 0) || 1, gap = 0.5 * k;
       let pos = 0;
       parts.forEach(p => {
         const L = len * p.w / tot;
-        const rx = vert ? (side === 'r' ? W - th : 0) : pos, ry = vert ? pos : 0, rw = vert ? th : L - gap, rh = vert ? L - gap : th;
+        const rx = vert ? (side === 'r' ? W - m - th : m) : m + pos, ry = vert ? m + pos : m, rw = vert ? th : L - gap, rh = vert ? L - gap : th;
         g.fillStyle = p.c; g.fillRect(rx, ry, rw, rh);
         if (el.label !== false) {
           g.save(); g.fillStyle = '#fff'; g.font = 'bold ' + Math.min(th * 0.55, 3.2 * k) + 'px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -353,5 +355,5 @@
     const at = d.at && !isNaN(new Date(d.at)) ? new Date(d.at).toISOString() : new Date().toISOString(), s0 = (t.statuses[0] || {}).name || '';
     return { no: String(d.no || raw['เลขที่สัญญา'] || ''), tpl: t.code, at, sat: at, by: String(d.by || raw['ผู้บันทึก'] || ''), st: s0, done: false, ref: '', v, img: {}, log: [] };
   }
-  window.BillRender = { fromRaw, toIsoDate, calcVal, noColor, parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
+  window.BillRender = { margin, fromRaw, toIsoDate, calcVal, noColor, parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
 })();

@@ -379,7 +379,7 @@
           '<button class="ptab add" id="padd" title="เพิ่มแผ่น">+ แผ่น</button><span class="sp"></span><button class="btn sm" id="pset">⚙ ตั้งค่าแผ่นนี้</button></div>' +
         (p.same ? '' : '<div class="tbar"><span class="hint">เพิ่ม</span>' + Object.keys(ELN).map(k => '<button class="tb" data-add="' + k + '" title="เพิ่ม' + ELN[k] + '"><b>' + ICON[k] + '</b>' + ELN[k] + '</button>').join('') + '</div><input type="file" id="pimg" accept="image/*" hidden>') +
         '<div class="zbar"><button class="btn sm" id="zout" title="ซูมออก (Ctrl+เลื่อนเมาส์)">−</button><button class="btn sm" id="zfit" title="พอดีหน้าจอ">' + Math.round((E.zoom || 1) * 100) + '%</button><button class="btn sm" id="zin" title="ซูมเข้า (Ctrl+เลื่อนเมาส์)">+</button>' +
-          '<span class="mgn" title="ระยะขอบปริ้นของแม่แบบนี้ (0-5 มม.) · วางของและจัดชิดได้ไม่เกินเส้นประนี้"><span class="hint">ขอบปริ้น</span><button class="btn sm" id="mgm">−</button><input type="number" id="mgv" min="0" max="5" step="0.1" value="' + margin(t).toFixed(1) + '"><button class="btn sm" id="mgp">+</button><span class="hint">มม.</span></span></div>' +
+          '<span class="mgn" title="ระยะขอบปริ้นของแม่แบบนี้ (0-5 มม.) · วางของและจัดชิดได้ไม่เกินเส้นประนี้"><span class="hint">ขอบปริ้น</span><button class="btn sm" id="mgm">−</button><input type="number" id="mgv" min="0" max="5" step="0.1" value="' + margin(t).toFixed(1) + '"><button class="btn sm" id="mgp">+</button><span class="hint">มม.</span><button class="btn sm" id="mgfit" title="ขยับทุกชิ้นทุกแผ่นของแม่แบบนี้ให้อยู่ในเส้นประ ชิ้นตำแหน่งเดียวกันขยับเท่ากัน">⇲ จัดทุกชิ้นเข้าขอบ</button></span></div>' +
         '<div class="stwrap" id="stwrap"><div class="stage' + (E.grid !== false ? ' grid' : '') + '" id="stage"></div></div>' +
         '<div class="srow" style="justify-content:center;margin-top:8px"><span class="hint">ดูเป็นสถานะ</span><select id="pvst"><option value="">' + esc(t.statuses[0].name) + ' (ออกบิล)</option>' + t.statuses.slice(1).map(s => '<option' + (E.pvst === s.name ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('') + '</select>' +
         '<label class="chip sm"><input type="checkbox" id="pvreal"' + (E.useReal ? ' checked' : '') + '> ข้อมูลบิลล่าสุด</label><label class="chip sm"><input type="checkbox" id="pvgrid"' + (E.grid !== false ? ' checked' : '') + '> เส้นตาราง</label><button class="btn sm" id="ptest">🖨 ปริ้นทดสอบ</button></div>' +
@@ -392,6 +392,7 @@
     $q('#pset').onclick = () => pageSet(t, p, body);
     const zoom = z => { E.zoom = Math.max(0.5, Math.min(4, Math.round(z * 4) / 4)); $q('#zfit').textContent = Math.round(E.zoom * 100) + '%'; drawStage(body, t, p); };
     const setM = v => { v = Math.round(Math.max(0, Math.min(5, +v || 0)) * 10) / 10; t.margin = v; $q('#mgv').value = v.toFixed(1); dirty(); paint(); };
+    $q('#mgfit').onclick = async () => { const n = await fitAll(t); if (n) dirty(); drawPrint(body, t); toast(n ? 'ขยับเข้าขอบ ' + n + ' ชิ้น (ทุกแผ่น) · กดบันทึกแม่แบบ' : 'ทุกชิ้นอยู่ในขอบแล้ว', 2500); };
     $q('#mgm').onclick = () => setM(margin(t) - 0.1); $q('#mgp').onclick = () => setM(margin(t) + 0.1); $q('#mgv').onchange = e => setM(e.target.value);
     $q('#zin').onclick = () => zoom((E.zoom || 1) + 0.25); $q('#zout').onclick = () => zoom((E.zoom || 1) - 0.25); $q('#zfit').onclick = () => zoom(1);
     $q('#stwrap').addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoom((E.zoom || 1) + (e.deltaY < 0 ? 0.25 : -0.25)); }, { passive: false });
@@ -421,12 +422,12 @@
     o.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => setTimeout(() => drawPrint(body, t))));
   }
   // ระยะขอบปริ้นของแม่แบบ (มม.) 0-5 ตั้งต้น 3 · วางของ/จัดชิดได้ไม่เกินขอบนี้
-  function margin(t) { const m = +t.margin; return t.margin == null || isNaN(m) ? 3 : Math.max(0, Math.min(5, m)); }
-  // พื้นที่วางของบนกระดาษ = หักระยะขอบปริ้น (ด้านที่มีแถบสี นับจากขอบในของแถบ) ใช้จัดชิด/จำกัดการลาก
+  const margin = t => R.margin(t);
+  // พื้นที่วางของบนกระดาษ = ด้านในเส้นขอบปริ้น · แถบสีอยู่ด้านในเส้นขอบ ด้านที่มีแถบสีจึงหักความหนาแถบ + ช่องว่าง 1 มม.
   function area(p, t) {
-    const M = margin(t); let l = 0, r = R.PAPER.w, tp = 0;
-    R.pageEls(t, p).forEach(e => { if (e.t !== 'stripe') return; const k = e.thick || 8; if ((e.side || 'r') === 'r') r = Math.min(r, R.PAPER.w - k); else if (e.side === 'l') l = Math.max(l, k); else tp = Math.max(tp, k); });
-    return { l: l + M, r: r - M, t: tp + M, b: R.PAPER.h - M };
+    const M = margin(t); let l = 0, r = 0, tp = 0;
+    R.pageEls(t, p).forEach(e => { if (e.t !== 'stripe') return; const k = (e.thick || 8) + 1; if ((e.side || 'r') === 'r') r = Math.max(r, k); else if (e.side === 'l') l = Math.max(l, k); else tp = Math.max(tp, k); });
+    return { l: M + l, r: R.PAPER.w - M - r, t: M + tp, b: R.PAPER.h - M };
   }
   // ดันชิ้นให้อยู่ในขอบปริ้น (ไม่รวมแถบสีและแถบคาด) · rs = ย่อขยาย: จำกัดกว้าง/สูงแทนการเลื่อน
   function fitArea(el, A, bd, rs) {
@@ -435,6 +436,28 @@
     if (rs) { if (el.x + el.w > A.r) el.w = Math.max(3, r1(A.r - el.x)); if (el.h && el.y + el.h > A.b) el.h = Math.max(2, r1(A.b - el.y)); return; }
     const w = el.w || (bd && bd.w) || 0;
     el.x = r1(Math.max(A.l, Math.min(el.x, A.r - w))); el.y = r1(Math.max(A.t, Math.min(el.y, A.b - h)));
+  }
+  // จัดทุกชิ้นทุกแผ่นให้อยู่ในขอบปริ้น · ใช้กรอบเดียวกันทั้งแม่แบบ (แคบสุดของทุกแผ่น) ชิ้นตำแหน่งเดียวกันในแต่ละแผ่นจึงขยับเท่ากัน
+  // เกินซ้าย = ขยับขอบซ้ายเข้ามาแต่คงขอบขวา (ย่อกว้าง) · เกินขวา = ย่อกว้าง · เกินบน/ล่าง = เลื่อนลง/ขึ้น
+  async function fitAll(t) {
+    await R.prepare(t, CACHE);
+    let A = null, n = 0; const r1 = v => Math.round(v * 10) / 10;
+    t.pages.forEach(p => { const a = area(p, t); A = A ? { l: Math.max(A.l, a.l), r: Math.min(A.r, a.r), t: Math.max(A.t, a.t), b: Math.min(A.b, a.b) } : a; });
+    t.pages.forEach(p => {
+      if (p.same) return; const bounds = []; R.drawPage(p, t, sample(t, t.statuses[0].name), {}, CACHE, { px: 1, bounds });
+      p.els.forEach((el, i) => {
+        if (el.t === 'stripe' || el.t === 'stamp') return;
+        const o = JSON.stringify(el), bd = bounds[i] || {};
+        if (!el.w && bd.w) el.w = r1(bd.w);
+        if (el.x < A.l) { const right = el.x + el.w; el.x = r1(A.l); el.w = Math.max(3, r1(Math.min(right, A.r) - el.x)); }
+        if (el.x + el.w > A.r) { el.w = Math.max(3, r1(A.r - el.x)); if (el.x + el.w > A.r) el.x = r1(A.r - el.w); }
+        const h = el.h || bd.h || 0;
+        if (el.y < A.t) el.y = r1(A.t);
+        if (el.y + h > A.b) { el.y = r1(Math.max(A.t, A.b - h)); if (el.h && el.y + el.h > A.b) el.h = Math.max(2, r1(A.b - el.y)); }
+        if (JSON.stringify(el) !== o) n++;
+      });
+    });
+    return n;
   }
   const CACHE = {};
   let _lastCanvas = null;
