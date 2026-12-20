@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 [System.Windows.Forms.Application]::EnableVisualStyles()
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VER = 'v1.7'
+$VER = 'v1.8'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -97,7 +97,9 @@ function Load-Local([string]$id) {
 
 # ---------- หน้าจอหลัก ----------
 if (-not $S.sid) { $S.sid = [guid]::NewGuid().ToString('N').Substring(0, 12); $S.name = $env:COMPUTERNAME; $S.pri = 1; Save-Cfg }
-foreach ($k in @{ pct = 100.0; orient = 'P'; scale = 'fit' }.GetEnumerator()) { if ($null -eq $S[$k.Key]) { $S[$k.Key] = $k.Value } }
+foreach ($k in @{ pct = 97.0; orient = 'P'; scale = 'A6' }.GetEnumerator()) { if ($null -eq $S[$k.Key]) { $S[$k.Key] = $k.Value } }
+if (-not $S.def18) { $S.pct = 97.0; $S.scale = 'A6'; $S.def18 = $true; Save-Cfg }   # v1.8: ค่าเริ่มต้นใหม่ A6 + ย่อ 97% (ปรับให้ครั้งเดียว)
+$SK = @('fit', 'A6', 'A5', 'A4'); $SZ = @{ A6 = @(413.4, 582.7); A5 = @(582.7, 826.8); A4 = @(826.8, 1169.3) }   # ขนาดแผ่น (1/100 นิ้ว) แนวตั้ง
 $F = New-Object Windows.Forms.Form; $F.Text = "JMBill เครื่องปริ้นกลาง $VER"; $F.Width = 1100; $F.Height = 660; $F.Icon = $ICON; $F.StartPosition = 'CenterScreen'
 $F.Font = New-Object Drawing.Font('Tahoma', 10); $F.BackColor = [Drawing.Color]::White
 $hdr = New-Object Windows.Forms.Label; $hdr.Text = '  🖨 เครื่องปริ้นกลาง JMBill'; $hdr.Dock = 'Top'; $hdr.Height = 44; $hdr.BackColor = [Drawing.Color]::FromArgb(234, 88, 12); $hdr.ForeColor = [Drawing.Color]::White; $hdr.Font = New-Object Drawing.Font('Tahoma', 14, [Drawing.FontStyle]::Bold); $hdr.TextAlign = 'MiddleLeft'
@@ -113,7 +115,7 @@ L 'แนว' 320 56 40; $cbO = CB 362 56 110; [void]$cbO.Items.AddRange(@('แ�
 $chC = New-Object Windows.Forms.CheckBox; $chC.Text = 'สี'; $chC.SetBounds(490, 57, 60, 24); $chC.Checked = [bool]$S.color; $gb.Controls.Add($chC)
 L 'คุณภาพ' 12 88 90; $cbQ = CB 104 88 200
 $QK = @('Draft', 'Low', 'Medium', 'High'); [void]$cbQ.Items.AddRange(@('ร่าง (เร็ว ประหยัดหมึก)', 'ต่ำ', 'ปกติ', 'สูง')); $cbQ.SelectedIndex = [Math]::Max(0, [Array]::IndexOf($QK, [string]$S.quality))
-L 'ขนาด' 320 88 40; $cbS = CB 362 88 180; [void]$cbS.Items.AddRange(@('ปรับเต็มแผ่น', 'ขนาดจริง 105×148 มม.')); $cbS.SelectedIndex = [int]($S.scale -eq 'real')
+L 'ขนาด' 320 88 40; $cbS = CB 362 88 180; [void]$cbS.Items.AddRange(@('ปรับเต็มกระดาษ', 'A6 (105×148 มม.)', 'A5 (148×210 มม.)', 'A4 (210×297 มม.)')); $cbS.SelectedIndex = [Math]::Max(0, [Array]::IndexOf($SK, $(if ($S.scale -eq 'real') { 'A6' } else { [string]$S.scale })))
 L 'ย่อขนาด (%)' 12 120 100; L 'ย่อเข้าหากึ่งกลางแผ่น' 192 120 165; $nuM = New-Object Windows.Forms.NumericUpDown; $nuM.SetBounds(114, 120, 74, 24); $nuM.DecimalPlaces = 1; $nuM.Increment = 0.1; $nuM.Minimum = 50; $nuM.Maximum = 100; $nuM.Value = [decimal][Math]::Min(100, [Math]::Max(50, [double]$S.pct)); $gb.Controls.Add($nuM)
 $btV = New-Object Windows.Forms.Button; $btV.Text = '👁 ดูตัวอย่าง'; $btV.SetBounds(362, 118, 140, 30); $gb.Controls.Add($btV)
 $btT = New-Object Windows.Forms.Button; $btT.Text = '🖨 ปริ้นทดสอบ'; $btT.SetBounds(510, 118, 150, 30); $gb.Controls.Add($btT)
@@ -162,7 +164,7 @@ function Fill-Papers {
 }
 if ($pick) { $cbP.SelectedItem = $pick }; Fill-Papers
 $save = { $S.printer = [string]$cbP.SelectedItem; $S.paper = [string]$cbZ.SelectedItem; $S.color = $chC.Checked; $S.quality = $QK[$cbQ.SelectedIndex]; $S.auto = $chA.Checked
-  $S.orient = @('P', 'L')[$cbO.SelectedIndex]; $S.scale = @('fit', 'real')[$cbS.SelectedIndex]; $S.pct = [double]$nuM.Value; Save-Cfg; Set-Idle; if (Get-Command Show-Inline -ErrorAction SilentlyContinue) { Show-Inline } }
+  $S.orient = @('P', 'L')[$cbO.SelectedIndex]; $S.scale = $SK[$cbS.SelectedIndex]; $S.pct = [double]$nuM.Value; Save-Cfg; Set-Idle; if (Get-Command Show-Inline -ErrorAction SilentlyContinue) { Show-Inline } }
 $cbP.add_SelectedIndexChanged({ Fill-Papers; & $save }); foreach ($c in @($cbZ, $cbQ, $cbO, $cbS)) { $c.add_SelectedIndexChanged($save) }; $chC.add_CheckedChanged($save); $chA.add_CheckedChanged($save); $nuM.add_ValueChanged($save)
 
 # ---------- เอกสารปริ้น (ทุกแผ่นใช้ค่าตั้งเดียวกัน) ----------
@@ -183,7 +185,8 @@ function New-Doc($imgs, [string]$name) {
     if ($S.orient -eq 'L') { $im = $im.Clone(); $im.RotateFlip([Drawing.RotateFlipType]::Rotate90FlipNone) }   # แนวนอน: หมุนแผ่นบิลให้พอดีกระดาษ
     # ย่อขนาด % = ย่อทั้งแผ่นบิลเข้าหากึ่งกลางกระดาษ (เช่น 99.5 = เหลือ 99.5% ของขนาดเดิม)
     [single]$k = [double]$S.pct / 100
-    if ($S.scale -eq 'real') { [single]$w = $(if ($S.orient -eq 'L') { 582.7 } else { 413.4 }) * $k; [single]$h = $(if ($S.orient -eq 'L') { 413.4 } else { 582.7 }) * $k }
+    $dim = $SZ[[string]$S.scale]; if ($S.scale -eq 'real') { $dim = $SZ['A6'] }
+    if ($dim) { [single]$w = $dim[[int]($S.orient -eq 'L')] * $k; [single]$h = $dim[1 - [int]($S.orient -eq 'L')] * $k }
     else { [single]$w = $e.PageBounds.Width * $k; [single]$h = $e.PageBounds.Height * $k }
     [single]$x = ($e.PageBounds.Width - $w) / 2 - $e.PageSettings.HardMarginX; [single]$y = ($e.PageBounds.Height - $h) / 2 - $e.PageSettings.HardMarginY
     if ($src.PrintController.IsPreview) { $x += $e.PageSettings.HardMarginX; $y += $e.PageSettings.HardMarginY }
