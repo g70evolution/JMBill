@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.83';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.84';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -809,10 +809,11 @@ function syncRepair_(t, b) {
 const BM_ = {
   name: 'ฐานยี่ห้อรุ่น จาโมบาย', app: 'แอปออกบิล',
   t: { set: 'ตั้งค่า', br: 'ยี่ห้อ', md: 'รุ่น', mo: 'นับรายเดือน' },
-  sorts: ['ใช้บ่อย มาก→น้อย', 'ใช้บ่อย น้อย→มาก', 'ใช้ล่าสุด', 'ชื่อ ก-ฮ', 'ลำดับเอง'], shows: ['ตามเกณฑ์', 'ปักหมุด', 'ซ่อน'], from: ['ทุกแอป', 'เฉพาะแอปนี้'], si: 0
+  sorts: ['ใช้บ่อย มาก→น้อย', 'ใช้บ่อย น้อย→มาก', 'ใช้ล่าสุด', 'ชื่อ ก-ฮ', 'ลำดับเอง'], shows: ['ตามเกณฑ์', 'ปักหมุดแดง', 'ปักหมุดเหลือง', 'ซ่อน'], from: ['ทุกแอป', 'เฉพาะแอปนี้'], si: 0
 };
 const bmCl_ = x => s_(x).replace(/(^|[^\u0E01-\u0E2E\u0E31\u0E34-\u0E3A\u0E47-\u0E4E])[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]+/g, '$1').replace(/\s+/g, ' ').trim().toUpperCase();
 const bmZ_ = x => bmCl_(x).replace(/[\s\-_.]/g, '');
+const bmPin_ = v => v === 'ปักหมุดแดง' ? 2 : v === 'ปักหมุดเหลือง' || v === 'ปักหมุด' ? 1 : 0;   // แดง 2 > เหลือง 1 (ค่าเก่า ปักหมุด = เหลือง)
 const bmMonth_ = ymd => { ymd = Number(ymd) || 0; if (!ymd) return 0; let y = Math.floor(ymd / 10000); if (y < 2400) y += 543; return y * 100 + Math.floor(ymd / 100) % 100; };
 const bmYmd_ = ymd => { ymd = Number(ymd) || 0; if (!ymd) return 0; return Math.floor(ymd / 10000) < 2400 ? ymd + 5430000 : ymd; };
 const bmMoNum_ = t => { const x = String(t).match(/(\d{4})\D?(\d{1,2})/); return x ? (+x[1] < 2400 ? +x[1] + 543 : +x[1]) * 100 + +x[2] : 0; };
@@ -838,9 +839,9 @@ function bmRead_(ss) {
   return { B: B, M: M, bk: bk, mk: (b, m) => { const x = bk(b) + '|' + bmZ_(m); return mAl[x] || x; } };
 }
 function bmCfg_(ss) {   // แถว แอปออกบิล (ช่องว่าง = ใช้ค่ากลาง)
-  const sh = ss.getSheetByName(BM_.t.set), v = sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues() : [];
-  const c = { mo: 6, min: 3, sort: BM_.sorts[0], nb: 12, nm: 24, from: BM_.from[0] }, keys = ['mo', 'min', 'sort', 'nb', 'nm', 'from'];
-  const take = r => r && keys.forEach((k, i) => { const x = r[i + 1]; if (x === '' || x == null) return; c[k] = k === 'sort' || k === 'from' ? s_(x) : +x || 0; });
+  const sh = ss.getSheetByName(BM_.t.set), v = sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues() : [];
+  const c = { mo: 6, min: 3, sort: BM_.sorts[0], nb: 12, nm: 24, from: BM_.from[0], fill: 0 }, keys = ['mo', 'min', 'sort', 'nb', 'nm', 'from', 'fill'];
+  const take = r => r && keys.forEach((k, i) => { const x = r[i + 1]; if (x === '' || x == null) return; c[k] = k === 'fill' ? (s_(x) === 'ใช่' ? 1 : 0) : k === 'sort' || k === 'from' ? s_(x) : +x || 0; });
   take(v.find(r => s_(r[0]) === 'ค่ากลาง')); take(v.find(r => s_(r[0]) === BM_.app));
   return c;
 }
@@ -862,13 +863,18 @@ function bmBuild_(ss) {
   const hidB = {}; Object.keys(R.B).forEach(k => { if (R.B[k].show === 'ซ่อน') hidB[k] = 1; });
   const M = [], bc = {}, bl = {};
   Object.keys(R.M).forEach(k => { const o = R.M[k]; if (o.show === 'ซ่อน' || hidB[o.b]) return; const n = cnt(k), last = Math.max(o.last ? bmMonth_(o.last) * 100 + o.last % 100 : 0, lastOf(k) * 100);
-    M.push({ b: o.b, name: o.name, pin: o.show === 'ปักหมุด' ? 1 : 0, ord: o.ord === '' ? 1e9 : o.ord, n: n, last: last, al: o.al }); bc[o.b] = (bc[o.b] || 0) + n; bl[o.b] = Math.max(bl[o.b] || 0, last); });
+    M.push({ b: o.b, name: o.name, pin: bmPin_(o.show), ord: o.ord === '' ? 1e9 : o.ord, n: n, last: last, al: o.al }); bc[o.b] = (bc[o.b] || 0) + n; bl[o.b] = Math.max(bl[o.b] || 0, last); });
   Object.keys(mon).forEach(k => { const p = k.split('|'); if (!p[1] && !hidB[p[0]]) bc[p[0]] = (bc[p[0]] || 0) + cnt(k); });
-  const B = Object.keys(R.B).filter(k => !hidB[k]).map(k => { const o = R.B[k]; return { k: k, name: o.name, pin: o.show === 'ปักหมุด' ? 1 : 0, ord: o.ord === '' ? 1e9 : o.ord, n: bc[k] || 0, last: bl[k] || 0 }; });
+  const B = Object.keys(R.B).filter(k => !hidB[k]).map(k => { const o = R.B[k]; return { k: k, name: o.name, pin: bmPin_(o.show), ord: o.ord === '' ? 1e9 : o.ord, n: bc[k] || 0, last: bl[k] || 0 }; });
   const srt = (a, b) => b.pin - a.pin || (c.sort === BM_.sorts[1] ? a.n - b.n : c.sort === BM_.sorts[2] ? b.last - a.last || b.n - a.n : c.sort === BM_.sorts[3] ? (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) : c.sort === BM_.sorts[4] ? a.ord - b.ord || b.n - a.n : b.n - a.n) || (a.name < b.name ? -1 : 1);
   B.sort(srt); M.sort(srt); const bName = {}; B.forEach(x => bName[x.k] = x.name);
   const ok = x => x.pin || x.n >= c.min ? 1 : 0;
-  return { c: c, B: B.map(x => [x.name, x.pin, ok(x), x.n]), M: M.filter(x => bName[x.b] || !R.B[x.b]).map(x => [bName[x.b] || x.b, x.name, x.pin, ok(x), x.n, x.al]) };
+  B.forEach(x => x.ok = ok(x)); M.forEach(x => x.ok = ok(x));
+  if (c.fill) { // เติมให้ครบจำนวนปุ่ม: ผ่านเกณฑ์ไม่พอ เอารายการถัดไป (ตามลำดับเรียง) มาเติมจนครบ
+    let nb = B.filter(x => x.ok).length; B.forEach(x => { if (!x.ok && nb < c.nb) { x.ok = 1; nb++; } });
+    const per = {}; M.forEach(x => { if (x.ok) per[x.b] = (per[x.b] || 0) + 1; }); M.forEach(x => { if (!x.ok && (per[x.b] || 0) < c.nm) { x.ok = 1; per[x.b] = (per[x.b] || 0) + 1; } });
+  }
+  return { c: c, B: B.map(x => [x.name, x.pin, x.ok, x.n]), M: M.filter(x => bName[x.b] || !R.B[x.b]).map(x => [bName[x.b] || x.b, x.name, x.pin, x.ok, x.n, x.al]) };
 }
 function bmList_(ver) {   // เวอร์ชัน = เวลาแก้ไฟล์ล่าสุด (แอปหลักนับใหม่/แก้ชีท → เปลี่ยนเอง) · ตรงกับที่เครื่องมี = same
   const id = bmFileId_(); if (!id) return { v: '0', none: 1 };

@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.83';
-  const NEED_SCRIPT = 'v0.1.83';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.84';
+  const NEED_SCRIPT = 'v0.1.84';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -616,7 +616,7 @@
   const bmZ = x => String(x || '').toUpperCase().replace(/[\s\-_.]/g, '');
   function bmChips(box, f, st) {
     const p = modelParts(st, f), bz = bmZ(p.b), mz = bmZ(p.m), c = BM.c || {}, br = BM.B.find(x => bmZ(x[0]) === bz);
-    const chip = (attr, txt, n, pin) => '<button type="button" class="chip sm" ' + attr + '>' + (pin ? '📌 ' : '') + esc(txt) + (n ? ' <small>' + n + '</small>' : '') + '</button>';
+    const chip = (attr, txt, n, pin) => '<button type="button" class="chip sm" ' + attr + '>' + esc(txt) + (n ? ' <small>' + n + '</small>' : '') + '</button>';
     let h = '';
     if (!br) {
       const bs = bz ? BM.B.filter(x => bmZ(x[0]).indexOf(bz) >= 0).sort((a, b) => (bmZ(b[0]).indexOf(bz) === 0) - (bmZ(a[0]).indexOf(bz) === 0)).slice(0, 30) : BM.B.filter(x => x[2]).slice(0, c.nb || 12);
