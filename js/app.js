@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.79';
-  const NEED_SCRIPT = 'v0.1.75';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.80';
+  const NEED_SCRIPT = 'v0.1.80';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -30,6 +30,8 @@
       q.ifField = pic; q.els.forEach(e => { if (e.t === 'fimage') e.field = pic; if (e.text) e.text = ren(e.text); });
       t.pages.push(q); t.mig = Object.assign({}, t.mig, { sale: 1 });
     });
+    // แม่แบบซ่อมเก่า: ตั้งผลซ่อมให้สถานะ ซ่อมเสร็จ/ซ่อมไม่ผ่าน (ส่งแอปหลักทันที) · บันทึกแม่แบบครั้งถัดไปจะจำค่านี้
+    (S.tpls || []).forEach(t => { if (t.sync && t.sync.to === 'repair' && !t.sync.r2) { t.sync.result = window.BILL_REPRES(t); t.sync.r2 = 1; } });
   }
   function tpl(code) { return S.tpls.find(t => t.code === (code || S.cur)); }
   function todayISO(add) { const d = new Date(); d.setDate(d.getDate() + (add || 0)); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -60,7 +62,7 @@
   }
   function cardHtml(t, b, age) {
     const s = sumOf(t, b), cols = stripeColors(t, b);
-    const refErr = b.ref && /ผิดพลาด/.test(b.ref), wantSync = t.sync && t.sync.to !== 'none' && ((t.sync.when === 'issue') || (b.done && (t.sync.to !== 'repair' || (t.sync.result || {})[b.st])));
+    const refErr = b.ref && /ผิดพลาด/.test(b.ref), wantSync = window.BILL_SYNCNOW(t, b);
     return '<div class="card" data-no="' + esc(b.no) + '"><div class="strip">' + cols.map(c => '<i style="background:' + esc(c) + '"></i>').join('') + '</div>' +
       '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span>' + (b.pending ? ' <span class="pend">⏳ กำลังบันทึก</span>' : '') +
       '<span class="no">' + esc(b.no) + '</span> ' + (refErr || (wantSync && !b.ref) ? '<span class="warnb">ยังไม่ส่งแอปหลัก</span>' : '') +

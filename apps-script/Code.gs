@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.79';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.80';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -298,7 +298,7 @@ const API = {
     const from = b.st; b.st = st.name; b.sat = new Date().toISOString(); b.done = !!st.done;
     writeBill_(t, sh, b, row);
     logStatus_(b.no, from, b.st, s_(d.by), s_(d.note));
-    if (b.done && !b.ref && t.sync && t.sync.to !== 'none' && t.sync.when === 'done') trySync_(t, sh, b);
+    if (!b.ref && t.sync && t.sync.to !== 'none' && t.sync.when === 'done' && (t.sync.to === 'repair' ? repRes_(t)[b.st] : b.done)) trySync_(t, sh, b);   // ซ่อม: ส่งทันทีที่ถึงสถานะที่มีผลซ่อม (ผ่าน/คืน) ไม่ต้องรอลูกค้ารับ
     b.log = logsFor_([b.no])[b.no] || [];
     return b;
   }),
@@ -667,8 +667,33 @@ function syncPawn_(t, b) {
   try { CacheService.getScriptCache().remove('pref2.n'); } catch (e) {} // ให้รายชื่อลูกค้า/ราคาแนะนำในแอปเห็นสัญญานี้ทันที
   return pid;
 }
+// ผลซ่อมตามสถานะ (แม่แบบเก่าที่ยังไม่เคยตั้ง: ซ่อมเสร็จ รอรับ = ผ่าน · ซ่อมไม่ผ่าน รอคืน = คืน) ตรงกับ BILL_REPRES ในแอป
+function repRes_(t) {
+  const s = t.sync || {}, r = Object.assign({}, s.result || {}), has = n => (t.statuses || []).some(x => x.name === n);
+  if (!s.r2) { if (has('ซ่อมเสร็จ รอรับ') && r['ซ่อมเสร็จ รอรับ'] == null) r['ซ่อมเสร็จ รอรับ'] = 'ผ่าน'; if (has('ซ่อมไม่ผ่าน รอคืน') && r['ซ่อมไม่ผ่าน รอคืน'] == null) r['ซ่อมไม่ผ่าน รอคืน'] = 'คืน'; }
+  return r;
+}
+/** ส่งบิลซ่อมย้อนหลังเข้าแอปหลัก (แท็บ ประวัติซ่อม): บิลที่ถึงสถานะผลซ่อมแล้วแต่ยังไม่ได้ส่ง/ส่งผิดพลาด
+ *  กด Run ฟังก์ชันนี้ใน Apps Script ได้หลายรอบ (บิลที่ส่งแล้วมีรหัสงาน R-xxxxxx จะไม่ส่งซ้ำ) ดูผลที่ Execution log */
+function backfillRepair() {
+  const t0 = Date.now(), out = { sent: 0, skip: 0, err: 0, left: 0, list: [] };
+  tplAll_().filter(t => t.sync && t.sync.to === 'repair').forEach(t => lock_(() => {
+    const sh = syncColsIfNeeded_(t), n = sh.getLastRow() - 2; if (n < 1) return;
+    const C = cols_(sh), vals = sh.getRange(3, 1, n, sh.getLastColumn()).getValues(), R = repRes_(t);
+    vals.forEach(row => {
+      const b = rowToBill_(t, row, C); if (!b.no) return;
+      if ((b.ref && !/ผิดพลาด/.test(b.ref)) || !R[b.st]) { out.skip++; return; }
+      if (Date.now() - t0 > 270000) { out.left++; return; }   // กันเกินเวลา 6 นาที: เหลือไว้ Run รอบถัดไป
+      trySync_(t, sh, b, true);
+      if (/ผิดพลาด/.test(b.ref)) out.err++; else out.sent++;
+      out.list.push(b.no + ' → ' + b.ref);
+    });
+  }));
+  Logger.log('ส่งแล้ว ' + out.sent + ' · ผิดพลาด ' + out.err + ' · ข้าม ' + out.skip + ' · เหลือ (กด Run อีกรอบ) ' + out.left + '\n' + out.list.join('\n'));
+  return out;
+}
 function syncRepair_(t, b) {
-  const M = t.sync.map || {}, v = k => fill_(t, b, M[k]), res = (t.sync.result || {})[b.st];
+  const M = t.sync.map || {}, v = k => fill_(t, b, M[k]), res = repRes_(t)[b.st];
   if (!res) return null; // สถานะจบนี้ไม่ส่ง (เช่น ยกเลิก)
   const sh = SpreadsheetApp.openById(CFG.REPAIR_ID).getSheetByName('ประวัติซ่อม'), H = hm_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
   const rid = 'R-' + pad_(lastNum_(sh) + 1, 6), tm = Utilities.formatDate(new Date(), TZ, 'HHmmss');

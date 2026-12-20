@@ -86,7 +86,7 @@
       const now = new Date().toISOString();
       b.log.push({ at: now, from: b.st, to: st.name, by: d.by, note: d.note || '' });
       b.st = st.name; b.sat = now; b.done = !!st.done;
-      if (b.done && !b.ref && t.sync && t.sync.to !== 'none' && t.sync.when === 'done' && (t.sync.to !== 'repair' || (t.sync.result || {})[b.st])) b.ref = '(ทดลอง ไม่ได้ส่งจริง)';
+      if (!b.ref && t.sync && t.sync.when === 'done' && window.BILL_SYNCNOW(t, b)) b.ref = '(ทดลอง ไม่ได้ส่งจริง)';
       put(D); return b;
     },
     resync: d => db().bills.find(x => x.no === d.no),
