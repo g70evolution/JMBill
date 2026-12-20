@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.64';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.65';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -369,6 +369,18 @@ const API = {
     const cid = s_(d.cid); if (!cid) return null;
     const cs = SpreadsheetApp.openById(CFG.PAWN_ID).getSheetByName('ลูกค้า'), v = cs.getDataRange().getValues(), K = hm_(v[0]);
     for (let i = v.length - 1; i > 0; i--) if (s_(v[i][K['รหัสลูกค้า']]) === cid) return { cid: cid, name: s_(v[i][K['ชื่อ']]), sur: s_(v[i][K['นามสกุล']]), tel: s_(v[i][K['เบอร์โทร']]), idc: s_(v[i][K['เลขบัตรประชาชน']]).replace(/\D/g, '') };
+    return null;
+  },
+  custPic: d => { // รูปบัตรล่าสุดของลูกค้า (คอลัมน์ รูปบัตรล่าสุด แท็บลูกค้า) ค้นด้วยเลขบัตร ไม่มีเลขบัตร = ชื่อ+นามสกุล · ไม่พบ = null
+    const idc = s_(d.idc).replace(/\D/g, ''), nm = s_(d.name), sr = s_(d.sur); if (idc.length !== 13 && !nm) return null;
+    const cs = SpreadsheetApp.openById(CFG.PAWN_ID).getSheetByName('ลูกค้า'), v = cs.getDataRange().getValues(), K = hm_(v[0]), pc = v[0].map(s_).indexOf('รูปบัตรล่าสุด');
+    for (let i = v.length - 1; i > 0; i--) {
+      const r = v[i], hit = idc.length === 13 ? s_(r[K['เลขบัตรประชาชน']]).replace(/\D/g, '') === idc : s_(r[K['ชื่อ']]) === nm && s_(r[K['นามสกุล']]) === sr;
+      if (!hit) continue;
+      const id = pc >= 0 ? fileIds_(r[pc])[0] : ''; let fn = ''; if (id) { try { const f = DriveApp.getFileById(id); if (f.isTrashed()) return { cid: s_(r[K['รหัสลูกค้า']]), pic: '' }; fn = f.getName(); } catch (e) { return { cid: s_(r[K['รหัสลูกค้า']]), pic: '' }; } }
+      const m = /^(\S+?)_[A-Z]+\d*_(\d{2})(\d{2})(\d{2})/.exec(fn) || [];   // ชื่อไฟล์ เลขบิล_ID1_ปปดดวว
+      return { cid: s_(r[K['รหัสลูกค้า']]), name: s_(r[K['ชื่อ']]), sur: s_(r[K['นามสกุล']]), pic: id || '', bill: m[1] || '', date: m[2] ? (+m[4]) + '/' + (+m[3]) + '/' + m[2] : '' };
+    }
     return null;
   },
   checkPin: d => { editPin_(d.pin); return true; },
