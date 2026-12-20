@@ -107,6 +107,11 @@
     symStats: () => [['จอ', 40, 95, 180, 420], ['แบต', 30, 70, 130, 300], ['ตูดชาร์จ', 12, 25, 50, 140], ['ซอฟต์แวร์', 9, 18, 30, 60], ['ลำโพง/ไมค์', 5, 11, 20, 70], ['ฝาหลัง', 4, 9, 15, 33], ['กล้อง', 2, 6, 12, 40], ['เปลี่ยนเลนส์กล้อง', 3, 5, 8, 9]].map(r => ({ s: r[0], m3: r[1], m6: r[2], m12: r[3], all: r[4], last: 25691218 })),
     models: () => [['APPLE', 'IPHONE 11', 30], ['APPLE', 'IPHONE 13', 25], ['APPLE', 'IPHONE 12', 20], ['SAMSUNG', 'A54', 12], ['SAMSUNG', 'A14', 9], ['OPPO', 'A58', 10], ['OPPO', 'RENO 8', 6], ['VIVO', 'Y36', 15], ['VIVO', 'Y17', 8], ['XIAOMI', 'REDMI NOTE 12', 9], ['REALME', 'C55', 5]],
     checkPin: d => { if (PIN && d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
+    // คิวปริ้นกลาง (โหมดทดลองเก็บใน localStorage ของเครื่องนี้ · เปิด ?station ในแท็บอื่นของเครื่องเดียวกันเพื่อลอง)
+    printQ: d => { const D = db(), id = 'Q' + Date.now().toString(36).toUpperCase(); (D.pq = D.pq || []).push({ id, at: new Date().toISOString(), by: d.by || '', bno: d.bno || '', names: d.names || '', imgs: d.imgs || [], st: 'รอ' }); put(D); return { id, seen: D.pqSeen ? Math.round((Date.now() - D.pqSeen) / 1000) : -1 }; },
+    printStat: d => { const D = db(), j = (D.pq || []).find(x => x.id === d.id); return j ? { st: j.st, note: j.note || '', seen: D.pqSeen ? Math.round((Date.now() - D.pqSeen) / 1000) : -1 } : null; },
+    printPoll: () => { const D = db(); D.pqSeen = Date.now(); put(D); const q = D.pq || []; return { jobs: q.filter(x => x.st === 'รอ').slice(0, 2), done: q.filter(x => x.st !== 'รอ').slice(-15).reverse().map(x => ({ id: x.id, bno: x.bno, by: x.by, names: x.names, st: x.st, at: x.pat })) }; },
+    printDone: d => { const D = db(), j = (D.pq || []).find(x => x.id === d.id); if (!j) return false; j.st = d.ok ? 'ปริ้นแล้ว' : 'ผิดพลาด'; j.note = d.err || ''; j.pat = new Date().toISOString(); if (d.ok) j.imgs = []; put(D); return true; },
     files: d => { const D = db(); return (d.ids || []).map(id => ({ id, data: D.files[id] })); }
   };
 

@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.73';
-  const NEED_SCRIPT = 'v0.1.72';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.74';
+  const NEED_SCRIPT = 'v0.1.74';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -75,6 +75,7 @@
 
   // ---------- boot ----------
   async function boot() {
+    if (/[?&]station\b/.test(location.search) && window.Station) return window.Station.start();   // คอมที่ร้าน: หน้าเครื่องปริ้นกลาง
     $('ver').textContent = VERSION; if (window.API.DEMO) $('demo').hidden = false;
     try { const c = JSON.parse(localStorage.getItem('jmb.cache') || 'null'); if (c && c.tpls) { S.tpls = c.tpls; migTpls(); S.bills = c.bills || []; S.since = c.since; S.loaded = true; } } catch (e) {}
     const pm = new URLSearchParams(location.search).get('print'); if (pm) { printMode(pm.toUpperCase()); return; }
@@ -762,13 +763,38 @@
   function fixTmp(images) { const out = {}; Object.keys(images || {}).forEach(fid => { out[fid] = images[fid].map(p => p.id && /^tmp_/.test(p.id) ? (TMPMAP[p.id] ? { id: TMPMAP[p.id] } : FILES[p.id] ? { data: FILES[p.id] } : null) : p).filter(Boolean); }); return out; }
   // รูปใหม่ในฟอร์ม -> ไอดีชั่วคราวเพื่อแสดง/ปริ้นได้ทันที
   function tmpImgs(b, images) { const img = Object.assign({}, b.img || {}), k = Date.now(); Object.keys(images).forEach(fid => { img[fid] = images[fid].map((p, i) => { if (p.id) return p.id; const id = 'tmp_' + b.no + '_' + fid + '_' + k + '_' + i; FILES[id] = p.data; return id; }); }); return img; }
-  // ป้ายบันทึกข้อมูลลูกค้าเบื้องหลัง (มุมขวาบน ข้างป้ายคิวบิล): หมุน "กำลังบันทึกข้อมูลลูกค้า" → "✓ บันทึกเสร็จ" แล้วหายไป
+  // ป้ายงานเบื้องหลัง (มุมขวาบน ข้างป้ายคิวบิล): หมุน "กำลัง…" → "✓ …" แล้วหายไป · ใช้กับบันทึกลูกค้า และส่งปริ้นเครื่องกลาง
   let cbN = 0;
-  function custBg(pr) {
+  function bgBadge() {
     let el = $('cb'); if (!el) { el = document.createElement('span'); el.id = 'cb'; const qb = $('qb'); qb.parentNode.insertBefore(el, qb); }
-    const n = ++cbN; clearTimeout(el._t); el.hidden = false; el.className = 'qb cbb'; el.innerHTML = '<i class="spin"></i>กำลังบันทึกข้อมูล'; el.onclick = null;
-    pr.then(r => { if (n !== cbN) return; el.className = 'qb cbb ok'; el.textContent = '✓ บันทึกเสร็จ' + (r && r.cid ? ' ' + r.cid : ''); el._t = setTimeout(() => el.hidden = true, 3000); },
-      e => { if (n !== cbN) return; el.className = 'qb bad'; el.textContent = '⚠ บันทึกลูกค้าไม่สำเร็จ'; el.onclick = () => { toast('บันทึกข้อมูลลูกค้าไม่สำเร็จ: ' + e.message + ' · ข้อมูลอยู่ในฟอร์มแล้ว ระบบจะบันทึกให้ตอนออกบิล', 4500); el.hidden = true; }; el._t = setTimeout(() => el.hidden = true, 15000); });
+    const n = ++cbN; clearTimeout(el._t); el.hidden = false; el.onclick = null;
+    const live = () => n === cbN;
+    return {
+      spin: txt => { if (!live()) return; el.className = 'qb cbb'; el.innerHTML = '<i class="spin"></i>' + esc(txt); },
+      ok: (txt, ms) => { if (!live()) return; el.className = 'qb cbb ok'; el.textContent = '✓ ' + txt; el.onclick = null; el._t = setTimeout(() => el.hidden = true, ms || 3000); },
+      bad: (txt, why) => { if (!live()) return; el.className = 'qb bad'; el.textContent = '⚠ ' + txt; el.onclick = () => { toast(why, 5000); el.hidden = true; }; el._t = setTimeout(() => el.hidden = true, 20000); }
+    };
+  }
+  function custBg(pr) {
+    const B = bgBadge(); B.spin('กำลังบันทึกข้อมูล');
+    pr.then(r => B.ok('บันทึกเสร็จ' + (r && r.cid ? ' ' + r.cid : '')), e => B.bad('บันทึกลูกค้าไม่สำเร็จ', 'บันทึกข้อมูลลูกค้าไม่สำเร็จ: ' + e.message + ' · ข้อมูลอยู่ในฟอร์มแล้ว ระบบจะบันทึกให้ตอนออกบิล'));
+  }
+  // ส่งแผ่นบิลที่วาดแล้วไปเครื่องปริ้นกลาง แล้วคอยดูสถานะจนปริ้นเสร็จ
+  async function stationSend(b, canvases, names) {
+    const B = bgBadge(); B.spin('กำลังส่งปริ้น ' + b.no);
+    let r; try { r = await API.call('printQ', { bno: b.no, by: S.user || '', names: names.join(', '), imgs: canvases.map(c => c.toDataURL('image/jpeg', 0.85)) }); }
+    catch (e) { B.bad('ส่งปริ้นไม่สำเร็จ', 'ส่งปริ้นไม่สำเร็จ: ' + e.message + ' · ลองกดปริ้นซ้ำ หรือเอาติ๊ก "ส่งไปเครื่องปริ้นกลาง" ออกเพื่อปริ้นจากเครื่องนี้'); return; }
+    const off = s => s < 0 || s > 90;
+    B.spin(off(r.seen) ? 'รอเครื่องกลาง (ยังไม่เปิด?)' : 'เครื่องกลางกำลังปริ้น');
+    for (let i = 0; i < 40; i++) {
+      await new Promise(z => setTimeout(z, i < 10 ? 2500 : 6000));
+      let x = null; try { x = await API.call('printStat', { id: r.id }); } catch (e) { continue; }
+      if (!x) return;
+      if (x.st === 'ปริ้นแล้ว') return B.ok('ปริ้นแล้ว ' + b.no, 4000);
+      if (x.st === 'ผิดพลาด') return B.bad('ปริ้นไม่สำเร็จ', 'เครื่องกลางปริ้น ' + b.no + ' ไม่สำเร็จ: ' + (x.note || '-'));
+      B.spin(off(x.seen) ? 'รอเครื่องกลาง (ยังไม่เปิด?)' : 'เครื่องกลางกำลังปริ้น');
+    }
+    B.bad('เครื่องกลางยังไม่ปริ้น', 'บิล ' + b.no + ' ยังอยู่ในคิว · ตรวจว่าคอมที่ร้านเปิดหน้าเครื่องปริ้นกลางไว้ และต่อเน็ตอยู่ (งานจะปริ้นเองเมื่อเครื่องกลางกลับมา)');
   }
   function qBadge() {
     const el = $('qb'); if (!el) return;
@@ -817,17 +843,23 @@
     let sel = new Set((pageIds && pageIds.length ? pageIds : pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id)).filter(id => okIf(pages.find(p => p.id === id) || {})));
     const o = ov('<h3>บิล ' + esc(b.no) + ' <button class="x" data-close>✕</button></h3><div class="row pvbar"><button class="btn" data-close>ปิด</button><button class="btn g" id="prn" disabled>🖨 ปริ้น</button></div><div class="pgchips">' + pages.map(p => '<button class="chip sm' + (sel.has(p.id) ? ' on' : '') + '" data-p="' + p.id + '">' + esc(p.name) + '</button>').join('') +
       '</div><div class="pv" id="pv"><div class="loading">กำลังเตรียมบิล…</div></div><div class="hint" style="margin-top:8px">' +
-      (R.method(cfg.PRINT) === 'pdf' ? 'iPhone: กดปริ้นแล้วเลือก "พิมพ์" ในหน้าแชร์ · ต้องตั้ง Paper Size ที่เครื่อง Brother เป็น A6' : 'เลือกเครื่อง Brother และกระดาษ A6 ในหน้าต่างปริ้น · ระยะขอบ: ไม่มี') + '</div>');
+      '<label class="chip sm stchk"><input type="checkbox" id="pvst1"' + (localStorage.getItem('jmb.station') === '1' ? ' checked' : '') + '> 🖧 ส่งไปเครื่องปริ้นกลาง</label> <span class="pvhint">' + '</span></div>');
+    const stOn = () => o.querySelector('#pvst1').checked, hintTxt = () => stOn() ? 'ส่งรูปบิลไปคอมที่ร้าน ปริ้นให้เองด้วยค่ากระดาษที่ตั้งไว้ที่คอม' : (R.method(cfg.PRINT) === 'pdf' ? 'iPhone: กดปริ้นแล้วเลือก "พิมพ์" ในหน้าแชร์ · ต้องตั้ง Paper Size ที่เครื่อง Brother เป็น A6' : 'เลือกเครื่อง Brother และกระดาษ A6 ในหน้าต่างปริ้น · ระยะขอบ: ไม่มี');
+    o.querySelector('.pvhint').textContent = hintTxt();
     const ids = []; Object.values(b.img || {}).forEach(a => ids.push(...a));
     await R.prepare(t, IMGCACHE);
     await loadFiles(ids);
     const imgs = {}; await Promise.all(Object.keys(b.img || {}).map(async fid => { imgs[fid] = await Promise.all(b.img[fid].map(id => FILES[id] ? R.loadImg(FILES[id]) : null)); }));
     const canv = {}; pages.forEach(p => canv[p.id] = R.drawPage(p, t, b, imgs, IMGCACHE));
     const pv = o.querySelector('#pv'), btn = o.querySelector('#prn');
-    const show = () => { pv.innerHTML = ''; pages.filter(p => sel.has(p.id)).forEach(p => pv.appendChild(canv[p.id])); if (!sel.size) pv.innerHTML = '<div class="empty">เลือกแผ่นที่จะปริ้น</div>'; btn.disabled = !sel.size; btn.textContent = '🖨 ปริ้น ' + sel.size + ' แผ่น'; };
+    const show = () => { pv.innerHTML = ''; pages.filter(p => sel.has(p.id)).forEach(p => pv.appendChild(canv[p.id])); if (!sel.size) pv.innerHTML = '<div class="empty">เลือกแผ่นที่จะปริ้น</div>'; btn.disabled = !sel.size; btn.textContent = (stOn() ? '🖧 ส่งปริ้น ' : '🖨 ปริ้น ') + sel.size + ' แผ่น'; };
+    o.querySelector('#pvst1').onchange = e => { localStorage.setItem('jmb.station', e.target.checked ? '1' : ''); o.querySelector('.pvhint').textContent = hintTxt(); show(); };
     o.querySelectorAll('[data-p]').forEach(c => c.onclick = () => { const id = c.dataset.p; sel.has(id) ? sel.delete(id) : sel.add(id); c.classList.toggle('on', sel.has(id)); show(); });
     show();
-    btn.onclick = () => { R.print(pages.filter(p => sel.has(p.id)).map(p => canv[p.id]), b.no, cfg.PRINT); setTimeout(() => { close(o); if (opt.done) opt.done(); }, 400); };   // สั่งปริ้นแล้วปิดหน้านี้เอง
+    btn.onclick = () => {
+      const ps = pages.filter(p => sel.has(p.id));
+      if (stOn()) { stationSend(b, ps.map(p => canv[p.id]), ps.map(p => p.name)); close(o); if (opt.done) opt.done(); return; }
+      R.print(ps.map(p => canv[p.id]), b.no, cfg.PRINT); setTimeout(() => { close(o); if (opt.done) opt.done(); }, 400); };   // สั่งปริ้นแล้วปิดหน้านี้เอง
   }
 
   // ---------- จัดการบิล ----------

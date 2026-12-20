@@ -19,20 +19,21 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.72';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.74';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
 const CHUNK = 40000;
 
 /* ---------------- entry ---------------- */
+const STATION_ACTS = ['printPoll', 'printDone'];
 function doGet() { return out_({ ok: true, app: 'JMBill' }); }
 function doPost(e) {
   try {
     const d = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (d.key !== CFG.KEY) throw new Error('รหัสแอปไม่ตรง (API_KEY)');
     if (d.a === 'login') return out_({ ok: true, r: login_(d) });
-    authCheck_(d);
+    if (STATION_ACTS.indexOf(d.a) >= 0) { if (!devId_(d.tok)) throw new Error('NEED_ADMIN'); } else authCheck_(d);   // เครื่องปริ้นกลางใช้แค่รหัสเครื่อง (ไม่ต้องใส่รหัสสมาชิกทุกวัน)
     const fn = API[d.a];
     if (!fn) throw new Error('ไม่รู้จักคำสั่ง ' + d.a);
     return out_({ ok: true, r: fn(d) });
@@ -129,6 +130,9 @@ function idPicField_(t) { return (t.fields || []).find(f => f.type === 'image' &
 // หาคอลัมน์จากชื่อหัว (ไม่มี = เพิ่มท้ายตาราง) → เลขคอลัมน์ (เริ่ม 1) · ใช้ร่วมกับแอปหลัก ห้ามอิงตำแหน่ง
 function colOf_(sh, name) { const h = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(s_), i = h.indexOf(name); if (i >= 0) return i + 1; const c = h.length + 1; sh.getRange(1, c).setValue(name); return c; }
 function custPicCol_(cs) { const h = cs.getRange(1, 1, 1, cs.getLastColumn()).getValues()[0].map(s_), i = h.indexOf('รูปบัตรล่าสุด'); if (i >= 0) return i + 1; const c = h.length + 1; cs.getRange(1, c).setValue('รูปบัตรล่าสุด'); return c; }
+function pq_() { let sh = ss_().getSheetByName('คิวปริ้น'); if (!sh) { sh = ss_().insertSheet('คิวปริ้น'); sh.appendRow(['รหัส', 'เวลาส่ง', 'ผู้ส่ง', 'เลขบิล', 'แผ่น', 'ไฟล์', 'สถานะ', 'เวลาปริ้น', 'หมายเหตุ']); sh.setFrozenRows(1); } return sh; }
+function pqFind_(id) { const sh = pq_(), v = sh.getDataRange().getValues(); for (let i = v.length - 1; i > 0; i--) if (s_(v[i][0]) === s_(id)) return { sh, row: i + 1, v: v[i] }; return null; }
+function stSeen_() { const t = +CacheService.getScriptCache().get('st.seen') || 0; return t ? Math.round((Date.now() - t) / 1000) : -1; }   // วินาทีตั้งแต่เครื่องกลางมาดึงคิวล่าสุด (-1 = ไม่เคย)
 function billTab_(code) { return 'บิล_' + code; }
 
 /** ทำให้คอลัมน์ในแท็บบิลตรงกับฟอร์ม: เพิ่ม/เปลี่ยนชื่อ/ย้ายตามลำดับ/หัวข้อที่ลบใส่ (เลิกใช้) */
@@ -434,6 +438,31 @@ const API = {
     });
     if (!d.dry && done) sh_(TAB.tlog).appendRow([new Date(), '-', s_(d.by), 'ลบรูปบัตรในบิลจำนำที่เกิน ' + days + ' วัน ' + done + ' รูป']);
     return { found: found, done: done, kept: kept, more: !d.dry && found > done };
+  }),
+  // ===== เครื่องปริ้นกลาง: มือถือส่งรูปแผ่นบิล (JPEG ที่วาดแล้ว) เข้าคิว → คอมที่ร้านเปิดหน้า ?station ดึงไปปริ้นเอง =====
+  // แท็บ คิวปริ้น: รหัส | เวลาส่ง | ผู้ส่ง | เลขบิล | แผ่น | ไฟล์ | สถานะ (รอ/ปริ้นแล้ว/ผิดพลาด) | เวลาปริ้น | หมายเหตุ · รูปอยู่ใน Drive บิล JMB/คิวปริ้น ปริ้นแล้วย้ายลงถังขยะ
+  printQ: d => lock_(() => {
+    const imgs = (d.imgs || []).slice(0, 8); if (!imgs.length) throw new Error('ไม่มีแผ่นที่จะปริ้น');
+    const fo = sub_(root_(), 'คิวปริ้น'), id = 'Q' + Date.now().toString(36).toUpperCase(), ids = imgs.map((u, i) => fo.createFile(Utilities.newBlob(Utilities.base64Decode(String(u).split(',')[1]), 'image/jpeg', id + '_' + (i + 1) + '.jpg')).getId());
+    pq_().appendRow([id, new Date(), s_(d.by), s_(d.bno), s_(d.names), ids.join(' '), 'รอ', '', '']);
+    return { id, seen: stSeen_() };
+  }),
+  printStat: d => { const r = pqFind_(d.id); return r ? { st: s_(r.v[6]), note: s_(r.v[8]), seen: stSeen_() } : null; },
+  printPoll: d => {   // คิวที่รอ เรียงเก่าก่อน ทีละไม่เกิน 2 งาน พร้อมรูป
+    CacheService.getScriptCache().put('st.seen', String(Date.now()), 21600);
+    const sh = pq_(), v = sh.getDataRange().getValues(), out = [];
+    for (let i = 1; i < v.length && out.length < 2; i++) if (s_(v[i][6]) === 'รอ') {
+      const imgs = s_(v[i][5]).split(' ').filter(Boolean).map(fid => { try { return 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes()); } catch (e) { return ''; } }).filter(Boolean);
+      out.push({ id: s_(v[i][0]), at: v[i][1] instanceof Date ? v[i][1].toISOString() : s_(v[i][1]), by: s_(v[i][2]), bno: s_(v[i][3]), names: s_(v[i][4]), imgs });
+    }
+    const done = []; for (let i = v.length - 1; i > 0 && done.length < 15; i--) if (s_(v[i][6]) !== 'รอ') done.push({ id: s_(v[i][0]), bno: s_(v[i][3]), by: s_(v[i][2]), names: s_(v[i][4]), st: s_(v[i][6]), at: v[i][7] instanceof Date ? v[i][7].toISOString() : s_(v[i][7]) });
+    return { jobs: out, done };
+  },
+  printDone: d => lock_(() => {
+    const r = pqFind_(d.id); if (!r) return false;
+    r.sh.getRange(r.row, 7, 1, 3).setValues([[d.ok ? 'ปริ้นแล้ว' : 'ผิดพลาด', new Date(), s_(d.err)]]);
+    if (d.ok) s_(r.v[5]).split(' ').filter(Boolean).forEach(fid => { try { DriveApp.getFileById(fid).setTrashed(true); } catch (e) {} });
+    return true;
   }),
   files: d => (d.ids || []).slice(0, 12).map(id => {
     try { const b = DriveApp.getFileById(id).getBlob(); return { id: id, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; }
