@@ -120,12 +120,25 @@
       '<div class="hint">เลขบิล: JMB' + t.code + 'ปีเดือน-ลำดับ เช่น JMB' + t.code + '6912-001 (นับใหม่ทุกเดือน แยกแต่ละแบบ)</div>' +
       (t.updated ? '<div class="hint">แก้ล่าสุด ' + esc(R.thDateTime(t.updated)) + '</div>' : '') +
       ((window.BILL_DEFAULTS || []).some(d => d.code === t.code) ? '<div style="margin-top:16px"><button class="btn sm" id="greset">↺ ใช้แม่แบบเริ่มต้นของ ' + t.code + '</button> <span class="hint">แทนที่ฟอร์ม/สถานะ/หน้าปริ้นทั้งหมดของแบบนี้ (กดบันทึกถึงจะมีผล)</span></div>' : '') +
+      (t.sync && t.sync.to === 'pawn' ? '<div style="margin-top:16px"><button class="btn sm" id="gcln">🗑 ลบรูปบัตรในบิลที่เก่ากว่า 1 ปี</button> <span class="hint">ลบเฉพาะรูปบัตร (ย้ายลงถังขยะ Drive กู้ได้ 30 วัน) ข้อมูลบิลอื่นๆ เก็บไว้ · ไม่ลบรูปบัตรล่าสุดของลูกค้า</span></div>' : '') +
       '<div style="margin-top:16px"><button class="btn sm r" id="gdel">ลบแม่แบบนี้</button> <span class="hint">ข้อมูลบิลเดิมในชีทยังอยู่</span></div></div>';
     body.querySelector('#gc').oninput = e => { t.color = e.target.value; dirty(); };
     body.querySelector('#gn').oninput = e => { t.name = e.target.value.trim(); dirty(); };
     body.querySelector('#gm').onchange = e => { t.manage = e.target.checked; dirty(); };
     body.querySelector('#gmp').onchange = e => { if (e.target.checked) t.mainPrint = { fields: MAIN_DEF.slice() }; else delete t.mainPrint; dirty(); drawGen(body, t); };
     const gmpf = body.querySelector('#gmpf'); if (gmpf) gmpf.oninput = () => { t.mainPrint.fields = gmpf.value.split(',').map(x => x.trim()).filter(Boolean); dirty(); };
+    const gcl = body.querySelector('#gcln');
+    if (gcl) gcl.onclick = async () => {
+      const lbl = gcl.textContent; gcl.disabled = true; gcl.textContent = 'กำลังนับรูป…';
+      try {
+        const c = await window.API.call('cleanIdPics', { pin: E.o.pin, dry: true });
+        if (!c.found) { toast('ไม่มีรูปบัตรที่เก่ากว่า 1 ปี' + (c.kept ? ' (เก็บรูปล่าสุดของลูกค้าไว้ ' + c.kept + ' รูป)' : ''), 3500); return; }
+        if (!confirm('พบรูปบัตรในบิลที่เก่ากว่า 1 ปี ' + c.found + ' รูป' + (c.kept ? ' (ไม่นับรูปล่าสุดของลูกค้า ' + c.kept + ' รูป)' : '') + '\nลบเฉพาะรูป ข้อมูลบิลยังอยู่ · กู้จากถังขยะ Drive ได้ภายใน 30 วัน\nลบเลยไหม?')) return;
+        gcl.textContent = 'กำลังลบ…'; let tot = 0, r;
+        do { r = await window.API.call('cleanIdPics', { pin: E.o.pin, by: E.o.S && E.o.S.user }); tot += r.done; gcl.textContent = 'กำลังลบ… ' + tot; } while (r.more && r.done);
+        toast('ลบรูปบัตรแล้ว ' + tot + ' รูป', 3500);
+      } catch (e) { toast(e.message, 3500); } finally { gcl.disabled = false; gcl.textContent = lbl; }
+    };
     const gr = body.querySelector('#greset');
     if (gr) gr.onclick = () => {
       if (!confirm('แทนที่แม่แบบ ' + t.code + ' ด้วยแม่แบบเริ่มต้น? (ฟอร์ม สถานะ หน้าปริ้น การส่งแอปหลัก) กดย้อนกลับได้ถ้ายังไม่บันทึก')) return;

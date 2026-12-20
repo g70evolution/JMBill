@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.63';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.64';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -123,6 +123,10 @@ function tplAll_() {
   return out.sort((a, b) => a.code < b.code ? -1 : 1);
 }
 function tplGet_(code) { const t = tplAll_().filter(x => x.code === code)[0]; if (!t) throw new Error('ไม่พบแม่แบบ ' + code); return t; }
+// ช่องรูปบัตรประชาชนของแม่แบบ = ช่องรูปที่ตั้งอ่านบัตร (🪪) หรือชื่อหัวข้อมีคำว่า "บัตร"
+function idPicField_(t) { return (t.fields || []).find(f => f.type === 'image' && (f.idcard || /บัตร/.test(f.label))) || null; }
+// คอลัมน์ "รูปบัตรล่าสุด" ในแท็บลูกค้าของชีทจำนำ (ไม่มี = เพิ่มท้ายตาราง) → เลขคอลัมน์ (เริ่ม 1)
+function custPicCol_(cs) { const h = cs.getRange(1, 1, 1, cs.getLastColumn()).getValues()[0].map(s_), i = h.indexOf('รูปบัตรล่าสุด'); if (i >= 0) return i + 1; const c = h.length + 1; cs.getRange(1, c).setValue('รูปบัตรล่าสุด'); return c; }
 function billTab_(code) { return 'บิล_' + code; }
 
 /** ทำให้คอลัมน์ในแท็บบิลตรงกับฟอร์ม: เพิ่ม/เปลี่ยนชื่อ/ย้ายตามลำดับ/หัวข้อที่ลบใส่ (เลิกใช้) */
@@ -368,6 +372,31 @@ const API = {
     return null;
   },
   checkPin: d => { editPin_(d.pin); return true; },
+  // ลบรูปบัตรในบิลจำนำ (แม่แบบที่ส่งไปแอปจำนำ) ที่ออกบิลเกิน d.days วัน (ค่าเริ่ม 365) · ลบแค่รูป (ย้ายลงถังขยะ Drive กู้ได้ 30 วัน) ข้อมูลอื่นเก็บเหมือนเดิม
+  // ไม่ลบรูปที่เป็น "รูปบัตรล่าสุด" ของลูกค้า · d.dry = นับอย่างเดียว · ทำทีละไม่เกิน 300 รูปต่อครั้ง (กดซ้ำได้)
+  cleanIdPics: d => lock_(() => {
+    editPin_(d.pin);
+    const days = Math.max(30, Number(d.days) || 365), cut = Date.now() - days * 864e5, keep = {}, MAX = 300;
+    try { const cs = SpreadsheetApp.openById(CFG.PAWN_ID).getSheetByName('ลูกค้า'), h = cs.getRange(1, 1, 1, cs.getLastColumn()).getValues()[0].map(s_), ci = h.indexOf('รูปบัตรล่าสุด');
+      if (ci >= 0 && cs.getLastRow() > 1) cs.getRange(2, ci + 1, cs.getLastRow() - 1, 1).getValues().forEach(r => fileIds_(r[0]).forEach(id => keep[id] = 1)); } catch (e) {}
+    let found = 0, done = 0, kept = 0; const tag = '(ลบรูปบัตร ' + Utilities.formatDate(new Date(), TZ, 'dd/MM/') + String(be_().y).slice(-2) + ')';
+    tplAll_().filter(t => t.sync && t.sync.to === 'pawn').forEach(t => {
+      const f = idPicField_(t), sh = ss_().getSheetByName(billTab_(t.code)); if (!f || !sh || sh.getLastRow() < 3) return;
+      const C = cols_(sh), ca = C.m['_at'], cp = C.m[f.id]; if (ca == null || cp == null) return;
+      const n = sh.getLastRow() - 2, at = sh.getRange(3, ca + 1, n, 1).getValues(), rg = sh.getRange(3, cp + 1, n, 1), pv = rg.getValues(); let ch = false;
+      for (let i = 0; i < n; i++) {
+        const x = at[i][0], tm = x instanceof Date ? x.getTime() : new Date(s_(x)).getTime(), ids = fileIds_(pv[i][0]);
+        if (!ids.length || !(tm < cut)) continue;
+        const del = ids.filter(id => !keep[id]); kept += ids.length - del.length; if (!del.length) continue;
+        found += del.length; if (d.dry || done >= MAX) continue;
+        del.forEach(id => { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) {} done++; });
+        const rest = ids.filter(id => keep[id]); pv[i][0] = rest.length ? rest.map(fileUrl_).join(' ') : tag; ch = true;
+      }
+      if (ch) rg.setValues(pv);
+    });
+    if (!d.dry && done) sh_(TAB.tlog).appendRow([new Date(), '-', s_(d.by), 'ลบรูปบัตรในบิลจำนำที่เกิน ' + days + ' วัน ' + done + ' รูป']);
+    return { found: found, done: done, kept: kept, more: !d.dry && found > done };
+  }),
   files: d => (d.ids || []).slice(0, 12).map(id => {
     try { const b = DriveApp.getFileById(id).getBlob(); return { id: id, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; }
     catch (e) { return { id: id, error: String(e) }; }
@@ -522,11 +551,15 @@ function syncPawn_(t, b) {
     nr[K['รหัสลูกค้า']] = cid; nr[K['เลขบัตรประชาชน']] = idc; nr[K['ชื่อ']] = name; nr[K['นามสกุล']] = sur; nr[K['เบอร์โทร']] = v('เบอร์โทร');
     cs.appendRow(nr); cs.getRange(cs.getLastRow(), K['เลขบัตรประชาชน'] + 1).setNumberFormat('@').setValue(idc);
   }
+  // รูปบัตรของบิลนี้ → ลูกค้าเก็บรูปล่าสุด (ประวัติแต่ละบิลยังเก็บรูปของรอบนั้นในแท็บบิล)
+  const pf = idPicField_(t), pic = pf && b.img && b.img[pf.id] && b.img[pf.id][0];
+  if (pic) { let r2 = row; if (!r2) { const cv2 = cs.getDataRange().getValues(); for (let i = cv2.length - 1; i > 0; i--) if (s_(cv2[i][K['รหัสลูกค้า']]) === s_(cid)) { r2 = i; break; } } if (r2) cs.getRange(r2 + 1, custPicCol_(cs)).setValue(fileUrl_(pic)); }
   const H = hm_(ps.getRange(1, 1, 1, ps.getLastColumn()).getValues()[0]), pid = 'P-' + pad_(maxNum_(ps, H['รหัสสัญญา']) + 1, 6), dt = ymdBE_(b.v[(t.fields.filter(f => f.type === 'date')[0] || {}).id]);
   const r = []; Object.keys(H).forEach(k => r[H[k]] = '');
   r[H['รหัสสัญญา']] = pid; r[H['วันที่รับ']] = dt; r[H['เวลา']] = Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'); r[H['รหัสลูกค้า']] = cid; r[H['ชื่อ']] = name; r[H['นามสกุล']] = sur;
   r[H['ยี่ห้อ']] = BM.b.toUpperCase(); r[H['รุ่น']] = BM.m.toUpperCase(); r[H['ตำหนิ']] = v('ตำหนิ'); r[H['ยอดตอนรับ']] = amt; r[H['ยอดปัจจุบัน']] = amt;
   r[H['ต่อดอก(งวด)']] = 0; r[H['แถม(งวด)']] = 0; r[H['สถานะ']] = 'อยู่ในสัญญา'; r[H['หมายเหตุ']] = (v('หมายเหตุ') || ('บิล ' + b.no)) + (oldTel ? ' · เบอร์เดิม ' + oldTel : '');
+  if (H['ประวัติ(log)'] != null) { r[H['ประวัติ(log)']] = Utilities.formatDate(dt, TZ, 'dd/MM/yy') + ' รับจำนำ ' + amt.toLocaleString('en-US'); }   // แบบเดียวกับแอปหลัก เช่น 20/12/69 รับจำนำ 1,000
   ps.appendRow(r); const lr = ps.getLastRow();
   ps.getRange(lr, H['วันที่รับ'] + 1).setNumberFormat('dd/mm/yyyy'); ps.getRange(lr, H['เวลา'] + 1).setNumberFormat('hh:mm');
   const eid = 'E-' + pad_(maxNum_(es, 0) + 1, 6);
