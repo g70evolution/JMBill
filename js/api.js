@@ -90,6 +90,7 @@
       put(D); return b;
     },
     resync: d => db().bills.find(x => x.no === d.no),
+    billDel: d => { const D = db(), b = D.bills.find(x => x.no === d.no); if (b.st !== 'ลบแล้ว') { b.log.push({ at: new Date().toISOString(), from: b.st, to: 'ลบแล้ว', by: d.by, note: 'ออกบิลผิด: ' + d.why }); b.st = 'ลบแล้ว'; b.done = true; } put(D); return b; },
     tplSave: d => {
       if (PIN && d.pin !== PIN) throw new Error('รหัสแก้แม่แบบไม่ถูกต้อง');
       const D = db(); d.tpl.updated = new Date().toISOString();

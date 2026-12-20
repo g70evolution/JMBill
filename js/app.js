@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.81';
-  const NEED_SCRIPT = 'v0.1.81';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.82';
+  const NEED_SCRIPT = 'v0.1.82';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -62,7 +62,7 @@
   }
   function cardHtml(t, b, age) {
     const s = sumOf(t, b), cols = stripeColors(t, b);
-    const refErr = b.ref && /ผิดพลาด/.test(b.ref), wantSync = window.BILL_SYNCNOW(t, b);
+    const refErr = b.st !== 'ลบแล้ว' && b.ref && /ผิดพลาด/.test(b.ref), wantSync = b.st !== 'ลบแล้ว' && window.BILL_SYNCNOW(t, b);
     return '<div class="card" data-no="' + esc(b.no) + '"><div class="strip">' + cols.map(c => '<i style="background:' + esc(c) + '"></i>').join('') + '</div>' +
       '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span>' + (b.pending ? ' <span class="pend">⏳ กำลังบันทึก</span>' : '') +
       '<span class="no">' + esc(b.no) + '</span> ' + (refErr || (wantSync && !b.ref) ? '<span class="warnb">ยังไม่ส่งแอปหลัก</span>' : '') +
@@ -746,7 +746,7 @@
       const it = Q[0];
       try {
         const bno = qBno(it);
-        const b = it.kind === 'status' ? await API.call('status', Object.assign({}, it.req, { images: fixTmp(it.req.images) })) : await API.call('save', { bill: it.bill, images: fixTmp(it.images) });
+        const b = it.kind === 'del' ? await API.call('billDel', it.req) : it.kind === 'status' ? await API.call('status', Object.assign({}, it.req, { images: fixTmp(it.req.images) })) : await API.call('save', { bill: it.bill, images: fixTmp(it.images) });
         const old = S.bills.find(x => x.no === bno);
         if (old) Object.keys(old.img || {}).forEach(fid => (old.img[fid] || []).forEach((id, i) => { const nid = (b.img[fid] || [])[i]; if (!nid) return; if (FILES[id]) FILES[nid] = FILES[id]; if (/^tmp_/.test(id)) TMPMAP[id] = nid; }));
         if (!Q.slice(1).some(x => qBno(x) === bno)) upsert(b);   // ยังมีรายการของบิลนี้รอในคิว = คงหน้าจอตามที่แก้ล่าสุดไว้ก่อน
@@ -918,9 +918,9 @@
       .map(f => '<b>' + esc(f.label) + '</b><span>' + esc(R.fmtVal(f, b.v[f.id])) + '</span>').join('');
     const imgIds = []; t.fields.forEach(f => (b.img[f.id] || []).forEach(id => imgIds.push(id)));
     const others = t.statuses.filter(x => x.name !== b.st);
-    const refErr = b.ref && /ผิดพลาด/.test(b.ref);
+    const refErr = b.ref && /ผิดพลาด/.test(b.ref), isDel = b.st === 'ลบแล้ว';
     const o = ov('<h3><span class="tag" style="background:' + esc(t.color) + '">' + t.code + '</span>' + esc(b.no) + '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span><button class="x" data-close>✕</button></h3>' +
-      '<div class="pact">' + (s.tel ? '<a class="btn" href="tel:' + esc(String(s.tel).replace(/[^\d+]/g, '')) + '">📞 โทร</a>' : '') + '<button class="btn" id="bed">✏️ แก้ไข</button><button class="btn" id="bpr">🖨 ปริ้นซ้ำ</button></div>' +
+      '<div class="pact">' + (s.tel ? '<a class="btn" href="tel:' + esc(String(s.tel).replace(/[^\d+]/g, '')) + '">📞 โทร</a>' : '') + (isDel ? '' : '<button class="btn" id="bed">✏️ แก้ไข</button>') + '<button class="btn" id="bpr">🖨 ปริ้นซ้ำ</button>' + (isDel ? '' : '<button class="btn r" id="bdel">🗑 ลบบิล</button>') + '</div>' +
       '<div class="kv">' + kv + '</div>' + (imgIds.length ? '<div class="thumbs" id="th"></div>' : '') +
       (b.ref ? '<div class="hint">แอปหลัก: ' + esc(b.ref) + '</div>' : '') +
       '<div class="tl">' + (b.log || []).map(l => esc(R.thDateTime(l.at)) + ' · ' + esc(l.to) + (l.note ? ' (' + esc(l.note) + ')' : '') + ' · ' + esc(l.by)).join('<br>') + '</div>' +
@@ -929,9 +929,27 @@
     if (imgIds.length) loadFiles(imgIds).then(() => { const th = o.querySelector('#th'); if (th) th.innerHTML = imgIds.map(id => FILES[id] ? '<img src="' + FILES[id] + '">' : '').join(''); });
     const wait = () => false;   // บิลที่ยังบันทึกไม่เสร็จก็เปลี่ยนสถานะ/แก้ได้ คิวส่งตามลำดับ
     o.querySelectorAll('[data-st]').forEach(x => x.onclick = () => { if (wait()) return; close(o); statusForm(b, x.dataset.st); });
-    o.querySelector('#bed').onclick = () => { if (wait()) return; close(o); form = newForm(t, b); S.cur = t.code; S.view = 'issue'; draw(); window.scrollTo(0, 0); };
+    const bd = o.querySelector('#bdel'); if (bd) bd.onclick = () => { close(o); delPop(b, t); };
+    if (isDel) o.querySelectorAll('[data-st],#bsync').forEach(x => x.remove());
+    const be = o.querySelector('#bed'); if (be) be.onclick = () => { if (wait()) return; close(o); form = newForm(t, b); S.cur = t.code; S.view = 'issue'; draw(); window.scrollTo(0, 0); };
     o.querySelector('#bpr').onclick = () => { close(o); const sto = t.statuses.find(x => x.name === b.st) || {}, ps = t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0 || (sto.print || []).indexOf(p.id) >= 0).map(p => p.id); preview(b, ps); };
     const sy = o.querySelector('#bsync'); if (sy) sy.onclick = async () => { busy(sy, 1, 'กำลังส่ง…'); try { const nb = await API.call('resync', { tpl: t.code, no: b.no }); upsert(nb); saveCache(); close(o); draw(); toast('แอปหลัก: ' + (nb.ref || '-')); } catch (e) { busy(sy, 0); toast(e.message); } };
+  }
+  // ลบบิลที่ออกผิด: บิลขึ้นสถานะ ลบแล้ว (ไม่หายจากประวัติ) · บิลที่ส่งแอปหลักแล้ว ระบบเขียนหมายเหตุในแอปหลักให้มินตรวจ
+  function delPop(b, t) {
+    const sent = /^[PR]-\d+$/.test(b.ref || ''), pend = !!b.pending || (t.sync && t.sync.to !== 'none' && !b.ref && t.sync.when === 'issue');
+    const o = ov('<h3>🗑 ลบบิล ' + esc(b.no) + '<button class="x" data-close>✕</button></h3>' +
+      '<div class="hint">ใช้กับบิลที่ออกผิด บิลจะขึ้นสถานะ <b>ลบแล้ว</b> ยังดูย้อนหลังได้ในประวัติ' + (sent ? '<br>แอปหลัก ' + esc(b.ref) + ' จะไม่ถูกลบ แต่ช่องหมายเหตุจะขึ้นว่า <b>ลบ ออกบิลผิด: …</b> พร้อมชื่อผู้ลบ' : pend ? '<br>ถ้าบิลส่งเข้าแอปหลักแล้ว ระบบจะเขียนหมายเหตุในแอปหลักให้' : '') + '</div>' +
+      '<div class="f"><label>เหตุผลที่ลบ *</label><textarea id="dwhy" rows="2" placeholder="เช่น ใส่ยอดผิด ออกบิลใหม่แล้วเลขที่ ..."></textarea></div>' +
+      '<div class="row"><button class="btn" data-close>ยกเลิก</button><button class="btn rf" id="dok">🗑 ยืนยันลบ</button></div>');
+    const w = o.querySelector('#dwhy'); setTimeout(() => w.focus(), 50);
+    o.querySelector('#dok').onclick = () => {
+      const why = w.value.trim(); if (!why) { w.focus(); toast('ใส่เหตุผลที่ลบก่อน'); return; }
+      const now = new Date().toISOString();
+      upsert(Object.assign({}, b, { st: 'ลบแล้ว', sat: now, done: true, pending: true, log: (b.log || []).concat([{ at: now, from: b.st, to: 'ลบแล้ว', by: S.user, note: 'ออกบิลผิด: ' + why }]) }));
+      saveCache(); close(o); draw(); toast('ลบบิล ' + b.no + ' แล้ว');
+      qAdd({ no: 'D|' + b.no + '|' + Date.now(), bno: b.no, kind: 'del', req: { tpl: t.code, no: b.no, why, by: S.user } });
+    };
   }
   function statusForm(b, stName) {
     const t = tpl(b.tpl), st = t.statuses.find(s => s.name === stName), list = fieldsFor(t, stName);

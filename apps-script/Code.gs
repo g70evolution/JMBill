@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.81';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.82';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -302,6 +302,18 @@ const API = {
     if (!b.ref && t.sync && t.sync.to !== 'none' && t.sync.when === 'done' && (t.sync.to === 'repair' ? repRes_(t)[b.st] : b.done)) trySync_(t, sh, b);   // ซ่อม: ส่งทันทีที่ถึงสถานะที่มีผลซ่อม (ผ่าน/คืน) ไม่ต้องรอลูกค้ารับ
     b.log = logsFor_([b.no])[b.no] || [];
     return b;
+  }),
+  billDel: d => lock_(() => { // ลบบิลที่ออกผิด: ไม่ลบแถว (ตรวจย้อนหลังได้) เปลี่ยนสถานะเป็น ลบแล้ว + เขียนหมายเหตุในแอปหลักถ้าส่งไปแล้ว
+    const t = tplGet_(d.tpl), sh = syncColsIfNeeded_(t), row = findRow_(sh, d.no), why = s_(d.why), by = s_(d.by);
+    if (row < 0) throw new Error('ไม่พบบิล ' + d.no); if (!why) throw new Error('ใส่เหตุผลที่ลบ');
+    const b = rowToBill_(t, sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh));
+    if (b.st !== DEL_ST) {
+      const from = b.st; b.st = DEL_ST; b.sat = new Date().toISOString(); b.done = true;
+      writeBill_(t, sh, b, row); logStatus_(b.no, from, b.st, by, 'ออกบิลผิด: ' + why);
+      const m = delMain_(t, b, 'ลบ ออกบิลผิด: ' + why + ' โดย ' + by + ' (แอปบิล ' + Utilities.formatDate(new Date(), TZ, 'dd/MM/yy HH:mm') + ')');
+      if (m) logStatus_(b.no, b.st, b.st, by, m);
+    }
+    b.log = logsFor_([b.no])[b.no] || []; return b;
   }),
   resync: d => lock_(() => {
     const t = tplGet_(d.tpl), sh = ss_().getSheetByName(billTab_(t.code)), row = findRow_(sh, d.no);
@@ -619,6 +631,18 @@ function trySync_(t, sh, b, manual) {
 }
 /* ---------- แก้บิลที่ส่งแอปหลักแล้ว → อัปเดตแถวเดิมในแอปหลัก (หาโดยรหัส P-/R- ที่จดไว้ในบิล) ----------
    คืนข้อความสิ่งที่เปลี่ยน (จดในประวัติบิล) หรือ '' ถ้าไม่มีอะไรเปลี่ยน */
+const DEL_ST = 'ลบแล้ว';   // สถานะพิเศษของบิลที่ลบ (ไม่อยู่ในแม่แบบ)
+function delMain_(t, b, txt) {   // บิลที่ส่งแอปหลักแล้ว → ใส่ข้อความไว้หน้าหมายเหตุของสัญญา/งานซ่อม (ไม่ลบแถวในแอปหลัก)
+  const ref = s_(b.ref); if (!t.sync || !/^[PR]-\d+$/.test(ref)) return '';
+  try {
+    const pawn = ref[0] === 'P', sh = SpreadsheetApp.openById(pawn ? CFG.PAWN_ID : CFG.REPAIR_ID).getSheetByName(pawn ? 'สัญญา' : 'ประวัติซ่อม');
+    const H = hm_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]), row = rowById_(sh, H[pawn ? 'รหัสสัญญา' : 'รหัสงาน'], ref);
+    if (row < 0) throw new Error('ไม่พบ ' + ref); if (H['หมายเหตุ'] == null) throw new Error('ไม่มีคอลัมน์ หมายเหตุ');
+    const c = sh.getRange(row, H['หมายเหตุ'] + 1), old = s_(c.getValue());
+    if (old.indexOf('ลบ ออกบิลผิด') !== 0) c.setValue(txt + (old ? ' · ' + old : ''));
+    return 'เขียนหมายเหตุในแอปหลัก ' + ref + ' แล้ว';
+  } catch (e) { return 'เขียนหมายเหตุแอปหลักไม่ได้ (' + ref + '): ' + String(e.message || e).slice(0, 100); }
+}
 function updMain_(t, b) {
   const ref = s_(b.ref); if (!t.sync || !/^[PR]-\d+$/.test(ref)) return '';
   try {
