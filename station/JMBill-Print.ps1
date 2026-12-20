@@ -8,7 +8,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v2.2'
+$VER = 'v2.3'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -141,7 +141,7 @@ $txN.add_Leave({ $S.name = $txN.Text.Trim(); if (-not $S.name) { $S.name = $env:
 $chA = New-Object Windows.Forms.CheckBox; $chA.Text = 'ปริ้นอัตโนมัติ'; $chA.SetBounds(16, 490, 140, 24); $chA.Checked = [bool]$S.auto
 $btR = New-Object Windows.Forms.Button; $btR.Text = '↻ ปริ้นซ้ำ'; $btR.SetBounds(160, 486, 110, 30); $btR.Enabled = $false
 $cnt = New-Object Windows.Forms.Label; $cnt.SetBounds(490, 114, 200, 20); $cnt.TextAlign = 'MiddleRight'; $cnt.Text = 'ปริ้นแล้ว 0 งาน'; $cnt.Anchor = 'Top,Left'
-$lv = New-Object Windows.Forms.ListView; $lv.View = 'Details'; $lv.FullRowSelect = $true; $lv.HideSelection = $false; $lv.MultiSelect = $false; $lv.SetBounds(14, 522, 676, 216); $lv.Anchor = 'Top,Left,Bottom'
+$lv = New-Object Windows.Forms.ListView; $lv.View = 'Details'; $lv.FullRowSelect = $true; $lv.HideSelection = $false; $lv.ShowItemToolTips = $true; $lv.MultiSelect = $false; $lv.SetBounds(14, 522, 676, 216); $lv.Anchor = 'Top,Left,Bottom'
 foreach ($c in @(@('กดส่ง', 70), @('เลขบิล', 115), @('แผ่น', 110), @('ผู้ส่ง', 50), @('ถึงเครื่องกลาง', 85), @('สั่งปริ้น', 65), @('รวม', 55), @('สถานะ', 80), @('เครื่องปริ้น', 150))) { [void]$lv.Columns.Add($c[0], $c[1]) }
 $tip = New-Object Windows.Forms.Label; $tip.Dock = 'Bottom'; $tip.Height = 20; $tip.ForeColor = [Drawing.Color]::Gray; $tip.Text = '  เวลานับจากมือถือกดส่ง (วินาที) · ถึงเครื่องกลาง = โปรแกรมได้รับงาน · สั่งปริ้น = ส่งเข้าเครื่องปริ้นแล้ว'
 # ตัวอย่างด้านขวา: คลิกรายการในตาราง = แสดงบิลนั้น (ดับเบิลคลิก = เปิดใหญ่)
@@ -338,7 +338,7 @@ function Set-Row($j, [string]$st, [double]$pick, [double]$pat) {
   $it = $script:hist[$id]
   if ($pick) { $it.SubItems[4].Text = Sec $t0 $pick }
   if ($pat) { $it.SubItems[5].Text = Sec $t0 $pat; $it.SubItems[6].Text = ('{0:0.0} วิ' -f (($pat - $t0) / 1000)) }
-  $it.SubItems[7].Text = $st; if ($j['prn']) { $it.SubItems[8].Text = [string]$j['prn'] } elseif ($j['sn']) { $it.SubItems[8].Text = [string]$j['sn'] }
+  $it.SubItems[7].Text = $st; $it.ToolTipText = $(if ($st -eq 'ผิดพลาด' -and $j['err']) { 'สาเหตุ: ' + [string]$j['err'] } else { '' }); if ($j['prn']) { $it.SubItems[8].Text = [string]$j['prn'] } elseif ($j['sn']) { $it.SubItems[8].Text = [string]$j['sn'] }
   $it.ForeColor = switch ($st) { 'ปริ้นแล้ว' { [Drawing.Color]::DarkGreen } 'ผิดพลาด' { [Drawing.Color]::Crimson } 'ยกเลิก' { [Drawing.Color]::Gray } default { [Drawing.Color]::DarkOrange } }
 }
 $lv.add_SelectedIndexChanged({
@@ -363,11 +363,12 @@ $lv.add_SelectedIndexChanged({
 $lv.add_DoubleClick({ $c = Sel-Cache; if ($c -and $c.imgs.Count) { try { Show-Preview $c.imgs ("JMBill " + $c.bno) } catch { & $errBox $_.Exception.Message } } })
 function Do-Print($c) {   # ปริ้นงานจากที่เก็บในเครื่อง (ใช้ทั้งงานใหม่และปริ้นซ้ำ)
   $big.Text = "🖨 กำลังปริ้น $($c.bno) ($($c.imgs.Count) แผ่น)"; $big.BackColor = [Drawing.Color]::FromArgb(255, 237, 213); [Windows.Forms.Application]::DoEvents()
-  $ok = $true; $why = ''
+  $ok = $true; $why = ''; $c.j['err'] = ''
   try { if (-not $c.imgs.Count) { throw 'ไม่มีรูปแผ่นบิล' }; $c.j['prn'] = Print-Images $c.imgs ("JMBill " + $c.bno) } catch { $ok = $false; $why = $_.Exception.Message }
   $pat = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
   $c.j['sn'] = $S.name
   try { [void](Call-ApiSync 'printDone' @{ id = $c.id; ok = $ok; err = $why; sid = $S.sid }) } catch {}
+  $c.j['err'] = $why
   if ($ok) { $script:printed++; $cnt.Text = "ปริ้นแล้ว $($script:printed) งาน"; Set-Row $c.j 'ปริ้นแล้ว' 0 $pat } else { Set-Row $c.j 'ผิดพลาด' 0 $pat; $tray.ShowBalloonTip(5000, 'ปริ้นไม่สำเร็จ', "$($c.bno): $why", 'Error') }
   return $ok
 }
@@ -377,9 +378,22 @@ $btX.add_Click({   # ยกเลิกงานที่ค้าง (รอ/�
   if ([Windows.Forms.MessageBox]::Show("ยกเลิกงาน $($it.SubItems[1].Text)?", 'JMBill', 'YesNo') -ne 'Yes') { return }
   try { $res = Call-ApiSync 'printCancel' @{ id = $id; force = $true; why = "ยกเลิกที่ $($S.name)" }; Set-Row $script:jobs[$id] ([string]$(if ($res) { $res } else { 'ยกเลิก' })) 0 0; $btX.Enabled = $false } catch { & $errBox $_.Exception.Message }
 })
+# ปริ้นซ้ำ: ถ้ากำลังดึงคิว/ปริ้นงานอื่นอยู่ จะต่อคิวไว้แล้วปริ้นทันทีที่ว่าง (ไม่เงียบหาย)
+$script:rp = ''
+function Run-Reprint {
+  if (-not $script:rp -or $script:busy) { return }
+  $id = $script:rp; $script:rp = ''; $c = $script:cache[$id]; if (-not $c) { return }
+  $script:busy = $true
+  try { $c.j['t0'] = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); Set-Row $c.j 'กำลังปริ้น' 0 0
+    if (Do-Print $c) { $tray.ShowBalloonTip(2500, 'JMBill', "ปริ้นซ้ำ $($c.bno) แล้ว", 'Info') }
+    else { [Windows.Forms.MessageBox]::Show("ปริ้นซ้ำ $($c.bno) ไม่สำเร็จ`n`n$($c.j['err'])", 'JMBill') | Out-Null } }
+  finally { $script:busy = $false; Set-Idle }
+}
 $btR.add_Click({
-  $id = [string]$lv.SelectedItems[0].Tag; $c = $script:cache[$id]; if (-not $c -or $script:busy) { return }
-  $script:busy = $true; try { $c.j['t0'] = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); Set-Row $c.j 'กำลังปริ้น' 0 0; [void](Do-Print $c) } finally { $script:busy = $false; Set-Idle }
+  if (-not $lv.SelectedItems.Count) { return }
+  $id = [string]$lv.SelectedItems[0].Tag; $c = $script:cache[$id]
+  if (-not $c -or -not $c.imgs.Count) { [Windows.Forms.MessageBox]::Show('ไม่มีรูปบิลนี้แล้ว ปริ้นซ้ำไม่ได้', 'JMBill') | Out-Null; return }
+  $script:rp = $id; $big.Text = "↻ เตรียมปริ้นซ้ำ $($c.bno)…"; $big.BackColor = [Drawing.Color]::FromArgb(255, 237, 213); Run-Reprint
 })
 
 # ---------- ดึงคิว ----------
@@ -410,6 +424,6 @@ function Poll {
     $script:busy = $false; Set-Idle
   }
 }
-$tm = New-Object Windows.Forms.Timer; $tm.Interval = 3000; $tm.add_Tick({ Poll })
+$tm = New-Object Windows.Forms.Timer; $tm.Interval = 3000; $tm.add_Tick({ Run-Reprint; Poll })
 $F.add_Shown({ Set-Idle; Show-Inline; Poll; $tm.Start(); Check-Update; $tmU.Start() })
 [Windows.Forms.Application]::Run($F)
