@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 [System.Windows.Forms.Application]::EnableVisualStyles()
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VER = 'v1.6'
+$VER = 'v1.7'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -68,16 +68,41 @@ function Ensure-Login {
     catch { [Windows.Forms.MessageBox]::Show("เข้าใช้ไม่ได้: $($_.Exception.Message)", 'JMBill') | Out-Null }
   }
 }
+# เปิดได้ทีละ 1 หน้าต่างต่อคอม (กันเปิดซ้ำหลายรอบ)
+$mtx = New-Object Threading.Mutex($false, 'Local\JMBillPrintStation')
+if (-not $mtx.WaitOne(0)) { [Windows.Forms.MessageBox]::Show('โปรแกรมเครื่องปริ้นกลางเปิดอยู่แล้ว ดูที่ไอคอนเครื่องปริ้นข้างนาฬิกา (ดับเบิลคลิกเพื่อเปิดหน้าต่าง)', 'JMBill') | Out-Null; exit }
 Ensure-Login
+# ไอคอนรูปเครื่องปริ้น (วาดเอง ไม่ต้องมีไฟล์)
+function Make-Icon {
+  $bm = New-Object Drawing.Bitmap(64, 64); $g = [Drawing.Graphics]::FromImage($bm); $g.SmoothingMode = 'AntiAlias'; $g.Clear([Drawing.Color]::Transparent)
+  $g.FillRectangle([Drawing.Brushes]::White, 16, 4, 32, 22); $g.DrawRectangle((New-Object Drawing.Pen([Drawing.Color]::FromArgb(55, 65, 81), 3)), 16, 4, 32, 22)
+  $g.FillRectangle((New-Object Drawing.SolidBrush([Drawing.Color]::FromArgb(234, 88, 12))), 3, 22, 58, 26)
+  $g.FillRectangle([Drawing.Brushes]::White, 15, 40, 34, 22); $g.DrawRectangle((New-Object Drawing.Pen([Drawing.Color]::FromArgb(55, 65, 81), 3)), 15, 40, 34, 22)
+  $g.FillRectangle((New-Object Drawing.SolidBrush([Drawing.Color]::FromArgb(55, 65, 81))), 21, 47, 22, 3); $g.FillRectangle((New-Object Drawing.SolidBrush([Drawing.Color]::FromArgb(55, 65, 81))), 21, 54, 16, 3)
+  $g.FillEllipse([Drawing.Brushes]::LimeGreen, 50, 27, 7, 7); $g.Dispose()
+  return [Drawing.Icon]::FromHandle($bm.GetHicon())
+}
+$ICON = Make-Icon
+# เก็บรูปที่ได้รับไว้ในเครื่อง: เอกสาร\JMBill-Print\วันที่\เลขบิล_รหัสงาน_แผ่น.jpg (ดูย้อนหลัง/ปริ้นซ้ำได้แม้รูปในระบบหมดอายุ)
+$HIST_DIR = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'JMBill-Print'
+function Save-Local([string]$id, [string]$bno, $urls) {
+  try { $d = Join-Path $HIST_DIR (Get-Date -Format 'yyyy-MM-dd'); if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d | Out-Null }
+    $n = 0; foreach ($u in @($urls)) { if ($u) { $n++; [IO.File]::WriteAllBytes((Join-Path $d ("{0}_{1}_{2}.jpg" -f ($bno -replace '[\\/:*?""<>|]', '-'), $id, $n)), [Convert]::FromBase64String(([string]$u -split ',', 2)[1])) } } } catch {}
+}
+function Load-Local([string]$id) {
+  if (-not (Test-Path $HIST_DIR)) { return @() }
+  $fs = @(Get-ChildItem -Path $HIST_DIR -Recurse -Filter "*_$($id)_*.jpg" -ErrorAction SilentlyContinue | Sort-Object Name)
+  return @($fs | ForEach-Object { $b = [IO.File]::ReadAllBytes($_.FullName); [Drawing.Image]::FromStream((New-Object IO.MemoryStream(, $b))) })
+}
 
 # ---------- หน้าจอหลัก ----------
 if (-not $S.sid) { $S.sid = [guid]::NewGuid().ToString('N').Substring(0, 12); $S.name = $env:COMPUTERNAME; $S.pri = 1; Save-Cfg }
 foreach ($k in @{ pct = 100.0; orient = 'P'; scale = 'fit' }.GetEnumerator()) { if ($null -eq $S[$k.Key]) { $S[$k.Key] = $k.Value } }
-$F = New-Object Windows.Forms.Form; $F.Text = "JMBill เครื่องปริ้นกลาง $VER"; $F.Width = 1100; $F.Height = 660; $F.StartPosition = 'CenterScreen'
+$F = New-Object Windows.Forms.Form; $F.Text = "JMBill เครื่องปริ้นกลาง $VER"; $F.Width = 1100; $F.Height = 660; $F.Icon = $ICON; $F.StartPosition = 'CenterScreen'
 $F.Font = New-Object Drawing.Font('Tahoma', 10); $F.BackColor = [Drawing.Color]::White
 $hdr = New-Object Windows.Forms.Label; $hdr.Text = '  🖨 เครื่องปริ้นกลาง JMBill'; $hdr.Dock = 'Top'; $hdr.Height = 44; $hdr.BackColor = [Drawing.Color]::FromArgb(234, 88, 12); $hdr.ForeColor = [Drawing.Color]::White; $hdr.Font = New-Object Drawing.Font('Tahoma', 14, [Drawing.FontStyle]::Bold); $hdr.TextAlign = 'MiddleLeft'
 $big = New-Object Windows.Forms.Label; $big.SetBounds(14, 54, 676, 56); $big.Font = New-Object Drawing.Font('Tahoma', 15, [Drawing.FontStyle]::Bold); $big.TextAlign = 'MiddleCenter'; $big.BorderStyle = 'FixedSingle'; $big.Text = 'กำลังเริ่ม…'; $big.Anchor = 'Top,Left'
-$on = New-Object Windows.Forms.Label; $on.SetBounds(14, 114, 676, 20); $on.ForeColor = [Drawing.Color]::Gray; $on.Text = 'กำลังเชื่อมต่อ…'
+$on = New-Object Windows.Forms.Label; $on.SetBounds(14, 114, 470, 20); $on.ForeColor = [Drawing.Color]::Gray; $on.Text = 'กำลังเชื่อมต่อ…'
 
 $gb = New-Object Windows.Forms.GroupBox; $gb.Text = 'ตั้งค่าการปริ้น (ใช้กับทุกงาน)'; $gb.SetBounds(14, 138, 676, 158); $gb.Anchor = 'Top,Left'
 function L($t, $x, $y, $w) { $l = New-Object Windows.Forms.Label; $l.Text = $t; $l.SetBounds($x, $y + 3, $w, 22); $gb.Controls.Add($l) }
@@ -102,8 +127,8 @@ $lSt = New-Object Windows.Forms.Label; $lSt.SetBounds(366, 307, 324, 22); $lSt.F
 $tipP = New-Object Windows.Forms.ToolTip; $tipP.SetToolTip($nuP, 'งานไปเครื่องลำดับ 1 ก่อน ถ้าเครื่องนั้นกำลังปริ้นหรือปิดอยู่ เครื่องลำดับถัดไปรับแทน')
 $txN.add_Leave({ $S.name = $txN.Text.Trim(); if (-not $S.name) { $S.name = $env:COMPUTERNAME; $txN.Text = $S.name }; Save-Cfg }); $nuP.add_ValueChanged({ $S.pri = [int]$nuP.Value; Save-Cfg })
 $chA = New-Object Windows.Forms.CheckBox; $chA.Text = 'ปริ้นอัตโนมัติ'; $chA.SetBounds(16, 340, 140, 24); $chA.Checked = [bool]$S.auto
-$btR = New-Object Windows.Forms.Button; $btR.Text = '↻ ปริ้นซ้ำรายการที่เลือก'; $btR.SetBounds(160, 336, 210, 30); $btR.Enabled = $false
-$cnt = New-Object Windows.Forms.Label; $cnt.SetBounds(380, 342, 310, 22); $cnt.TextAlign = 'MiddleRight'; $cnt.Text = 'ปริ้นแล้ว 0 งาน'; $cnt.Anchor = 'Top,Left'
+$btR = New-Object Windows.Forms.Button; $btR.Text = '↻ ปริ้นซ้ำ'; $btR.SetBounds(160, 336, 110, 30); $btR.Enabled = $false
+$cnt = New-Object Windows.Forms.Label; $cnt.SetBounds(490, 114, 200, 20); $cnt.TextAlign = 'MiddleRight'; $cnt.Text = 'ปริ้นแล้ว 0 งาน'; $cnt.Anchor = 'Top,Left'
 $lv = New-Object Windows.Forms.ListView; $lv.View = 'Details'; $lv.FullRowSelect = $true; $lv.HideSelection = $false; $lv.MultiSelect = $false; $lv.SetBounds(14, 372, 676, 216); $lv.Anchor = 'Top,Left,Bottom'
 foreach ($c in @(@('กดส่ง', 70), @('เลขบิล', 115), @('แผ่น', 130), @('ผู้ส่ง', 60), @('ถึงเครื่องกลาง', 95), @('สั่งปริ้น', 70), @('รวม', 60), @('สถานะ', 80), @('เครื่อง', 90))) { [void]$lv.Columns.Add($c[0], $c[1]) }
 $tip = New-Object Windows.Forms.Label; $tip.Dock = 'Bottom'; $tip.Height = 20; $tip.ForeColor = [Drawing.Color]::Gray; $tip.Text = '  เวลานับจากมือถือกดส่ง (วินาที) · ถึงเครื่องกลาง = โปรแกรมได้รับงาน · สั่งปริ้น = ส่งเข้าเครื่องปริ้นแล้ว'
@@ -113,7 +138,13 @@ $pv = New-Object Windows.Forms.PrintPreviewControl; $pv.SetBounds(704, 78, 350, 
 $F.Controls.AddRange(@($big, $on, $gb, $lN, $txN, $lP, $nuP, $lSt, $chA, $btR, $cnt, $lv, $pvl, $pv, $tip, $hdr))
 
 # ไอคอนข้างนาฬิกา: ย่อหน้าต่างแล้วยังทำงานต่อ
-$tray = New-Object Windows.Forms.NotifyIcon; $tray.Icon = [Drawing.SystemIcons]::Application; $tray.Text = 'JMBill เครื่องปริ้นกลาง'; $tray.Visible = $true
+$btX = New-Object Windows.Forms.Button; $btX.Text = '⛔ ยกเลิกงาน'; $btX.SetBounds(276, 336, 120, 30); $btX.Enabled = $false
+$btU = New-Object Windows.Forms.Button; $btU.Text = '✕ ไม่เลือก'; $btU.SetBounds(402, 336, 110, 30); $btU.Enabled = $false
+$btO = New-Object Windows.Forms.Button; $btO.Text = '📂 ไฟล์ที่ปริ้น'; $btO.SetBounds(560, 336, 130, 30)
+$F.Controls.AddRange(@($btX, $btU, $btO))
+$btU.add_Click({ $lv.SelectedItems.Clear() })
+$btO.add_Click({ if (-not (Test-Path $HIST_DIR)) { New-Item -ItemType Directory -Path $HIST_DIR | Out-Null }; Start-Process explorer.exe $HIST_DIR })
+$tray = New-Object Windows.Forms.NotifyIcon; $tray.Icon = $ICON; $tray.Text = 'JMBill เครื่องปริ้นกลาง'; $tray.Visible = $true
 $tray.add_DoubleClick({ $F.Show(); $F.WindowState = 'Normal'; $F.Activate() })
 $F.add_Resize({ if ($F.WindowState -eq 'Minimized') { $F.Hide(); $tray.ShowBalloonTip(2000, 'JMBill', 'ยังทำงานอยู่ ดับเบิลคลิกไอคอนเพื่อเปิด', 'Info') } })
 $F.add_FormClosing({ param($src, $e) if ([Windows.Forms.MessageBox]::Show('ปิดเครื่องปริ้นกลาง? มือถือจะส่งปริ้นไม่ได้จนกว่าจะเปิดใหม่', 'JMBill', 'YesNo') -ne 'Yes') { $e.Cancel = $true } else { $tray.Visible = $false } })
@@ -214,9 +245,11 @@ function Set-Row($j, [string]$st, [double]$pick, [double]$pat) {
   $it.ForeColor = switch ($st) { 'ปริ้นแล้ว' { [Drawing.Color]::DarkGreen } 'ผิดพลาด' { [Drawing.Color]::Crimson } 'ยกเลิก' { [Drawing.Color]::Gray } default { [Drawing.Color]::DarkOrange } }
 }
 $lv.add_SelectedIndexChanged({
-  $btR.Enabled = $false
-  if (-not $lv.SelectedItems.Count) { Show-Inline; return }
+  $btR.Enabled = $false; $has = [bool]$lv.SelectedItems.Count; $btU.Enabled = $has
+  $btX.Enabled = $has -and ($lv.SelectedItems[0].SubItems[7].Text -in @('รอ', 'กำลังปริ้น', 'รอกดปริ้น'))
+  if (-not $has) { Show-Inline; return }
   $id = [string]$lv.SelectedItems[0].Tag
+  if (-not $script:cache.ContainsKey($id)) { $loc = @(Load-Local $id); if ($loc.Count) { $j0 = $script:jobs[$id]; $script:cache[$id] = @{ id = $id; bno = [string]$j0['bno']; imgs = $loc; j = $j0 } } }
   if ($script:cache.ContainsKey($id)) { $btR.Enabled = [bool]$script:cache[$id].imgs.Count; Show-Inline; return }
   Show-Inline 'กำลังโหลดรูปบิล…'
   $script:want = $id
@@ -225,6 +258,7 @@ $lv.add_SelectedIndexChanged({
     $id2 = $script:want; $j = $script:jobs[$id2]
     if ($err) { Show-Inline "โหลดรูปไม่ได้: $err"; return }
     $ims = @(); foreach ($u in @($r)) { if ($u) { try { $ims += To-Image $u } catch {} } }
+    if ($ims.Count) { Save-Local $id2 ([string]$j['bno']) $r }
     $script:cache[$id2] = @{ id = $id2; bno = [string]$j['bno']; imgs = $ims; j = $j }
     if ($lv.SelectedItems.Count -and [string]$lv.SelectedItems[0].Tag -eq $id2) { $btR.Enabled = [bool]$ims.Count; Show-Inline }
   }
@@ -240,6 +274,12 @@ function Do-Print($c) {   # ปริ้นงานจากที่เก็�
   if ($ok) { $script:printed++; $cnt.Text = "ปริ้นแล้ว $($script:printed) งาน"; Set-Row $c.j 'ปริ้นแล้ว' 0 $pat } else { Set-Row $c.j 'ผิดพลาด' 0 $pat; $tray.ShowBalloonTip(5000, 'ปริ้นไม่สำเร็จ', "$($c.bno): $why", 'Error') }
   return $ok
 }
+$btX.add_Click({   # ยกเลิกงานที่ค้าง (รอ/กำลังปริ้น) · ไม่ลบไฟล์ ดูย้อนหลังได้
+  if (-not $lv.SelectedItems.Count) { return }
+  $it = $lv.SelectedItems[0]; $id = [string]$it.Tag
+  if ([Windows.Forms.MessageBox]::Show("ยกเลิกงาน $($it.SubItems[1].Text)?", 'JMBill', 'YesNo') -ne 'Yes') { return }
+  try { $res = Call-ApiSync 'printCancel' @{ id = $id; force = $true; why = "ยกเลิกที่ $($S.name)" }; Set-Row $script:jobs[$id] ([string]$(if ($res) { $res } else { 'ยกเลิก' })) 0 0; $btX.Enabled = $false } catch { & $errBox $_.Exception.Message }
+})
 $btR.add_Click({
   $id = [string]$lv.SelectedItems[0].Tag; $c = $script:cache[$id]; if (-not $c -or $script:busy) { return }
   $script:busy = $true; try { $c.j['t0'] = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); Set-Row $c.j 'กำลังปริ้น' 0 0; [void](Do-Print $c) } finally { $script:busy = $false; Set-Idle }
@@ -265,6 +305,7 @@ function Poll {
     foreach ($j in $jobs) {   # รับงานแล้ว (ชีทเปลี่ยนเป็น กำลังปริ้น) → เก็บรูปไว้ในเครื่องเผื่อปริ้นซ้ำ
       $ims = @(); foreach ($u in @($j['imgs'])) { try { $ims += To-Image $u } catch {} }
       $script:cache[[string]$j['id']] = @{ id = [string]$j['id']; bno = [string]$j['bno']; imgs = $ims; j = $j }
+      Save-Local ([string]$j['id']) ([string]$j['bno']) $j['imgs']
       Set-Row $j 'กำลังปริ้น' $now 0
     }
     if (-not $chA.Checked) { foreach ($j in $jobs) { Set-Row $j 'รอกดปริ้น' 0 0 }; $script:busy = $false; Set-Idle; return }

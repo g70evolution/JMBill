@@ -19,14 +19,14 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.77';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.78';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
 const CHUNK = 40000;
 
 /* ---------------- entry ---------------- */
-const STATION_ACTS = ['printPoll', 'printDone', 'printImgs'];   // + คิวปริ้น: รหัส|เวลาส่ง|ผู้ส่ง|เลขบิล|แผ่น|ไฟล์|สถานะ(รอ/กำลังปริ้น/ปริ้นแล้ว/ผิดพลาด/ยกเลิก)|เวลาปริ้น|หมายเหตุ|กดส่ง(ms)|รับงาน
+const STATION_ACTS = ['printPoll', 'printDone', 'printImgs', 'printCancel'];   // + คิวปริ้น: รหัส|เวลาส่ง|ผู้ส่ง|เลขบิล|แผ่น|ไฟล์|สถานะ(รอ/กำลังปริ้น/ปริ้นแล้ว/ผิดพลาด/ยกเลิก)|เวลาปริ้น|หมายเหตุ|กดส่ง(ms)|รับงาน
 function doGet() { return out_({ ok: true, app: 'JMBill' }); }
 function doPost(e) {
   try {
@@ -451,7 +451,9 @@ const API = {
   }),
   printStat: d => { const r = pqFind_(d.id); return r ? { st: s_(r.v[6]), note: s_(r.v[8]), seen: stSeen_(), sn: s_(r.v[11]) } : null; },
   printImgs: d => { const r = pqFind_(d.id); if (!r) return []; return s_(r.v[5]).split(' ').filter(Boolean).map(fid => { try { return 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes()); } catch (e) { return ''; } }).filter(Boolean); },   // รูปของงานเก่า (เก็บ 3 วัน)
-  printCancel: d => lock_(() => { const r = pqFind_(d.id); if (!r || s_(r.v[6]) !== 'รอ') return r ? s_(r.v[6]) : ''; r.sh.getRange(r.row, 7, 1, 3).setValues([['ยกเลิก', new Date(), s_(d.why) || 'มือถือยกเลิก (ไม่พบเครื่องปริ้นกลาง)']]); s_(r.v[5]).split(' ').filter(Boolean).forEach(fid => { try { DriveApp.getFileById(fid).setTrashed(true); } catch (e) {} }); return 'ยกเลิก'; }),
+  printCancel: d => lock_(() => { const r = pqFind_(d.id), ok = r && (s_(r.v[6]) === 'รอ' || (d.force && s_(r.v[6]) === 'กำลังปริ้น')); if (!ok) return r ? s_(r.v[6]) : '';   // force = เครื่องกลางกดยกเลิกงานที่ค้าง กำลังปริ้น
+    if (d.force) { r.sh.getRange(r.row, 7, 1, 3).setValues([['ยกเลิก', new Date(), s_(d.why) || 'ยกเลิกที่เครื่องปริ้นกลาง']]); return 'ยกเลิก'; }
+    r.sh.getRange(r.row, 7, 1, 3).setValues([['ยกเลิก', new Date(), s_(d.why) || 'มือถือยกเลิก (ไม่พบเครื่องปริ้นกลาง)']]); s_(r.v[5]).split(' ').filter(Boolean).forEach(fid => { try { DriveApp.getFileById(fid).setTrashed(true); } catch (e) {} }); return 'ยกเลิก'; }),
   // หลายเครื่อง: งานไปที่เครื่องลำดับดีสุดที่ว่างอยู่ (ออนไลน์ใน 10 วิ ไม่ได้กำลังปริ้น) · เครื่องนั้นไม่ว่าง/ไม่มารับใน 6 วิ → เครื่องถัดไปรับแทน (ไม่ติดคิว)
   printPoll: d => lock_(() => {   // ทีละ 1 งาน พร้อมรูป → ตั้งเป็น กำลังปริ้น (มือถือจะไม่ยกเลิกแล้ว)
     const now = Date.now(), sid = s_(d.sid) || 'web', reg = stReg_(); CacheService.getScriptCache().put('st.seen', String(now), 21600);
@@ -460,6 +462,9 @@ const API = {
     const live = k => now - reg[k].t < 10000 && d.take !== false, better = Object.keys(reg).some(k => k !== sid && live(k) && !reg[k].b && !reg[k].off && (reg[k].p < me.p || (reg[k].p === me.p && k < sid)));
     me.off = d.take === false;
     const sh = pq_(), v = sh.getDataRange().getValues(), out = [], iso = x => x instanceof Date ? x.toISOString() : s_(x);
+    for (let i = 1; i < v.length; i++) if (s_(v[i][6]) === 'กำลังปริ้น' && v[i][10] instanceof Date && now - v[i][10].getTime() > 120000) {   // ค้าง กำลังปริ้น เกิน 2 นาที → ยกเลิกเอง
+      v[i][6] = 'ยกเลิก'; v[i][8] = 'ค้างเกิน 2 นาที ยกเลิกอัตโนมัติ'; sh.getRange(i + 1, 7, 1, 3).setValues([['ยกเลิก', new Date(), v[i][8]]]);
+    }
     for (let i = 1; i < v.length && out.length < 1 && d.take !== false; i++) if (s_(v[i][6]) === 'รอ') {   // take:false = ปิดปริ้นอัตโนมัติ ไม่รับงาน
       const age = now - (v[i][1] instanceof Date ? v[i][1].getTime() : now);
       if (better && age < 6000) continue;   // มีเครื่องลำดับดีกว่าว่างอยู่ ให้เครื่องนั้นก่อน
