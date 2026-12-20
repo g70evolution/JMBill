@@ -5,8 +5,10 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensions
 [System.Windows.Forms.Application]::EnableVisualStyles()
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+# ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
+trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v2.0'
+$VER = 'v2.1'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -164,7 +166,7 @@ $F.add_FormClosing({ param($src, $e) if ([Windows.Forms.MessageBox]::Show('ป�
 if ($null -eq $S.printers) {
   $all = @([Drawing.Printing.PrinterSettings]::InstalledPrinters); $bro = @($all | Where-Object { $_ -match 'Brother' })
   $p1 = if ($S.printer -and $all -contains $S.printer) { $S.printer } elseif ($bro.Count) { $bro[0] } else { (New-Object Drawing.Printing.PrinterSettings).PrinterName }
-  $S.printers = @(@($p1, $S.printer2) | Where-Object { $_ } | Select-Object -Unique); Save-Cfg
+  $S.printers = [string[]]@(@($p1, $S.printer2) | Where-Object { $_ } | Select-Object -Unique); Save-Cfg   # ต้องเป็น string ล้วน (ตัวแปลง JSON อ่านค่าห่อของ PowerShell ไม่ได้)
 }
 function Prn-List { return @(@($S.printers) | Where-Object { $_ }) }
 $script:lps = $null; try { Add-Type -AssemblyName System.Printing; $script:lps = New-Object System.Printing.LocalPrintServer } catch {}
@@ -200,7 +202,7 @@ function Fill-Papers {
 Load-Printers; Fill-Papers
 $save = { if ($cbZ.SelectedItem) { $S.paper = [string]$cbZ.SelectedItem }; $S.color = $chC.Checked; $S.quality = $QK[$cbQ.SelectedIndex]; $S.auto = $chA.Checked; $S.split = $(if ($rbG.Checked) { 'page' } else { 'bill' })
   $S.orient = @('P', 'L')[$cbO.SelectedIndex]; $S.scale = $SK[$cbS.SelectedIndex]; $S.pct = [double]$nuM.Value; Save-Cfg; Set-Idle; if (Get-Command Show-Inline -ErrorAction SilentlyContinue) { Show-Inline } }
-$lvP.add_ItemChecked({ if ($script:loadP) { return }; $S.printers = @($lvP.Items | Where-Object { $_.Checked } | ForEach-Object { $_.Text }); Save-Cfg; Refresh-Prn; Fill-Papers; & $save })
+$lvP.add_ItemChecked({ if ($script:loadP) { return }; $S.printers = [string[]]@($lvP.Items | Where-Object { $_.Checked } | ForEach-Object { [string]$_.Text }); Save-Cfg; Refresh-Prn; Fill-Papers; & $save })
 $btF.add_Click({ Load-Printers; Fill-Papers })
 foreach ($c in @($cbZ, $cbQ, $cbO, $cbS)) { $c.add_SelectedIndexChanged($save) }; $chC.add_CheckedChanged($save); $chA.add_CheckedChanged($save); $nuM.add_ValueChanged($save); $rbG.add_CheckedChanged($save)
 
