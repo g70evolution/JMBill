@@ -280,4 +280,4 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 .stj{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center;background:#fff;border:1px solid var(--line);border-left:5px solid #9ca3af;border-radius:8px;padding:8px 10px}
 .stj.ok{border-left-color:#16a34a}.stj.wait{border-left-color:#f59e0b}.stj.bad{border-left-color:#dc2626}.stj .sts{font-size:13px;font-weight:700}
 .sthelp{margin-top:18px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}.sthelp code{font-size:12px;word-break:break-all;background:#f3f4f6;padding:2px 4px;border-radius:4px}
-.stchk{margin-top:6px}.pvhint{display:block;margin-top:4px}
+.stchk{display:flex;width:max-content;margin:8px 0 0 auto}.pvhint{display:block;margin-top:4px}

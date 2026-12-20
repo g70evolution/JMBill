@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.77';
+  const VERSION = 'v0.1.78';
   const NEED_SCRIPT = 'v0.1.75';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -846,9 +846,9 @@
     const t = tpl(b.tpl), pages = t.pages;
     const okIf = p => { if (!p.ifField) return true; const f = t.fields.find(x => x.label === p.ifField); if (!f) return true; return f.type === 'image' || f.type === 'signature' ? !!((b.img || {})[f.id] || []).length : [].concat(b.v[f.id] == null ? [] : b.v[f.id]).join('').trim() !== ''; };   // แผ่นที่ตั้ง "ปริ้นเฉพาะเมื่อ"
     let sel = new Set((pageIds && pageIds.length ? pageIds : pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id)).filter(id => okIf(pages.find(p => p.id === id) || {})));
-    const o = ov('<h3>บิล ' + esc(b.no) + ' <button class="x" data-close>✕</button></h3><div class="row pvbar"><button class="btn" data-close>ปิด</button><button class="btn g" id="prn" disabled>🖨 ปริ้น</button></div><div class="pgchips">' + pages.map(p => '<button class="chip sm' + (sel.has(p.id) ? ' on' : '') + '" data-p="' + p.id + '">' + esc(p.name) + '</button>').join('') +
+    const o = ov('<h3>บิล ' + esc(b.no) + ' <button class="x" data-close>✕</button></h3><div class="row pvbar"><button class="btn" data-close>ปิด</button><button class="btn g" id="prn" disabled>🖨 ปริ้น</button></div><label class="chip sm stchk"><input type="checkbox" id="pvst1"' + (localStorage.getItem('jmb.station') !== '0' ? ' checked' : '') + '> 🖧 ส่งไปเครื่องปริ้นกลาง</label><div class="pgchips">' + pages.map(p => '<button class="chip sm' + (sel.has(p.id) ? ' on' : '') + '" data-p="' + p.id + '">' + esc(p.name) + '</button>').join('') +
       '</div><div class="pv" id="pv"><div class="loading">กำลังเตรียมบิล…</div></div><div class="hint" style="margin-top:8px">' +
-      '<label class="chip sm stchk"><input type="checkbox" id="pvst1"' + (localStorage.getItem('jmb.station') === '1' ? ' checked' : '') + '> 🖧 ส่งไปเครื่องปริ้นกลาง</label> <span class="pvhint">' + '</span></div>');
+      '<span class="pvhint">' + '</span></div>');
     const stOn = () => o.querySelector('#pvst1').checked, hintTxt = () => stOn() ? 'ส่งรูปบิลไปคอมที่ร้าน ปริ้นให้เองด้วยค่ากระดาษที่ตั้งไว้ที่คอม' : (R.method(cfg.PRINT) === 'pdf' ? 'iPhone: กดปริ้นแล้วเลือก "พิมพ์" ในหน้าแชร์ · ต้องตั้ง Paper Size ที่เครื่อง Brother เป็น A6' : 'เลือกเครื่อง Brother และกระดาษ A6 ในหน้าต่างปริ้น · ระยะขอบ: ไม่มี');
     o.querySelector('.pvhint').textContent = hintTxt();
     const ids = []; Object.values(b.img || {}).forEach(a => ids.push(...a));
@@ -858,7 +858,7 @@
     const canv = {}; pages.forEach(p => canv[p.id] = R.drawPage(p, t, b, imgs, IMGCACHE));
     const pv = o.querySelector('#pv'), btn = o.querySelector('#prn');
     const show = () => { pv.innerHTML = ''; pages.filter(p => sel.has(p.id)).forEach(p => pv.appendChild(canv[p.id])); if (!sel.size) pv.innerHTML = '<div class="empty">เลือกแผ่นที่จะปริ้น</div>'; btn.disabled = !sel.size; btn.textContent = (stOn() ? '🖧 ส่งปริ้น ' : '🖨 ปริ้น ') + sel.size + ' แผ่น'; };
-    o.querySelector('#pvst1').onchange = e => { localStorage.setItem('jmb.station', e.target.checked ? '1' : ''); o.querySelector('.pvhint').textContent = hintTxt(); show(); };
+    o.querySelector('#pvst1').onchange = e => { localStorage.setItem('jmb.station', e.target.checked ? '1' : '0'); o.querySelector('.pvhint').textContent = hintTxt(); show(); };
     o.querySelectorAll('[data-p]').forEach(c => c.onclick = () => { const id = c.dataset.p; sel.has(id) ? sel.delete(id) : sel.add(id); c.classList.toggle('on', sel.has(id)); show(); });
     show();
     btn.onclick = () => {
