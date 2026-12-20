@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.55';
+  const VERSION = 'v0.1.56';
   const NEED_SCRIPT = 'v0.1.54';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -15,7 +15,7 @@
   const FILES = {};      // id -> dataURL (รูปที่โหลดมาแล้ว)
   const IMGCACHE = {};   // src -> Image สำหรับตัววาด
   let form = null;       // ฟอร์มที่กำลังกรอก { tpl, bill(ถ้าแก้), v, img }
-  const H = { q: { no: '', name: '', model: '' }, from: '', to: '', sort: 'd-1', st: '' }, M = { q: '', st: '' };
+  const H = { q: { no: '', name: '', model: '' }, from: '', to: '', sort: 'd-1', st: '' }, M = { q: { no: '', name: '', model: '' }, st: '', sort: 'd-1' };
 
   // ---------- utils ----------
   function toast(msg, ms) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), ms || 2200); }
@@ -46,14 +46,18 @@
     (el.parts || []).forEach(p => { if (p === '@แบบบิล') return; if (p === '@เลขบิล') { out.push(R.noColor(b.no)); return; } const f = field(t, p); if (f && b.v[f.id]) [].concat(b.v[f.id]).slice(0, 3).forEach(v => out.push(R.optColor(f, v))); });
     return out;
   }
-  function cardHtml(t, b) {
+  function cardHtml(t, b, age) {
     const s = sumOf(t, b), cols = stripeColors(t, b);
     const refErr = b.ref && /ผิดพลาด/.test(b.ref), wantSync = t.sync && t.sync.to !== 'none' && ((t.sync.when === 'issue') || (b.done && (t.sync.to !== 'repair' || (t.sync.result || {})[b.st])));
     return '<div class="card" data-no="' + esc(b.no) + '"><div class="strip">' + cols.map(c => '<i style="background:' + esc(c) + '"></i>').join('') + '</div>' +
       '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span>' + (b.pending ? ' <span class="pend">⏳ กำลังบันทึก</span>' : '') +
       '<span class="no">' + esc(b.no) + '</span> ' + (refErr || (wantSync && !b.ref) ? '<span class="warnb">ยังไม่ส่งแอปหลัก</span>' : '') +
       '<br>' + esc([s.name, s.item, s.sym].filter(Boolean).join(' · ')) + (s.amt ? ' · ' + esc(s.amt) + ' ฿' : '') +
-      '<br><span class="sm">' + esc(R.thDateTime(b.at)) + (s.tel ? ' · ' + esc(s.tel) : '') + (b.done ? '' : ' · ' + esc(ago(b.sat || b.at))) + '</span></div>';
+      '<br><span class="sm">' + esc(R.thDateTime(b.at)) + (s.tel ? ' · ' + esc(s.tel) : '') + (b.done ? '' : ' · ' + esc(ago(b.sat || b.at))) + '</span>' + (age ? ageTag(b) : '') + '</div>';
+  }
+  function ageTag(b) {   // หน้าจัดการบิล: ค้างมากี่วันนับจากวันออกบิล · เกิน 7 วันเป็นสีแดง
+    const d = Math.floor((Date.now() - new Date(b.at).getTime()) / 864e5);
+    return d < 1 ? '' : '<span class="age' + (d > 7 ? ' old' : '') + '">ค้าง ' + d + ' วัน</span>';
   }
   function ago(iso) { const d = (Date.now() - new Date(iso).getTime()) / 864e5; return d < 1 ? 'วันนี้' : Math.floor(d) + ' วันแล้ว'; }
 
@@ -700,31 +704,44 @@
     if (!t.manage) { m.innerHTML = '<div class="empty">บิล' + esc(t.name) + ' ยังไม่เปิดใช้หน้าจัดการบิล<br><span class="hint">(จัดการในแอปหลัก · เปิดได้ในแม่แบบ ⚙ > ทั่วไป)</span></div>'; return; }
     const open = S.bills.filter(b => b.tpl === t.code && !b.done);
     const cnt = {}; open.forEach(b => cnt[b.st] = (cnt[b.st] || 0) + 1);
-    const q = M.q.trim().toLowerCase();
-    let list = open.filter(b => (!M.st || b.st === M.st) && (!q || JSON.stringify([b.no, b.v]).toLowerCase().indexOf(q) >= 0 || JSON.stringify(b.v).replace(/\D/g, '').indexOf(q.replace(/\D/g, '') || '§') >= 0));
-    list.sort((a, b) => a.at < b.at ? 1 : -1);
-    m.innerHTML = '<div class="qf"><input id="mq" placeholder="ค้นชื่อ / เบอร์ / เลขบิล / รุ่น" value="' + esc(M.q) + '"><button class="tr" id="mclr">🗑</button></div>' +
-      '<div class="chips" style="margin-bottom:10px"><button class="chip sm' + (!M.st ? ' on' : '') + '" data-s="">ทั้งหมด ' + open.length + '</button>' +
+    const qn = M.q.no.trim().toLowerCase(), qa = M.q.name.trim().toLowerCase(), qm = M.q.model.trim().toLowerCase();
+    let list = open.filter(b => {
+      if (M.st && b.st !== M.st) return false;
+      const s = sumOf(t, b);
+      if (qn && b.no.toLowerCase().indexOf(qn) < 0) return false;
+      if (qa && (s.name + ' ' + s.tel).toLowerCase().indexOf(qa) < 0 && (s.tel || '').replace(/\D/g, '').indexOf(qa.replace(/\D/g, '') || '§') < 0) return false;
+      if (qm && JSON.stringify(b.v).toLowerCase().indexOf(qm) < 0) return false;
+      return true;
+    });
+    const [, k, dir] = /^(\w+?)(-?1)$/.exec(M.sort) || [, 'd', '-1']; const sg = dir === '-1' ? -1 : 1;
+    const key = b => { const s = sumOf(t, b); return k === 'd' ? b.at : k === 'n' ? s.name : k === 'a' ? (+String(s.amt).replace(/,/g, '') || 0) : b.st; };
+    list.sort((a, b) => { const x = key(a), y = key(b); return (x > y ? 1 : x < y ? -1 : 0) * sg; });
+    const chip = (kk, label) => { const on = k === kk; return '<button class="chip sm' + (on ? ' on' : '') + '" data-sort="' + kk + '">' + label + (on ? (sg < 0 ? ' ↓' : ' ↑') : '') + '</button>'; };
+    m.innerHTML = '<div class="qf"><input id="mn" placeholder="เลขบิล" value="' + esc(M.q.no) + '"><input id="ma" placeholder="ชื่อ/เบอร์" value="' + esc(M.q.name) + '"><input id="mm" placeholder="รุ่น/อาการ" value="' + esc(M.q.model) + '"><button class="tr" id="mclr">🗑</button></div>' +
+      '<div class="chips st1"><button class="chip sm' + (!M.st ? ' on' : '') + '" data-s="">ทั้งหมด ' + open.length + '</button>' +
       t.statuses.filter(s => !s.done).map(s => '<button class="chip sm' + (M.st === s.name ? ' on' : '') + '" data-s="' + esc(s.name) + '"><span class="dot" style="background:' + esc(s.color) + '"></span>' + esc(s.name) + ' ' + (cnt[s.name] || 0) + '</button>').join('') + '</div>' +
-      '<div id="ml">' + (list.length ? list.map(b => cardHtml(t, b)).join('') : '<div class="empty">ไม่มีบิลค้าง</div>') + '</div>';
-    const mq = $('mq'); mq.oninput = () => { M.q = mq.value; const pos = mq.selectionStart; drawManage(m); const n = $('mq'); n.focus(); n.setSelectionRange(pos, pos); };
-    $('mclr').onclick = () => { M.q = ''; M.st = ''; drawManage(m); };
+      '<div class="srow"><span class="hint">เรียง</span>' + chip('d', 'วันที่') + chip('n', 'ชื่อ') + chip('a', 'ยอด') + chip('s', 'สถานะ') + '</div>' +
+      '<div id="ml">' + (list.length ? list.map(b => cardHtml(t, b, 1)).join('') : '<div class="empty">ไม่มีบิลค้าง</div>') + '</div>';
+    const bindQ = (id, setter) => { const i = $(id); i.oninput = () => { setter(i.value); const pos = i.selectionStart; drawManage(m); const n = $(id); n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} }; };
+    bindQ('mn', v => M.q.no = v); bindQ('ma', v => M.q.name = v); bindQ('mm', v => M.q.model = v);
+    $('mclr').onclick = () => { M.q = { no: '', name: '', model: '' }; M.st = ''; drawManage(m); };
     m.querySelectorAll('[data-s]').forEach(c => c.onclick = () => { M.st = c.dataset.s; drawManage(m); });
+    m.querySelectorAll('[data-sort]').forEach(c => c.onclick = () => { const kk = c.dataset.sort; M.sort = k === kk ? kk + (sg < 0 ? '1' : '-1') : kk + (kk === 'd' || kk === 'a' ? '-1' : '1'); drawManage(m); });
     m.querySelectorAll('.card').forEach(c => c.onclick = () => billPop(c.dataset.no));
   }
   function billPop(no) {
     const b = S.bills.find(x => x.no === no), t = tpl(b.tpl), s = sumOf(t, b);
     const kv = t.fields.filter(f => f.type !== 'image' && f.type !== 'signature' && b.v[f.id] != null && b.v[f.id] !== '' && [].concat(b.v[f.id]).length)
-      .map(f => '<b>' + esc(f.label) + ':</b> ' + esc(R.fmtVal(f, b.v[f.id]))).join('<br>');
+      .map(f => '<b>' + esc(f.label) + '</b><span>' + esc(R.fmtVal(f, b.v[f.id])) + '</span>').join('');
     const imgIds = []; t.fields.forEach(f => (b.img[f.id] || []).forEach(id => imgIds.push(id)));
     const others = t.statuses.filter(x => x.name !== b.st);
     const refErr = b.ref && /ผิดพลาด/.test(b.ref);
     const o = ov('<h3><span class="tag" style="background:' + esc(t.color) + '">' + t.code + '</span>' + esc(b.no) + '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span><button class="x" data-close>✕</button></h3>' +
+      '<div class="pact">' + (s.tel ? '<a class="btn" href="tel:' + esc(String(s.tel).replace(/[^\d+]/g, '')) + '">📞 โทร</a>' : '') + '<button class="btn" id="bed">✏️ แก้ไข</button><button class="btn" id="bpr">🖨 ปริ้นซ้ำ</button></div>' +
       '<div class="kv">' + kv + '</div>' + (imgIds.length ? '<div class="thumbs" id="th"></div>' : '') +
       (b.ref ? '<div class="hint">แอปหลัก: ' + esc(b.ref) + '</div>' : '') +
       '<div class="tl">' + (b.log || []).map(l => esc(R.thDateTime(l.at)) + ' · ' + esc(l.to) + (l.note ? ' (' + esc(l.note) + ')' : '') + ' · ' + esc(l.by)).join('<br>') + '</div>' +
-      (b.done ? '' : '<div class="hint">เปลี่ยนสถานะเป็น</div>') + '<div class="stbtns">' + others.map((x, i) => '<button class="btn' + (x.done && !b.done && x === others.find(y => y.done) ? ' g' : '') + '" data-st="' + esc(x.name) + '"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + esc(x.color) + '"></span>' + esc(x.name) + (x.done ? ' (จบงาน)' : '') + '</button>').join('') + '</div>' +
-      '<div class="row"><button class="btn" id="bed">✏️ แก้ไข</button><button class="btn" id="bpr">🖨 ปริ้นซ้ำ</button></div>' +
+      (b.done ? '' : '<div class="hint">เปลี่ยนสถานะเป็น</div>') + '<div class="stbtns">' + others.map((x, i) => '<button class="btn" data-st="' + esc(x.name) + '"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + esc(x.color) + '"></span>' + esc(x.name) + (x.done ? ' (จบงาน)' : '') + '</button>').join('') + '</div>' +
       (refErr || (t.sync && t.sync.to !== 'none' && !b.ref && (t.sync.when === 'issue' || b.done)) ? '<button class="btn sm" id="bsync" style="margin-top:8px">ส่งไปแอปหลักอีกครั้ง</button>' : ''));
     if (imgIds.length) loadFiles(imgIds).then(() => { const th = o.querySelector('#th'); if (th) th.innerHTML = imgIds.map(id => FILES[id] ? '<img src="' + FILES[id] + '">' : '').join(''); });
     const wait = () => false;   // บิลที่ยังบันทึกไม่เสร็จก็เปลี่ยนสถานะ/แก้ได้ คิวส่งตามลำดับ
@@ -768,7 +785,7 @@
       if (H.st === 'open' && b.done) return false; if (H.st === 'done' && !b.done) return false;
       return true;
     });
-    const [k, dir] = H.sort.split(/(?=-?1$)/); const sg = dir === '-1' ? -1 : 1;
+    const [, k, dir] = /^(\w+?)(-?1)$/.exec(H.sort) || [, 'd', '-1']; const sg = dir === '-1' ? -1 : 1;
     const key = b => { const s = sumOf(t, b); return k === 'd' ? b.at : k === 'n' ? s.name : k === 'a' ? (+String(s.amt).replace(/,/g, '') || 0) : b.st; };
     list.sort((a, b) => { const x = key(a), y = key(b); return (x > y ? 1 : x < y ? -1 : 0) * sg; });
     const chip = (kk, label) => { const on = k === kk; return '<button class="chip sm' + (on ? ' on' : '') + '" data-sort="' + kk + '">' + label + (on ? (sg < 0 ? ' ↓' : ' ↑') : '') + '</button>'; };

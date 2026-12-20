@@ -72,11 +72,11 @@ input,select,textarea{font:inherit}
 .pop h3 .x{margin-left:auto;font-size:20px;color:var(--mut)}
 @media(min-width:700px){#layer>.ov{align-items:center}.pop{border-radius:16px}}
 .tl{font-size:12.5px;color:#444;border-left:2px solid var(--line);padding-left:10px;margin:6px 0 10px 4px;line-height:1.75}
-.kv{font-size:14px;line-height:1.7;margin-bottom:8px}
+.kv{font-size:14px;line-height:1.55;margin-bottom:8px;display:grid;grid-template-columns:auto 1fr;gap:3px 12px;background:#f6f7fb;border-radius:10px;padding:8px 11px}.kv span{overflow-wrap:anywhere}
 .kv b{font-weight:400;color:var(--mut)}
 .thumbs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
 .thumbs img{width:64px;height:64px;object-fit:cover;border-radius:8px;background:#eee}
-.stbtns{display:flex;flex-direction:column;gap:7px;margin:6px 0 10px}
+.stbtns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0 10px}.stbtns .btn{padding:9px 8px;font-size:14px;line-height:1.3;text-align:left}
 .stbtns .btn{justify-content:flex-start}
 /* preview */
 .pv{background:#d9dee6;border-radius:12px;padding:12px;margin-bottom:10px}
@@ -234,3 +234,8 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 /* ปุ่มสลับแบบบิลซ้ายล่าง: แสดงแบบที่จะสลับไป */
 #nav .modeb{flex:0 0 auto;min-width:76px;max-width:96px;border-right:1px solid var(--line);color:#374151}
 #nav .modeb .mtag{display:inline-block;min-width:26px;padding:1px 6px;border-radius:7px;color:#fff;font-size:14px;font-weight:700;line-height:1.5}
+
+/* v0.1.56 หน้าจัดการบิล + ป๊อปอัพบิล */
+.chips.st1{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-bottom:8px;padding-bottom:2px}.chips.st1::-webkit-scrollbar{display:none}.chips.st1 .chip{flex:0 0 auto}
+.card .age{position:absolute;right:11px;bottom:9px;font-size:12px;font-weight:700;color:var(--mut)}.card .age.old{color:#dc2626}
+.pact{display:flex;gap:6px;margin:2px 0 8px}.pact .btn{flex:1;text-decoration:none;color:inherit;justify-content:center;padding:8px 6px;font-size:14px}
