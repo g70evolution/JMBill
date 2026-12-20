@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 [System.Windows.Forms.Application]::EnableVisualStyles()
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VER = 'v1.8'
+$VER = 'v1.9'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -109,7 +109,8 @@ $on = New-Object Windows.Forms.Label; $on.SetBounds(14, 114, 470, 20); $on.ForeC
 $gb = New-Object Windows.Forms.GroupBox; $gb.Text = 'ตั้งค่าการปริ้น (ใช้กับทุกงาน)'; $gb.SetBounds(14, 138, 676, 158); $gb.Anchor = 'Top,Left'
 function L($t, $x, $y, $w) { $l = New-Object Windows.Forms.Label; $l.Text = $t; $l.SetBounds($x, $y + 3, $w, 22); $gb.Controls.Add($l) }
 function CB($x, $y, $w) { $c = New-Object Windows.Forms.ComboBox; $c.DropDownStyle = 'DropDownList'; $c.SetBounds($x, $y, $w, 24); $gb.Controls.Add($c); return $c }
-L 'เครื่องปริ้น' 12 24 90; $cbP = CB 104 24 556
+L 'เครื่องปริ้น' 12 24 90; $cbP = CB 104 24 260
+L 'เครื่องที่ 2' 374 24 80; $cbP2 = CB 456 24 204   # มี 2 เครื่อง: แบ่งแผ่นของงานเดียวกันปริ้นพร้อมกัน (แผ่นคี่ เครื่อง 1 · แผ่นคู่ เครื่อง 2)
 L 'กระดาษ' 12 56 90; $cbZ = CB 104 56 200
 L 'แนว' 320 56 40; $cbO = CB 362 56 110; [void]$cbO.Items.AddRange(@('แนวตั้ง', 'แนวนอน')); $cbO.SelectedIndex = [int]($S.orient -eq 'L')
 $chC = New-Object Windows.Forms.CheckBox; $chC.Text = 'สี'; $chC.SetBounds(490, 57, 60, 24); $chC.Checked = [bool]$S.color; $gb.Controls.Add($chC)
@@ -152,7 +153,9 @@ $F.add_Resize({ if ($F.WindowState -eq 'Minimized') { $F.Hide(); $tray.ShowBallo
 $F.add_FormClosing({ param($src, $e) if ([Windows.Forms.MessageBox]::Show('ปิดเครื่องปริ้นกลาง? มือถือจะส่งปริ้นไม่ได้จนกว่าจะเปิดใหม่', 'JMBill', 'YesNo') -ne 'Yes') { $e.Cancel = $true } else { $tray.Visible = $false } })
 
 # ---------- เครื่องปริ้น / กระดาษ ----------
-foreach ($p in [Drawing.Printing.PrinterSettings]::InstalledPrinters) { [void]$cbP.Items.Add($p) }
+[void]$cbP2.Items.Add('(ไม่ใช้)')
+foreach ($p in [Drawing.Printing.PrinterSettings]::InstalledPrinters) { [void]$cbP.Items.Add($p); [void]$cbP2.Items.Add($p) }
+$cbP2.SelectedItem = $(if ($S.printer2 -and $cbP2.Items.Contains($S.printer2)) { $S.printer2 } else { '(ไม่ใช้)' })
 $defP = (New-Object Drawing.Printing.PrinterSettings).PrinterName
 $bro = @($cbP.Items | Where-Object { $_ -match 'Brother' })
 $pick = if ($S.printer -and $cbP.Items.Contains($S.printer)) { $S.printer } elseif ($bro.Count) { $bro[0] } else { $defP }
@@ -163,17 +166,20 @@ function Fill-Papers {
   if ($sel -lt 0) { $sel = 0 }; if ($cbZ.Items.Count) { $cbZ.SelectedIndex = $sel }
 }
 if ($pick) { $cbP.SelectedItem = $pick }; Fill-Papers
-$save = { $S.printer = [string]$cbP.SelectedItem; $S.paper = [string]$cbZ.SelectedItem; $S.color = $chC.Checked; $S.quality = $QK[$cbQ.SelectedIndex]; $S.auto = $chA.Checked
+$save = { $S.printer = [string]$cbP.SelectedItem; $S.printer2 = $(if ($cbP2.SelectedIndex -gt 0) { [string]$cbP2.SelectedItem } else { '' }); $S.paper = [string]$cbZ.SelectedItem; $S.color = $chC.Checked; $S.quality = $QK[$cbQ.SelectedIndex]; $S.auto = $chA.Checked
   $S.orient = @('P', 'L')[$cbO.SelectedIndex]; $S.scale = $SK[$cbS.SelectedIndex]; $S.pct = [double]$nuM.Value; Save-Cfg; Set-Idle; if (Get-Command Show-Inline -ErrorAction SilentlyContinue) { Show-Inline } }
-$cbP.add_SelectedIndexChanged({ Fill-Papers; & $save }); foreach ($c in @($cbZ, $cbQ, $cbO, $cbS)) { $c.add_SelectedIndexChanged($save) }; $chC.add_CheckedChanged($save); $chA.add_CheckedChanged($save); $nuM.add_ValueChanged($save)
+$cbP.add_SelectedIndexChanged({ Fill-Papers; & $save }); foreach ($c in @($cbZ, $cbQ, $cbO, $cbS, $cbP2)) { $c.add_SelectedIndexChanged($save) }; $chC.add_CheckedChanged($save); $chA.add_CheckedChanged($save); $nuM.add_ValueChanged($save)
 
 # ---------- เอกสารปริ้น (ทุกแผ่นใช้ค่าตั้งเดียวกัน) ----------
-function New-Doc($imgs, [string]$name) {
+function New-Doc($imgs, [string]$name, [string]$prn) {
+  if (-not $prn) { $prn = $S.printer }
   $doc = New-Object Drawing.Printing.PrintDocument; $doc.DocumentName = $name
-  $doc.PrinterSettings.PrinterName = $S.printer
-  if (-not $doc.PrinterSettings.IsValid) { throw "ไม่พบเครื่องปริ้น $($S.printer)" }
+  $doc.PrinterSettings.PrinterName = $prn
+  if (-not $doc.PrinterSettings.IsValid) { throw "ไม่พบเครื่องปริ้น $prn" }
   $pg = $doc.DefaultPageSettings
-  foreach ($z in $doc.PrinterSettings.PaperSizes) { if ($z.PaperName -eq $S.paper) { $pg.PaperSize = $z; break } }
+  $pz = $null; foreach ($z in $doc.PrinterSettings.PaperSizes) { if ($z.PaperName -eq $S.paper) { $pz = $z; break } }
+  if (-not $pz) { foreach ($z in $doc.PrinterSettings.PaperSizes) { if ($z.PaperName -match '^A6\b') { $pz = $z; break } } }   # เครื่องที่ 2 ชื่อกระดาษอาจต่างกัน
+  if ($pz) { $pg.PaperSize = $pz }
   $pg.Landscape = ($S.orient -eq 'L'); $pg.Color = [bool]$S.color; $pg.Margins = New-Object Drawing.Printing.Margins(0, 0, 0, 0)
   foreach ($r in $doc.PrinterSettings.PrinterResolutions) { if ([string]$r.Kind -eq $S.quality) { $pg.PrinterResolution = $r; break } }
   $st = @{ i = 0; imgs = $imgs }
@@ -195,7 +201,12 @@ function New-Doc($imgs, [string]$name) {
   })
   return $doc
 }
-function Print-Images($imgs, [string]$name) { $doc = New-Doc $imgs $name; $doc.PrintController = New-Object Drawing.Printing.StandardPrintController; try { $doc.Print() } finally { $doc.Dispose() } }
+function Print-Images($imgs, [string]$name) {
+  # มีเครื่องที่ 2 และงานมีหลายแผ่น → แบ่งแผ่นคี่/คู่ ส่งเข้า 2 เครื่องพร้อมกัน (ส่งเข้าคิวเครื่องเร็ว เครื่องปริ้นทำงานขนานกัน)
+  $sets = @(, @{ prn = $S.printer; imgs = @($imgs) })
+  if ($S.printer2 -and @($imgs).Count -gt 1) { $a = @(); $b = @(); for ($i = 0; $i -lt @($imgs).Count; $i++) { if ($i % 2) { $b += $imgs[$i] } else { $a += $imgs[$i] } }; $sets = @(@{ prn = $S.printer; imgs = $a }, @{ prn = $S.printer2; imgs = $b }) }
+  foreach ($x in $sets) { $doc = New-Doc $x.imgs $name $x.prn; $doc.PrintController = New-Object Drawing.Printing.StandardPrintController; try { $doc.Print() } finally { $doc.Dispose() } }
+}
 function To-Image([string]$dataUrl) { $b = [Convert]::FromBase64String(($dataUrl -split ',', 2)[1]); return [Drawing.Image]::FromStream((New-Object IO.MemoryStream(, $b))) }
 function Test-Page {
   $bm = New-Object Drawing.Bitmap(1260, 1776); $g = [Drawing.Graphics]::FromImage($bm); $g.Clear([Drawing.Color]::White)
