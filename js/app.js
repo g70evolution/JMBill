@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.65';
+  const VERSION = 'v0.1.66';
   const NEED_SCRIPT = 'v0.1.65';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -304,35 +304,38 @@
     else { put(m.name, r.name); put(m.sur, r.sur); say('✓ เลขบัตร ' + r.id + (ce ? ' · ค้นลูกค้าเดิมไม่สำเร็จ (' + ce + ')' : ' · ลูกค้าใหม่') + ' ชื่อจากรูป: ' + ((r.name + ' ' + r.sur).trim() || '(อ่านไม่ได้)') + ' · ตรวจและแก้ให้ถูกนะคะ'); }
     refreshReq(root, t, st, list);
   }
-  // ถ่ายบัตรจากกล้องมีกรอบ → ป๊อปอัพ "พบข้อมูลจากบัตร" ให้ตรวจ/แก้ แล้วกด ใช้ข้อมูลนี้ หรือ ถ่ายใหม่
+  // ถ่ายบัตรจากกล้องมีกรอบ → ป๊อปอัพ "ข้อมูลจากบัตร": เลขบัตรที่อ่านได้ · ชื่อ-นามสกุล จากบัตร [ใช้ข้อมูลนี้] · จากประวัติ (ลูกค้าเดิม) [ใช้ข้อมูลนี้] · ถ่ายใหม่
   async function idPop(root, t, st, list, f, data, retake, onDone) {
-    const m = idcardOf(t, f) || {}, lab = id => (t.fields.find(x => x.id === id) || {}).label;
-    const row = (k, label) => m[k] && lab(m[k]) ? '<div class="f"><label>' + esc(label) + '</label><input type="' + (k === 'id' || k === 'tel' ? 'tel' : 'text') + '" data-ik="' + k + '" disabled></div>' : '';
+    const m = idcardOf(t, f) || {};
+    const row = (k, src, label) => '<div class="idrow" data-src="' + k + '"' + (k === 'hist' ? ' hidden' : '') + '><div class="idsrc">' + label + '</div><div class="idin"><input type="text" data-k="name" placeholder="ชื่อ" disabled><input type="text" data-k="sur" placeholder="นามสกุล" disabled>' +
+      '<button class="btn p sm" data-use="' + k + '" disabled>ใช้ข้อมูลนี้</button></div>' + (k === 'hist' ? '<div class="hint idtel"></div>' : '') + '</div>';
     const o = ov('<h3>ข้อมูลจากบัตร <button class="x" data-close>✕</button></h3><img class="idpimg" src="' + data + '"><div class="hint idpst">⏳ กำลังอ่านบัตร… (ครั้งแรกต้องโหลดตัวอ่าน อาจใช้เวลาสักครู่)</div>' +
-      row('id', 'เลขบัตร') + row('name', 'ชื่อ') + row('sur', 'นามสกุล') + '<div class="f" hidden id="idptel">' + row('tel', 'เบอร์โทร (จากข้อมูลเดิม)').replace(/^<div class="f">|<\/div>$/g, '') + '</div>' +
-      '<div class="row" style="margin-top:6px"><button class="btn" id="idre">📷 ถ่ายใหม่</button><button class="btn p" id="idok" disabled>✓ ใช้ข้อมูลนี้</button></div>');
-    const q = s => o.querySelector(s), st1 = s => { q('.idpst').textContent = s; (st.ids = st.ids || {})[f.id] = s; const el = root.querySelector('#ids_' + f.id); if (el) el.textContent = s; };
-    const inp = k => q('[data-ik="' + k + '"]'), set = (k, v) => { const i = inp(k); if (i && v) i.value = v; };
-    let cid = '', done = false;
-    const ready = () => { done = true; o.querySelectorAll('[data-ik]').forEach(i => i.disabled = false); q('#idok').disabled = false; };
+      '<div class="f"><label>เลขบัตรที่อ่านได้</label><input type="tel" id="idno" disabled></div>' + row('card', '', '🪪 จากบัตร') + row('hist', '', '📁 จากประวัติ') +
+      '<details class="idraw"><summary>ข้อความที่อ่านได้จากรูป</summary><pre></pre></details><button class="btn" id="idre" style="width:100%;margin-top:8px">📷 ถ่ายใหม่</button>');
+    const q = s => o.querySelector(s), R2 = k => q('.idrow[data-src="' + k + '"]'), iv = (k, n) => R2(k).querySelector('[data-k="' + n + '"]');
+    const st1 = s => { q('.idpst').textContent = s; (st.ids = st.ids || {})[f.id] = s; const el = root.querySelector('#ids_' + f.id); if (el) el.textContent = s; };
+    let hist = null;
+    const ready = () => o.querySelectorAll('input,[data-use]').forEach(i => i.disabled = false);
+    const put = (fid, val) => { if (!fid || !val) return; st.v[fid] = val; (st.auto = st.auto || {})[fid] = val; const tf = t.fields.find(x => x.id === fid); if (tf && root.querySelector('[data-f="' + fid + '"]')) rerenderField(root, t, st, list.indexOf(tf) >= 0 ? list : [tf], tf); };
     q('#idre').onclick = () => { const a = st.img[f.id] || [], i = a.findIndex(x => x.data === data); if (i >= 0) a.splice(i, 1); close(o); rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); retake(); };
-    q('#idok').onclick = () => {
-      st.auto = st.auto || {};
-      ['id', 'name', 'sur', 'tel'].forEach(k => { const i = inp(k), fid = m[k]; if (!i || !fid || !i.value.trim() || (k === 'tel' && q('#idptel').hidden)) return; st.v[fid] = i.value.trim(); st.auto[fid] = st.v[fid]; const tf = t.fields.find(x => x.id === fid); if (tf && root.querySelector('[data-f="' + fid + '"]')) rerenderField(root, t, st, list.indexOf(tf) >= 0 ? list : [tf], tf); });
-      if (cid && custById(cid)) custPick(root, t, st, cid, false);
-      close(o); refreshReq(root, t, st, list); toast('ใส่ข้อมูลจากบัตรแล้ว'); if (onDone) onDone();
-    };
-    if (!window.IdCard) { st1('ตัวอ่านบัตรยังไม่พร้อม · กรอกเองได้'); ready(); return; }
+    o.querySelectorAll('[data-use]').forEach(b => b.onclick = () => {
+      const k = b.dataset.use; put(m.id, q('#idno').value.replace(/\D/g, '')); put(m.name, iv(k, 'name').value.trim()); put(m.sur, iv(k, 'sur').value.trim());
+      if (k === 'hist' && hist) { put(m.tel, hist.tel); if (hist.cid && custById(hist.cid)) custPick(root, t, st, hist.cid, false); }
+      close(o); refreshReq(root, t, st, list); toast('ใส่ข้อมูล' + (k === 'hist' ? 'จากประวัติ' : 'จากบัตร') + 'แล้ว'); if (onDone) onDone();
+    });
+    if (!window.IdCard) { st1('ตัวอ่านบัตรยังไม่พร้อม · พิมพ์เองในช่องได้'); ready(); return; }
     let r; try { r = await window.IdCard.read(data, p => { if (/load/i.test(p.status) && p.progress != null) st1('⏳ กำลังโหลดตัวอ่านบัตร ' + Math.round(p.progress * 100) + '%'); }); }
     catch (e) { st1('อ่านบัตรไม่สำเร็จ: ' + e.message + ' · พิมพ์เองในช่องได้ หรือถ่ายใหม่'); ready(); return; }
     if (!o.parentNode) return;
-    set('id', r.id); set('name', r.name); set('sur', r.sur);
-    if (!r.id) { st1('⚠ อ่านเลขบัตรไม่ได้ ลองถ่ายใหม่ให้ชัด ตรง ไม่สะท้อนแสง · หรือพิมพ์เอง'); ready(); return; }
-    st1('✓ พบเลขบัตร · กำลังค้นลูกค้าเดิม…');
+    q('.idraw pre').textContent = (r.raw || '').trim() || '(อ่านไม่ได้เลย)';
+    q('#idno').value = r.id || ''; iv('card', 'name').value = r.name || ''; iv('card', 'sur').value = r.sur || '';
+    const nm = r.name ? '' : ' · อ่านชื่อจากบัตรไม่ได้ พิมพ์เองได้ (กด "ข้อความที่อ่านได้จากรูป" เพื่อดูว่าอ่านได้อะไร)';
+    if (!r.id) { st1('⚠ อ่านเลขบัตรไม่ได้ ลองถ่ายใหม่ให้ชัด ตรง ไม่สะท้อนแสง · หรือพิมพ์เอง' + nm); ready(); return; }
+    st1('✓ พบเลขบัตร · กำลังค้นประวัติลูกค้า…');
     let c = null, ce = ''; try { c = await API.call('cust', { idc: r.id }); } catch (e) { ce = e.message; }
     if (!o.parentNode) return;
-    if (c && (c.name || c.sur)) { set('name', c.name); set('sur', c.sur); if (c.tel && inp('tel')) { set('tel', c.tel); q('#idptel').hidden = false; } cid = c.cid || ''; st1('✓ ลูกค้าเดิม ' + (c.cid || '') + ' · ใช้ชื่อจากข้อมูลเดิม'); }
-    else st1(ce ? '✓ พบเลขบัตร · ค้นลูกค้าเดิมไม่สำเร็จ (' + ce + ') · ชื่อจากรูป ตรวจให้ถูกนะคะ' : '✓ ลูกค้าใหม่ · ชื่อจากรูป ตรวจและแก้ให้ถูกนะคะ');
+    if (c && (c.name || c.sur)) { hist = c; R2('hist').hidden = false; R2('hist').querySelector('.idsrc').textContent = '📁 จากประวัติ ลูกค้าเดิม ' + (c.cid || ''); iv('hist', 'name').value = c.name || ''; iv('hist', 'sur').value = c.sur || ''; R2('hist').querySelector('.idtel').textContent = c.tel ? 'เบอร์ ' + c.tel + ' (ใส่ให้ด้วยเมื่อกดใช้ข้อมูลนี้)' : ''; st1('✓ พบเลขบัตร · เป็นลูกค้าเดิม เลือกได้ว่าจะใช้ชื่อจากบัตรหรือจากประวัติ' + nm); }
+    else st1((ce ? '✓ พบเลขบัตร · ค้นประวัติไม่สำเร็จ (' + ce + ')' : '✓ พบเลขบัตร · ลูกค้าใหม่ ไม่มีประวัติ') + nm);
     ready();
   }
   // บันทึกบิลที่มีแผ่น "ปริ้นเฉพาะเมื่อมีรูปบัตร" แต่ยังไม่มีรูป → ถาม: ถ่ายรูปบัตร / ใช้รูปเก่าของลูกค้า / ไม่ปริ้นรูปบัตร

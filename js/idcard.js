@@ -18,15 +18,17 @@
     const out = { id: '', pre: '', name: '', sur: '', raw: text };
     const t = String(text || '').replace(/\r/g, '');
     out.id = findId(t);
-    // ชื่อไทย: บรรทัดหลัง "ชื่อตัวและชื่อสกุล" หรือบรรทัดที่ขึ้นต้นด้วยคำนำหน้า
-    const lines = t.split('\n').map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
-    let ln = lines.find(s => /ชื่อตัว/.test(s)) || '';
-    ln = ln.replace(/.*?ชื่อ\s*สกุล/, '').replace(/.*?ชื่อตัว\S*/, '').trim();
-    if (!ln || !PRE.some(p => ln.indexOf(p) >= 0)) ln = lines.find(s => PRE.some(p => new RegExp('(^|\\s)' + p.replace(/\./g, '\\.') + '\\s*[ก-๙]').test(s))) || ln;
+    // ชื่อไทย: บรรทัด "ชื่อตัวและชื่อสกุล ..." (เทียบแบบไม่สนสระบน/วรรณยุกต์ เผื่อตัวอ่านตกหล่น) → บรรทัดที่มีคำนำหน้า → บรรทัดก่อน "Name"
+    const lines = t.split('\n').map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean), bare = s => s.replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g, '');
+    const M = '[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]*', LBL = new RegExp('^.*?(ช' + M + 'อ' + M + '\\s*ส' + M + 'ก' + M + 'ล' + M + '|ช' + M + 'อ' + M + 'ต' + M + 'ว' + M + '\\S*)');
+    const hasPre = s => PRE.some(p => new RegExp('(^|\\s)' + p.replace(/\./g, '\\.') + '\\s*[ก-๙]').test(s));
+    let ln = (lines.find(s => /ชอตว|ชอสกล/.test(bare(s).replace(/\s/g, ''))) || '').replace(LBL, '').trim();
+    if (!ln || !PRE.some(p => ln.indexOf(p) >= 0)) ln = lines.find(hasPre) || ln;
+    if (!ln) { const i = lines.findIndex(s => /^(name|mr|mrs|miss)\b/i.test(s)); if (i > 0) ln = lines[i - 1].replace(LBL, '').trim(); }
     const p = PRE.find(p => ln.indexOf(p) >= 0);
     if (p) { out.pre = p; ln = ln.slice(ln.indexOf(p) + p.length); }
     const ws = ln.replace(/[^ก-๙\s]/g, ' ').split(/\s+/).filter(w => w.length > 1);
-    if (ws.length) { out.name = ws[0]; out.sur = ws.slice(1).join(' '); }
+    if (ws.length) { out.name = ws[0]; out.sur = ws[1] || ''; }   // นามสกุลไทยเป็นคำเดียว · คำต่อท้ายมักเป็นเศษที่อ่านผิด
     return out;
   }
   let worker = null, wnum = null;
