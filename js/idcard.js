@@ -21,12 +21,16 @@
     // ชื่อไทย: บรรทัด "ชื่อตัวและชื่อสกุล ..." (เทียบแบบไม่สนสระบน/วรรณยุกต์ เผื่อตัวอ่านตกหล่น) → บรรทัดที่มีคำนำหน้า → บรรทัดก่อน "Name"
     const lines = t.split('\n').map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean), bare = s => s.replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g, '');
     const M = '[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]*', LBL = new RegExp('^.*?(ช' + M + 'อ' + M + '\\s*ส' + M + 'ก' + M + 'ล' + M + '|ช' + M + 'อ' + M + 'ต' + M + 'ว' + M + '\\S*)');
-    const hasPre = s => PRE.some(p => new RegExp('(^|\\s)' + p.replace(/\./g, '\\.') + '\\s*[ก-๙]').test(s));
+    // คำนำหน้าแบบยอมให้มีสระบน/วรรณยุกต์แทรก (ตัวอ่านมักอ่าน "นาย" เป็น "นําย")
+    const preRe = p => new RegExp('(^|\\s|[^ก-๙])(' + p.split('').map(c => c === '.' ? '\\.' : c + M).join('') + ')\\s*(?=[ก-๙])');
+    const findPre = s => { for (const p of PRE) { const m = preRe(p).exec(s); if (m) return { p, i: m.index + m[1].length, n: m[2].length }; } return null; };
+    const hasPre = s => !!findPre(s);
     let ln = (lines.find(s => /ชอตว|ชอสกล/.test(bare(s).replace(/\s/g, ''))) || '').replace(LBL, '').trim();
-    if (!ln || !PRE.some(p => ln.indexOf(p) >= 0)) ln = lines.find(hasPre) || ln;
+    if (!ln || !hasPre(ln)) ln = lines.find(hasPre) || ln;
     if (!ln) { const i = lines.findIndex(s => /^(name|mr|mrs|miss)\b/i.test(s)); if (i > 0) ln = lines[i - 1].replace(LBL, '').trim(); }
-    const p = PRE.find(p => ln.indexOf(p) >= 0);
-    if (p) { out.pre = p; ln = ln.slice(ln.indexOf(p) + p.length); }
+    const fp = findPre(ln);
+    if (fp) { out.pre = fp.p; ln = ln.slice(fp.i + fp.n); }
+    ln = ln.replace(/\u0E4D\u0E32/g, '\u0E33');   // "ํา" ที่ตัวอ่านแยก → "ำ"
     const ws = ln.replace(/[^ก-๙\s]/g, ' ').split(/\s+/).filter(w => w.length > 1);
     if (ws.length) { out.name = ws[0]; out.sur = ws[1] || ''; }   // นามสกุลไทยเป็นคำเดียว · คำต่อท้ายมักเป็นเศษที่อ่านผิด
     return out;
