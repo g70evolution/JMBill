@@ -112,7 +112,8 @@
     printStat: d => { const D = db(), j = (D.pq || []).find(x => x.id === d.id); return j ? { st: j.st, note: j.note || '', seen: D.pqSeen ? Math.round((Date.now() - D.pqSeen) / 1000) : -1 } : null; },
     printCancel: d => { const D = db(), j = (D.pq || []).find(x => x.id === d.id); if (!j || j.st !== 'รอ') return j ? j.st : ''; j.st = 'ยกเลิก'; j.imgs = []; put(D); return 'ยกเลิก'; },
     printPoll: d => { const D = db(); D.pqSeen = Date.now(); const q = D.pq || [], jobs = d && d.take === false ? [] : q.filter(x => x.st === 'รอ').slice(0, 2); jobs.forEach(x => { x.st = 'กำลังปริ้น'; x.pick = new Date().toISOString(); }); put(D); return { jobs: jobs.map(x => Object.assign({}, x)), done: q.filter(x => x.st !== 'รอ' && jobs.indexOf(x) < 0).slice(-15).reverse().map(x => ({ id: x.id, bno: x.bno, by: x.by, names: x.names, st: x.st, at: x.pat })) }; },
-    printDone: d => { const D = db(), j = (D.pq || []).find(x => x.id === d.id); if (!j) return false; j.st = d.ok ? 'ปริ้นแล้ว' : 'ผิดพลาด'; j.note = d.err || ''; j.pat = new Date().toISOString(); if (d.ok) j.imgs = []; put(D); return true; },
+    printDone: d => { const D = db(), j = (D.pq || []).find(x => x.id === d.id); if (!j) return false; j.st = d.ok ? 'ปริ้นแล้ว' : 'ผิดพลาด'; j.note = d.err || ''; j.pat = new Date().toISOString(); put(D); return true; },
+    printImgs: d => { const j = (db().pq || []).find(x => x.id === d.id); return j ? j.imgs || [] : []; },
     files: d => { const D = db(); return (d.ids || []).map(id => ({ id, data: D.files[id] })); }
   };
 

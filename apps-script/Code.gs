@@ -19,14 +19,14 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.75';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.76';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
 const CHUNK = 40000;
 
 /* ---------------- entry ---------------- */
-const STATION_ACTS = ['printPoll', 'printDone'];   // + คิวปริ้น: รหัส|เวลาส่ง|ผู้ส่ง|เลขบิล|แผ่น|ไฟล์|สถานะ(รอ/กำลังปริ้น/ปริ้นแล้ว/ผิดพลาด/ยกเลิก)|เวลาปริ้น|หมายเหตุ|กดส่ง(ms)|รับงาน
+const STATION_ACTS = ['printPoll', 'printDone', 'printImgs'];   // + คิวปริ้น: รหัส|เวลาส่ง|ผู้ส่ง|เลขบิล|แผ่น|ไฟล์|สถานะ(รอ/กำลังปริ้น/ปริ้นแล้ว/ผิดพลาด/ยกเลิก)|เวลาปริ้น|หมายเหตุ|กดส่ง(ms)|รับงาน
 function doGet() { return out_({ ok: true, app: 'JMBill' }); }
 function doPost(e) {
   try {
@@ -448,6 +448,7 @@ const API = {
     return { id, seen: stSeen_() };
   }),
   printStat: d => { const r = pqFind_(d.id); return r ? { st: s_(r.v[6]), note: s_(r.v[8]), seen: stSeen_() } : null; },
+  printImgs: d => { const r = pqFind_(d.id); if (!r) return []; return s_(r.v[5]).split(' ').filter(Boolean).map(fid => { try { return 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes()); } catch (e) { return ''; } }).filter(Boolean); },   // รูปของงานเก่า (เก็บ 3 วัน)
   printCancel: d => lock_(() => { const r = pqFind_(d.id); if (!r || s_(r.v[6]) !== 'รอ') return r ? s_(r.v[6]) : ''; r.sh.getRange(r.row, 7, 1, 3).setValues([['ยกเลิก', new Date(), s_(d.why) || 'มือถือยกเลิก (ไม่พบเครื่องปริ้นกลาง)']]); s_(r.v[5]).split(' ').filter(Boolean).forEach(fid => { try { DriveApp.getFileById(fid).setTrashed(true); } catch (e) {} }); return 'ยกเลิก'; }),
   printPoll: d => lock_(() => {   // คิวที่รอ เรียงเก่าก่อน ทีละไม่เกิน 2 งาน พร้อมรูป → ตั้งเป็น กำลังปริ้น (มือถือจะไม่ยกเลิกแล้ว)
     CacheService.getScriptCache().put('st.seen', String(Date.now()), 21600);
@@ -463,7 +464,11 @@ const API = {
   printDone: d => lock_(() => {
     const r = pqFind_(d.id); if (!r) return false;
     r.sh.getRange(r.row, 7, 1, 3).setValues([[d.ok ? 'ปริ้นแล้ว' : 'ผิดพลาด', new Date(), s_(d.err)]]);
-    if (d.ok) s_(r.v[5]).split(' ').filter(Boolean).forEach(fid => { try { DriveApp.getFileById(fid).setTrashed(true); } catch (e) {} });
+    // เก็บรูปไว้ 3 วัน (ให้เครื่องกลางดูตัวอย่าง/ปริ้นซ้ำได้) แล้วค่อยย้ายลงถังขยะ ทีละไม่เกิน 20 งาน
+    const v = r.sh.getDataRange().getValues(), old = Date.now() - 3 * 864e5; let n = 0;
+    for (let i = 1; i < v.length && n < 20; i++) if (s_(v[i][5]) && s_(v[i][6]) !== 'รอ' && v[i][1] instanceof Date && v[i][1].getTime() < old) {
+      s_(v[i][5]).split(' ').filter(Boolean).forEach(fid => { try { DriveApp.getFileById(fid).setTrashed(true); } catch (e) {} }); r.sh.getRange(i + 1, 6).setValue(''); n++;
+    }
     return true;
   }),
   files: d => (d.ids || []).slice(0, 12).map(id => {
