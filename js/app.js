@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.61';
+  const VERSION = 'v0.1.62';
   const NEED_SCRIPT = 'v0.1.54';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -244,7 +244,7 @@
         if (inp) inp.oninput = () => { if (f.type === 'select' && inp.value) box.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); readField(box, f, st); refreshReq(root, t, st, list); };
       } else if (f.type === 'image') {
         const cam = box.querySelector('.idcam');
-        if (cam) cam.onclick = e => { e.preventDefault(); e.stopPropagation(); const fi = box.querySelector('input[capture]'); cardCam(async d => { (st.img[f.id] = st.img[f.id] || []).push({ data: d }); rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); readIdCard(root, t, st, list, f, d); }, why => { const o2 = ov('<h3>เปิดกล้องในแอปไม่ได้</h3><div class="hint">' + esc(why) + '</div><button class="btn p" id="fbc" style="width:100%;margin-top:10px">📷 ใช้กล้องปกติของเครื่อง</button>'); o2.querySelector('#fbc').onclick = () => { close(o2); if (fi) fi.click(); }; }, () => { const g = box.querySelector('input[type=file]:not([capture])'); if (g) g.click(); }); };
+        if (cam) cam.onclick = e => { e.preventDefault(); e.stopPropagation(); const fi = box.querySelector('input[capture]'); cardCam(async d => { (st.img[f.id] = st.img[f.id] || []).push({ data: d }); rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); idPop(root, t, st, list, f, d, () => { const c2 = root.querySelector('[data-f="' + f.id + '"] .idcam'); if (c2) c2.click(); }); }, why => { const o2 = ov('<h3>เปิดกล้องในแอปไม่ได้</h3><div class="hint">' + esc(why) + '</div><button class="btn p" id="fbc" style="width:100%;margin-top:10px">📷 ใช้กล้องปกติของเครื่อง</button>'); o2.querySelector('#fbc').onclick = () => { close(o2); if (fi) fi.click(); }; }, () => { const g = box.querySelector('input[type=file]:not([capture])'); if (g) g.click(); }); };
         box.querySelectorAll('input[type=file]').forEach(fi => fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { const d = await shrink(file); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); if (idcardOf(t, f) && files.length) readIdCard(root, t, st, list, f, st.img[f.id][st.img[f.id].length - 1].data); });
         box.querySelectorAll('.pic .x').forEach(x => x.onclick = e => { e.preventDefault(); const i = +x.parentNode.dataset.i; st.img[f.id].splice(i, 1); rerenderField(root, t, st, list, f); });
       } else if (f.type === 'passcode') {
@@ -303,6 +303,37 @@
     if (c && (c.name || c.sur)) { put(m.name, c.name); put(m.sur, c.sur); put(m.tel, c.tel); if (c.cid && custById(c.cid)) custPick(root, t, st, c.cid, false); say('✓ เลขบัตร ' + r.id + ' · ลูกค้าเดิม ' + (c.cid || '') + ' ' + c.name + ' ' + c.sur + ' (ใช้ชื่อจากข้อมูลเดิม)'); }
     else { put(m.name, r.name); put(m.sur, r.sur); say('✓ เลขบัตร ' + r.id + (ce ? ' · ค้นลูกค้าเดิมไม่สำเร็จ (' + ce + ')' : ' · ลูกค้าใหม่') + ' ชื่อจากรูป: ' + ((r.name + ' ' + r.sur).trim() || '(อ่านไม่ได้)') + ' · ตรวจและแก้ให้ถูกนะคะ'); }
     refreshReq(root, t, st, list);
+  }
+  // ถ่ายบัตรจากกล้องมีกรอบ → ป๊อปอัพ "พบข้อมูลจากบัตร" ให้ตรวจ/แก้ แล้วกด ใช้ข้อมูลนี้ หรือ ถ่ายใหม่
+  async function idPop(root, t, st, list, f, data, retake) {
+    const m = idcardOf(t, f) || {}, lab = id => (t.fields.find(x => x.id === id) || {}).label;
+    const row = (k, label) => m[k] && lab(m[k]) ? '<div class="f"><label>' + esc(label) + '</label><input type="' + (k === 'id' || k === 'tel' ? 'tel' : 'text') + '" data-ik="' + k + '" disabled></div>' : '';
+    const o = ov('<h3>ข้อมูลจากบัตร <button class="x" data-close>✕</button></h3><img class="idpimg" src="' + data + '"><div class="hint idpst">⏳ กำลังอ่านบัตร… (ครั้งแรกต้องโหลดตัวอ่าน อาจใช้เวลาสักครู่)</div>' +
+      row('id', 'เลขบัตร') + row('name', 'ชื่อ') + row('sur', 'นามสกุล') + '<div class="f" hidden id="idptel">' + row('tel', 'เบอร์โทร (จากข้อมูลเดิม)').replace(/^<div class="f">|<\/div>$/g, '') + '</div>' +
+      '<div class="row" style="margin-top:6px"><button class="btn" id="idre">📷 ถ่ายใหม่</button><button class="btn p" id="idok" disabled>✓ ใช้ข้อมูลนี้</button></div>');
+    const q = s => o.querySelector(s), st1 = s => { q('.idpst').textContent = s; (st.ids = st.ids || {})[f.id] = s; const el = root.querySelector('#ids_' + f.id); if (el) el.textContent = s; };
+    const inp = k => q('[data-ik="' + k + '"]'), set = (k, v) => { const i = inp(k); if (i && v) i.value = v; };
+    let cid = '', done = false;
+    const ready = () => { done = true; o.querySelectorAll('[data-ik]').forEach(i => i.disabled = false); q('#idok').disabled = false; };
+    q('#idre').onclick = () => { const a = st.img[f.id] || [], i = a.findIndex(x => x.data === data); if (i >= 0) a.splice(i, 1); close(o); rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); retake(); };
+    q('#idok').onclick = () => {
+      st.auto = st.auto || {};
+      ['id', 'name', 'sur', 'tel'].forEach(k => { const i = inp(k), fid = m[k]; if (!i || !fid || !i.value.trim() || (k === 'tel' && q('#idptel').hidden)) return; st.v[fid] = i.value.trim(); st.auto[fid] = st.v[fid]; const tf = t.fields.find(x => x.id === fid); if (tf && root.querySelector('[data-f="' + fid + '"]')) rerenderField(root, t, st, list.indexOf(tf) >= 0 ? list : [tf], tf); });
+      if (cid && custById(cid)) custPick(root, t, st, cid, false);
+      close(o); refreshReq(root, t, st, list); toast('ใส่ข้อมูลจากบัตรแล้ว');
+    };
+    if (!window.IdCard) { st1('ตัวอ่านบัตรยังไม่พร้อม · กรอกเองได้'); ready(); return; }
+    let r; try { r = await window.IdCard.read(data, p => { if (/load/i.test(p.status) && p.progress != null) st1('⏳ กำลังโหลดตัวอ่านบัตร ' + Math.round(p.progress * 100) + '%'); }); }
+    catch (e) { st1('อ่านบัตรไม่สำเร็จ: ' + e.message + ' · พิมพ์เองในช่องได้ หรือถ่ายใหม่'); ready(); return; }
+    if (!o.parentNode) return;
+    set('id', r.id); set('name', r.name); set('sur', r.sur);
+    if (!r.id) { st1('⚠ อ่านเลขบัตรไม่ได้ ลองถ่ายใหม่ให้ชัด ตรง ไม่สะท้อนแสง · หรือพิมพ์เอง'); ready(); return; }
+    st1('✓ พบเลขบัตร · กำลังค้นลูกค้าเดิม…');
+    let c = null, ce = ''; try { c = await API.call('cust', { idc: r.id }); } catch (e) { ce = e.message; }
+    if (!o.parentNode) return;
+    if (c && (c.name || c.sur)) { set('name', c.name); set('sur', c.sur); if (c.tel && inp('tel')) { set('tel', c.tel); q('#idptel').hidden = false; } cid = c.cid || ''; st1('✓ ลูกค้าเดิม ' + (c.cid || '') + ' · ใช้ชื่อจากข้อมูลเดิม'); }
+    else st1(ce ? '✓ พบเลขบัตร · ค้นลูกค้าเดิมไม่สำเร็จ (' + ce + ') · ชื่อจากรูป ตรวจให้ถูกนะคะ' : '✓ ลูกค้าใหม่ · ชื่อจากรูป ตรวจและแก้ให้ถูกนะคะ');
+    ready();
   }
   // ===== ลูกค้าจำนำเดิม + ราคาแนะนำ (แม่แบบที่ส่งไปแอปจำนำ) =====
   // หาช่องจาก sync.map ของแม่แบบ เช่น 'ชื่อ': '{ชื่อ}', 'ยี่ห้อ': '{ยี่ห้อ-รุ่น|ยี่ห้อ}' → ใช้กับแม่แบบเดิมที่ติดตั้งแล้วได้เลยไม่ต้องตั้งค่าเพิ่ม

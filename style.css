@@ -252,3 +252,5 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 .cc-gal{justify-self:start;background:#374151;color:#fff;border:0;border-radius:10px;padding:10px 14px;font:inherit;font-size:15px}
 .cc-sh{width:76px;height:76px;border-radius:50%;background:#fff;border:6px solid #9ca3af;padding:0}
 @media (min-aspect-ratio:1/1){.cc-fr{width:auto;height:60vh;left:50%;transform:translate(-50%,-50%)}.cc-hint{top:calc(20vh - 40px)}}
+.idpimg{display:block;width:100%;max-width:420px;margin:0 auto 8px;border-radius:10px;border:1px solid var(--line)}
+.idpst{margin-bottom:8px}

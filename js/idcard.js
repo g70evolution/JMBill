@@ -7,7 +7,11 @@
   // เลขบัตร: เลข 13 หลักที่หลักตรวจสอบถูก · ดูทีละบรรทัด เลขพอดี 13 หลักก่อน แล้วค่อยหาในบรรทัดที่ยาวกว่า (ไม่ต่อข้ามบรรทัด กันเลขมั่ว)
   function findId(text) {
     const th = s => s.replace(/[๐-๙]/g, c => '๐๑๒๓๔๕๖๗๘๙'.indexOf(c)), lines = th(String(text || '')).split('\n').map(l => l.replace(/[Oo]/g, '0').replace(/[^\d]/g, '')).filter(d => d.length >= 13);
-    return lines.find(d => d.length === 13 && okId(d)) || (() => { for (const d of lines) for (let i = 0; i + 13 <= d.length; i++) if (okId(d.slice(i, i + 13))) return d.slice(i, i + 13); return ''; })();
+    // บัตรพิมพ์เป็นกลุ่ม 1 4 5 2 1 หลัก (เช่น 1 1037 01234 56 3) → หาแบบมีเว้นวรรคก่อน กันตัวหนังสือหน้าเลขที่ถูกอ่านเป็นตัวเลข
+    const raw = th(String(text || '')).replace(/[Oo]/g, '0'), g = /(?:^|[^\d])(\d)[ -]{1,3}(\d{4})[ -]{1,3}(\d{5})[ -]{1,3}(\d{2})[ -]{1,3}(\d)(?![\d])/g;
+    for (let mm; (mm = g.exec(raw));) { const d = mm.slice(1, 6).join(''); if (okId(d)) return d; }
+    // ไม่พบแบบกลุ่ม: บรรทัดที่ยาวกว่า 13 หลัก ไล่จากท้ายบรรทัด (ตัวหนังสือที่อ่านผิดเป็นเลขมักอยู่หน้าเลขบัตร)
+    return lines.find(d => d.length === 13 && okId(d)) || (() => { for (const d of lines) for (let i = d.length - 13; i >= 0; i--) if (okId(d.slice(i, i + 13))) return d.slice(i, i + 13); return ''; })();
   }
   // แยกข้อความจากบัตร → { id, pre, name, sur }
   function parse(text) {
