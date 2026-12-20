@@ -8,7 +8,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v2.1'
+$VER = 'v2.2'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -154,11 +154,45 @@ $btX = New-Object Windows.Forms.Button; $btX.Text = '⛔ ยกเลิกง�
 $btU = New-Object Windows.Forms.Button; $btU.Text = '✕ ไม่เลือก'; $btU.SetBounds(402, 486, 110, 30); $btU.Enabled = $false
 $btO = New-Object Windows.Forms.Button; $btO.Text = '📂 ไฟล์ที่ปริ้น'; $btO.SetBounds(560, 486, 130, 30)
 $F.Controls.AddRange(@($btX, $btU, $btO))
+# หัวโปรแกรมด้านขวา: ติ๊กซ่อนข้างนาฬิกา + อัปเดตเวอร์ชันใหม่
+$chH = New-Object Windows.Forms.CheckBox; $chH.Text = 'ย่อแล้วซ่อนข้างนาฬิกา'; $chH.SetBounds(560, 12, 190, 22); $chH.Anchor = 'Top,Right'; $chH.ForeColor = [Drawing.Color]::White; $chH.BackColor = [Drawing.Color]::Transparent; $chH.Font = New-Object Drawing.Font('Tahoma', 9.5); $chH.Checked = [bool]$S.hide
+$chH.add_CheckedChanged({ $S.hide = $chH.Checked; Save-Cfg })
+$lkD = New-Object Windows.Forms.LinkLabel; $lkD.Text = 'ดาวน์โหลดโปรแกรม'; $lkD.SetBounds(756, 14, 130, 20); $lkD.Anchor = 'Top,Right'; $lkD.LinkColor = [Drawing.Color]::White; $lkD.ActiveLinkColor = [Drawing.Color]::Yellow; $lkD.BackColor = [Drawing.Color]::Transparent; $lkD.Font = New-Object Drawing.Font('Tahoma', 9.5, [Drawing.FontStyle]::Underline)
+$btUp = New-Object Windows.Forms.Button; $btUp.SetBounds(892, 8, 180, 30); $btUp.Anchor = 'Top,Right'; $btUp.BackColor = [Drawing.Color]::FromArgb(254, 240, 138); $btUp.Font = New-Object Drawing.Font('Tahoma', 9.5, [Drawing.FontStyle]::Bold); $btUp.Text = "✓ ล่าสุดแล้ว ($VER)"; $btUp.Enabled = $false
+$hdr.Controls.AddRange(@($chH, $lkD, $btUp))
+$RAW = 'https://raw.githubusercontent.com/g70evolution/JMBill/main/station/'; $script:newVer = ''
+function Ver-Num([string]$v) { try { return [version](($v -replace '^v', '') + '.0') } catch { return [version]'0.0' } }
+function Check-Update {   # อ่านเลขเวอร์ชันล่าสุดจากไฟล์ใน GitHub (ไม่ค้างหน้าจอ)
+  $wcU = New-Object Net.WebClient; $wcU.Encoding = [Text.Encoding]::UTF8
+  $wcU.add_DownloadStringCompleted({ param($src, $ev)
+    if ($ev.Error) { return }
+    if ($ev.Result -match "\`$VER = '([^']+)'") { $nv = $Matches[1]
+      if ((Ver-Num $nv) -gt (Ver-Num $VER)) { $script:newVer = $nv; $btUp.Text = "⬆ อัปเดตเป็น $nv"; $btUp.Enabled = $true; $tray.ShowBalloonTip(4000, 'JMBill', "มีโปรแกรมเวอร์ชันใหม่ $nv กดปุ่มอัปเดตที่หัวโปรแกรม", 'Info') }
+      else { $btUp.Text = "✓ ล่าสุดแล้ว ($VER)"; $btUp.Enabled = $false } }
+  })
+  $wcU.DownloadStringAsync([Uri]($RAW + 'JMBill-Print.ps1?t=' + [DateTimeOffset]::Now.ToUnixTimeSeconds()))
+}
+$lkD.add_LinkClicked({ $v = $(if ($script:newVer) { $script:newVer } else { $VER }); Start-Process ($RAW + "JMBill-Print-$v.zip") })
+$btUp.add_Click({   # โหลดไฟล์ใหม่ทับในโฟลเดอร์เดิม แล้วเปิดโปรแกรมใหม่เอง
+  if ($script:busy) { [Windows.Forms.MessageBox]::Show('กำลังปริ้นอยู่ รอสักครู่แล้วกดอีกครั้ง', 'JMBill') | Out-Null; return }
+  if ([Windows.Forms.MessageBox]::Show("อัปเดตเป็น $($script:newVer) แล้วเปิดโปรแกรมใหม่?", 'JMBill', 'YesNo') -ne 'Yes') { return }
+  try {
+    $tm.Stop(); $btUp.Text = 'กำลังโหลด…'; $btUp.Enabled = $false; [Windows.Forms.Application]::DoEvents()
+    $wcD = New-Object Net.WebClient; $t = [DateTimeOffset]::Now.ToUnixTimeSeconds()
+    $fs = @('JMBill-Print.ps1', 'JMBill-Print.vbs', 'JMBill-Print.bat', 'JMBill-Print-debug.bat')
+    foreach ($fn in $fs) { $wcD.DownloadFile($RAW + $fn + '?t=' + $t, (Join-Path $PSScriptRoot ($fn + '.new'))) }
+    foreach ($fn in $fs) { Move-Item -Force (Join-Path $PSScriptRoot ($fn + '.new')) (Join-Path $PSScriptRoot $fn) }
+    $tray.Visible = $false; $mtx.ReleaseMutex(); $mtx.Dispose()
+    Start-Process wscript.exe ('"' + (Join-Path $PSScriptRoot 'JMBill-Print.vbs') + '"')
+    [Environment]::Exit(0)
+  } catch { $btUp.Text = "⬆ อัปเดตเป็น $($script:newVer)"; $btUp.Enabled = $true; $tm.Start(); & $errBox "อัปเดตไม่ได้: $($_.Exception.Message)" }
+})
+$tmU = New-Object Windows.Forms.Timer; $tmU.Interval = 1800000; $tmU.add_Tick({ Check-Update })   # เช็กทุก 30 นาที
 $btU.add_Click({ $lv.SelectedItems.Clear() })
 $btO.add_Click({ if (-not (Test-Path $HIST_DIR)) { New-Item -ItemType Directory -Path $HIST_DIR | Out-Null }; Start-Process explorer.exe $HIST_DIR })
 $tray = New-Object Windows.Forms.NotifyIcon; $tray.Icon = $ICON; $tray.Text = 'JMBill เครื่องปริ้นกลาง'; $tray.Visible = $true
 $tray.add_DoubleClick({ $F.Show(); $F.WindowState = 'Normal'; $F.Activate() })
-$F.add_Resize({ if ($F.WindowState -eq 'Minimized') { $F.Hide(); $tray.ShowBalloonTip(2000, 'JMBill', 'ยังทำงานอยู่ ดับเบิลคลิกไอคอนเพื่อเปิด', 'Info') } })
+$F.add_Resize({ if ($F.WindowState -eq 'Minimized' -and $S.hide) { $F.Hide(); $tray.ShowBalloonTip(2000, 'JMBill', 'ยังทำงานอยู่ ดับเบิลคลิกไอคอนข้างนาฬิกาเพื่อเปิด', 'Info') } })
 $F.add_FormClosing({ param($src, $e) if ([Windows.Forms.MessageBox]::Show('ปิดเครื่องปริ้นกลาง? มือถือจะส่งปริ้นไม่ได้จนกว่าจะเปิดใหม่', 'JMBill', 'YesNo') -ne 'Yes') { $e.Cancel = $true } else { $tray.Visible = $false } })
 
 # ---------- เครื่องปริ้น / กระดาษ ----------
@@ -189,11 +223,11 @@ function Refresh-Prn {
 $script:loadP = $false
 function Load-Printers {
   $script:loadP = $true; $lvP.Items.Clear()
-  foreach ($p in [Drawing.Printing.PrinterSettings]::InstalledPrinters) { $it = New-Object Windows.Forms.ListViewItem([string]$p); $it.UseItemStyleForSubItems = $false; [void]$it.SubItems.Add(''); [void]$it.SubItems.Add(''); $it.Checked = (Prn-List) -contains [string]$p; [void]$lvP.Items.Add($it) }
+  foreach ($p in [Drawing.Printing.PrinterSettings]::InstalledPrinters) { $it = New-Object Windows.Forms.ListViewItem([string]$p); $it.UseItemStyleForSubItems = $false; [void]$it.SubItems.Add(''); [void]$it.SubItems.Add(''); $it.Checked = @(Prn-List) -contains [string]$p; [void]$lvP.Items.Add($it) }
   $script:loadP = $false; Refresh-Prn
 }
 function Fill-Papers {
-  $pl = Prn-List; if (-not $pl.Count) { return }
+  $pl = @(Prn-List); if (-not $pl.Count) { return }
   $cbZ.Items.Clear(); $ps = New-Object Drawing.Printing.PrinterSettings; $ps.PrinterName = [string]$pl[0]
   $sel = -1; $i = 0
   foreach ($z in $ps.PaperSizes) { [void]$cbZ.Items.Add($z.PaperName); if ($sel -lt 0 -and ($z.PaperName -eq $S.paper -or $z.PaperName -match '^A6\b')) { $sel = $i }; $i++ }
@@ -208,7 +242,7 @@ foreach ($c in @($cbZ, $cbQ, $cbO, $cbS)) { $c.add_SelectedIndexChanged($save) }
 
 # ---------- เอกสารปริ้น (ทุกแผ่นใช้ค่าตั้งเดียวกัน) ----------
 function New-Doc($imgs, [string]$name, [string]$prn) {
-  if (-not $prn) { $prn = [string](Prn-List)[0] }
+  if (-not $prn) { $prn = [string]@(Prn-List)[0] }
   if (-not $prn) { throw 'ยังไม่ได้ติ๊กเครื่องปริ้นที่ใช้' }
   $doc = New-Object Drawing.Printing.PrintDocument; $doc.DocumentName = $name
   $doc.PrinterSettings.PrinterName = $prn
@@ -242,9 +276,10 @@ $script:rr = 0
 function Short-Prn([string]$n) { return (($n -replace '^\\\\[^\\]+\\', '') -replace '^(Brother|Canon|EPSON|Epson|HP)\s+', '') }
 function Print-Images($imgs, [string]$name) {
   # ทีละบิล: ทั้งบิลไปเครื่องที่คิวน้อยสุด · ทีละแผ่น: แผ่นวนแจกทุกเครื่องที่ติ๊ก (เรียงจากคิวน้อยสุด) ส่งเข้าคิวพร้อมกัน
-  $pl = Prn-List; if (-not $pl.Count) { throw 'ยังไม่ได้ติ๊กเครื่องปริ้นที่ใช้' }
-  $k = $pl.Count; $ord = @(); for ($i = 0; $i -lt $k; $i++) { $pn = [string]$pl[($i + $script:rr) % $k]; $ord += [pscustomobject]@{ p = $pn; n = (Q-Info $pn).n; i = $i } }
+  $pl = @(Prn-List); if (-not $pl.Count) { throw 'ยังไม่ได้ติ๊กเครื่องปริ้นที่ใช้' }
+  $k = $pl.Count; $ord = @(); for ($i = 0; $i -lt $k; $i++) { $pn = [string]$pl[($i + $script:rr) % $k]; $qi = Q-Info $pn; $ord += [pscustomobject]@{ p = $pn; n = $qi.n; i = $i; bad = [int]($qi.st -in @('ออฟไลน์', 'มีปัญหา')) } }
   $script:rr++
+  $ok2 = @($ord | Where-Object { -not $_.bad }); if ($ok2.Count) { $ord = $ok2 }   # ข้ามเครื่องที่ออฟไลน์/มีปัญหา (ถ้าเสียหมดก็ลองตามเดิม)
   $ord = @($ord | Sort-Object n, i | ForEach-Object { $_.p })
   $sets = [ordered]@{}
   if ($S.split -eq 'page' -and $ord.Count -gt 1) { for ($i = 0; $i -lt @($imgs).Count; $i++) { $pn = $ord[$i % $ord.Count]; if (-not $sets.Contains($pn)) { $sets[$pn] = @() }; $sets[$pn] += $imgs[$i] } }
@@ -270,7 +305,7 @@ function Show-Preview($imgs, [string]$name) {
   try { [void]$dlg.ShowDialog($F) } finally { $doc.Dispose(); $dlg.Dispose() }
 }
 $errBox = { param($x) [Windows.Forms.MessageBox]::Show("ทำไม่ได้: $x", 'JMBill') | Out-Null }
-$btT.add_Click({ try { $pl = Prn-List; if (-not $pl.Count) { throw 'ยังไม่ได้ติ๊กเครื่องปริ้นที่ใช้' }; foreach ($pn in $pl) { $doc = New-Doc @(Test-Page $pn) 'JMBill ทดสอบ' $pn; $doc.PrintController = New-Object Drawing.Printing.StandardPrintController; try { $doc.Print() } finally { $doc.Dispose() } }; Refresh-Prn } catch { & $errBox $_.Exception.Message } })
+$btT.add_Click({ try { $pl = @(Prn-List); if (-not $pl.Count) { throw 'ยังไม่ได้ติ๊กเครื่องปริ้นที่ใช้' }; foreach ($pn in $pl) { $doc = New-Doc @(Test-Page $pn) 'JMBill ทดสอบ' $pn; $doc.PrintController = New-Object Drawing.Printing.StandardPrintController; try { $doc.Print() } finally { $doc.Dispose() } }; Refresh-Prn } catch { & $errBox $_.Exception.Message } })
 $btV.add_Click({ try { $sel = Sel-Cache; if ($sel) { Show-Preview $sel.imgs ("JMBill " + $sel.bno) } else { Show-Preview @(Test-Page) 'JMBill ทดสอบ' } } catch { & $errBox $_.Exception.Message } })
 function Sel-Cache { if ($lv.SelectedItems.Count) { return $script:cache[[string]$lv.SelectedItems[0].Tag] }; return $null }
 # แสดงตัวอย่างด้านขวาตามรายการที่เลือก (ใช้ค่าตั้งปริ้นปัจจุบัน)
@@ -376,5 +411,5 @@ function Poll {
   }
 }
 $tm = New-Object Windows.Forms.Timer; $tm.Interval = 3000; $tm.add_Tick({ Poll })
-$F.add_Shown({ Set-Idle; Show-Inline; Poll; $tm.Start() })
+$F.add_Shown({ Set-Idle; Show-Inline; Poll; $tm.Start(); Check-Update; $tmU.Start() })
 [Windows.Forms.Application]::Run($F)
