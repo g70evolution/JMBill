@@ -8,7 +8,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v2.3'
+$VER = 'v2.4'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -332,7 +332,7 @@ function Set-Row($j, [string]$st, [double]$pick, [double]$pat) {
     $t = if ($t0) { [DateTimeOffset]::FromUnixTimeMilliseconds([long]$t0).LocalDateTime.ToString('HH:mm:ss') } else { '' }
     $it = New-Object Windows.Forms.ListViewItem($t); $it.Tag = $id
     foreach ($v in @([string]$j['bno'], [string]$j['names'], [string]$j['by'], '', '', '', '', '')) { [void]$it.SubItems.Add($v) }
-    $lv.Items.Insert(0, $it); $script:hist[$id] = $it
+    [void]$lv.Items.Insert(0, $it); $script:hist[$id] = $it
     while ($lv.Items.Count -gt 60) { $old = $lv.Items[60]; $script:hist.Remove([string]$old.Tag); $script:cache.Remove([string]$old.Tag); $lv.Items.RemoveAt(60) }
   }
   $it = $script:hist[$id]
@@ -367,7 +367,7 @@ function Do-Print($c) {   # ปริ้นงานจากที่เก็�
   try { if (-not $c.imgs.Count) { throw 'ไม่มีรูปแผ่นบิล' }; $c.j['prn'] = Print-Images $c.imgs ("JMBill " + $c.bno) } catch { $ok = $false; $why = $_.Exception.Message }
   $pat = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
   $c.j['sn'] = $S.name
-  try { [void](Call-ApiSync 'printDone' @{ id = $c.id; ok = $ok; err = $why; sid = $S.sid }) } catch {}
+  if (-not $c.re) { try { [void](Call-ApiSync 'printDone' @{ id = $c.id; ok = $ok; err = $why; sid = $S.sid }) } catch {} }
   $c.j['err'] = $why
   if ($ok) { $script:printed++; $cnt.Text = "ปริ้นแล้ว $($script:printed) งาน"; Set-Row $c.j 'ปริ้นแล้ว' 0 $pat } else { Set-Row $c.j 'ผิดพลาด' 0 $pat; $tray.ShowBalloonTip(5000, 'ปริ้นไม่สำเร็จ', "$($c.bno): $why", 'Error') }
   return $ok
@@ -382,9 +382,13 @@ $btX.add_Click({   # ยกเลิกงานที่ค้าง (รอ/�
 $script:rp = ''
 function Run-Reprint {
   if (-not $script:rp -or $script:busy) { return }
-  $id = $script:rp; $script:rp = ''; $c = $script:cache[$id]; if (-not $c) { return }
+  $id = $script:rp; $script:rp = ''; $c0 = $script:cache[$id]; if (-not $c0) { return }
+  # ปริ้นซ้ำ = รายการใหม่บนสุด ผู้ส่ง 'เครื่องปริ้นกลาง' (รายการเดิมคงไว้)
+  $now = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); $nid = "$id-r$now"
+  $j = @{ id = $nid; bno = $c0.bno; names = [string]$c0.j['names']; by = 'เครื่องปริ้นกลาง'; t0 = $now }
+  $c = @{ id = $nid; bno = $c0.bno; imgs = $c0.imgs; j = $j; re = $true }; $script:cache[$nid] = $c
   $script:busy = $true
-  try { $c.j['t0'] = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); Set-Row $c.j 'กำลังปริ้น' 0 0
+  try { Set-Row $c.j 'กำลังปริ้น' 0 0
     if (Do-Print $c) { $tray.ShowBalloonTip(2500, 'JMBill', "ปริ้นซ้ำ $($c.bno) แล้ว", 'Info') }
     else { [Windows.Forms.MessageBox]::Show("ปริ้นซ้ำ $($c.bno) ไม่สำเร็จ`n`n$($c.j['err'])", 'JMBill') | Out-Null } }
   finally { $script:busy = $false; Set-Idle }
