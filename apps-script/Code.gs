@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.70';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.72';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -366,6 +366,30 @@ const API = {
     for (let i = v.length - 1; i > 0; i--) if (s_(v[i][K['เลขบัตรประชาชน']]).replace(/\D/g, '') === idc) return { cid: s_(v[i][K['รหัสลูกค้า']]), name: s_(v[i][K['ชื่อ']]), sur: s_(v[i][K['นามสกุล']]), tel: s_(v[i][K['เบอร์โทร']]) };
     return null;
   },
+  // บันทึกข้อมูลลูกค้าจากป๊อปอัพอ่านบัตร → แท็บลูกค้า ชีทจำนำ (ใช้ร่วมกับแอปหลัก)
+  // หาด้วยเลขบัตร → รหัสลูกค้า (d.cid) · เจอ = อัปเดตเบอร์ (ถ้าต่าง) และชื่อ/นามสกุลเมื่อ d.upd · ไม่เจอ = เพิ่มลูกค้าใหม่ C-xxxxxx
+  custSave: d => lock_(() => {
+    const idc = s_(d.idc).replace(/\D/g, ''), name = s_(d.name), sur = s_(d.sur), tel = s_(d.tel);
+    if (!name) throw new Error('ไม่มีชื่อลูกค้า');
+    const cs = SpreadsheetApp.openById(CFG.PAWN_ID).getSheetByName('ลูกค้า'), v = cs.getDataRange().getValues(), K = hm_(v[0]);
+    let row = 0;
+    if (idc.length === 13) for (let i = v.length - 1; i > 0; i--) if (s_(v[i][K['เลขบัตรประชาชน']]).replace(/\D/g, '') === idc) { row = i; break; }
+    if (!row && s_(d.cid)) for (let i = v.length - 1; i > 0; i--) if (s_(v[i][K['รหัสลูกค้า']]) === s_(d.cid)) { row = i; break; }
+    let cid, isNew = false;
+    if (row) {
+      cid = s_(v[row][K['รหัสลูกค้า']]); const R = row + 1;
+      if (tel.replace(/\D/g, '').length >= 9 && K['เบอร์โทร'] != null && tel.replace(/\D/g, '') !== s_(v[row][K['เบอร์โทร']]).replace(/\D/g, '')) cs.getRange(R, K['เบอร์โทร'] + 1).setNumberFormat('@').setValue(tel);
+      if (d.upd) { cs.getRange(R, K['ชื่อ'] + 1).setValue(name); cs.getRange(R, K['นามสกุล'] + 1).setValue(sur); }
+      if (idc.length === 13 && !s_(v[row][K['เลขบัตรประชาชน']])) cs.getRange(R, K['เลขบัตรประชาชน'] + 1).setNumberFormat('@').setValue(idc);
+    } else {
+      cid = 'C-' + pad_(maxNum_(cs, K['รหัสลูกค้า']) + 1, 6); isNew = true;
+      const nr = []; Object.keys(K).forEach(k => nr[K[k]] = '');
+      nr[K['รหัสลูกค้า']] = cid; nr[K['เลขบัตรประชาชน']] = idc; nr[K['ชื่อ']] = name; nr[K['นามสกุล']] = sur; if (K['เบอร์โทร'] != null) nr[K['เบอร์โทร']] = tel;
+      cs.appendRow(nr); const lr = cs.getLastRow(); cs.getRange(lr, K['เลขบัตรประชาชน'] + 1).setNumberFormat('@').setValue(idc); if (K['เบอร์โทร'] != null) cs.getRange(lr, K['เบอร์โทร'] + 1).setNumberFormat('@').setValue(tel);
+    }
+    try { CacheService.getScriptCache().remove('pref2.n'); } catch (e) {}
+    return { cid, isNew };
+  }),
   pawnRef: d => pawnRef_(!!d.force), // ลูกค้าจำนำ + ราคาแนะนำต่อรุ่น (แบบย่อ ให้แอปค้นชื่อ/เลขบัตรในเครื่อง)
   custGet: d => { // ข้อมูลเต็มของลูกค้า 1 คนตามรหัสลูกค้า (ตอนจิ้มชื่อจากรายการ) · ไม่พบ = null
     const cid = s_(d.cid); if (!cid) return null;

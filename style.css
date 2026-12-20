@@ -263,3 +263,7 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 .pib.idbig .idcam{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 14px;font-size:17px;color:inherit}
 .idbig .ico{display:inline-flex;align-items:center;justify-content:center;width:32px;height:28px;border:1px solid #cfd5df;border-radius:7px;font-size:15px;background:#fff}
 .idst:empty{display:none}
+.idsel{border-color:var(--acc,#ea580c);box-shadow:0 0 0 2px #fed7aa}.idrow.plain{border:0;padding:0}
+.idrow .pick{flex:0 0 auto;border:1px solid #cfd5df;border-radius:8px;background:#fff;padding:0 10px;font-size:14px;cursor:pointer}.idsel .pick{background:#ea580c;color:#fff;border-color:#ea580c}
+.idbtm{display:flex;gap:8px;margin-top:10px}.idbtm .btn{flex:1}
+.f.fimg .idpics{align-items:center}.f.fimg .idpics .pic{width:102px;height:64px;border-radius:6px}.idre2{white-space:nowrap}
