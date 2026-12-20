@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.60';
+  const VERSION = 'v0.1.61';
   const NEED_SCRIPT = 'v0.1.54';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -199,7 +199,7 @@
       case 'image': {
         const list = st.img[f.id] || [], max = f.max || 4;
         // ปุ่มกล้อง/อัลบั้มเป็นไอคอนเล็กต่อท้ายชื่อหัวข้อ (กระชับ) · รูปที่เพิ่มแล้วแสดงด้านล่าง
-        h += '<span class="picbtns">' + (list.length < max ? '<label class="pib" title="ถ่ายรูป">📷<input type="file" accept="image/*" capture="environment" hidden></label><label class="pib" title="เลือกจากอัลบั้ม">🖼<input type="file" accept="image/*" hidden ' + (max - list.length > 1 ? 'multiple' : '') + '></label>' : '') + '<span class="pic-n">' + list.length + '/' + max + '</span></span>' +
+        h += '<span class="picbtns">' + (list.length < max ? '<label class="pib" title="ถ่ายรูป">' + (idcardOf(t, f) ? '<button type="button" class="idcam" title="ถ่ายบัตรด้วยกล้องที่มีกรอบ">📷</button>' : '📷') + '<input type="file" accept="image/*" capture="environment" hidden></label><label class="pib" title="เลือกจากอัลบั้ม">🖼<input type="file" accept="image/*" hidden ' + (max - list.length > 1 ? 'multiple' : '') + '></label>' : '') + '<span class="pic-n">' + list.length + '/' + max + '</span></span>' +
           (idcardOf(t, f) ? '<div class="hint idst" id="ids_' + f.id + '">' + esc((st.ids && st.ids[f.id]) || '🪪 ถ่ายรูปบัตรประชาชน ระบบจะอ่านเลขบัตรและชื่อให้') + '</div>' : '') +
           (list.length ? '<div class="pics">' + list.map((p, i) => '<div class="pic" data-i="' + i + '" style="background-image:url(' + esc(p.data || FILES[p.id] || '') + ')">' + (p.id && !FILES[p.id] ? '<span class="hint" style="padding:6px;display:block">รูปเดิม</span>' : '') + '<span class="x">✕</span></div>').join('') + '</div>' : '');
         break;
@@ -243,6 +243,8 @@
         });
         if (inp) inp.oninput = () => { if (f.type === 'select' && inp.value) box.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); readField(box, f, st); refreshReq(root, t, st, list); };
       } else if (f.type === 'image') {
+        const cam = box.querySelector('.idcam');
+        if (cam) cam.onclick = e => { e.preventDefault(); e.stopPropagation(); const fi = box.querySelector('input[capture]'); cardCam(async d => { (st.img[f.id] = st.img[f.id] || []).push({ data: d }); rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); readIdCard(root, t, st, list, f, d); }, why => { const o2 = ov('<h3>เปิดกล้องในแอปไม่ได้</h3><div class="hint">' + esc(why) + '</div><button class="btn p" id="fbc" style="width:100%;margin-top:10px">📷 ใช้กล้องปกติของเครื่อง</button>'); o2.querySelector('#fbc').onclick = () => { close(o2); if (fi) fi.click(); }; }, () => { const g = box.querySelector('input[type=file]:not([capture])'); if (g) g.click(); }); };
         box.querySelectorAll('input[type=file]').forEach(fi => fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { const d = await shrink(file); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); if (idcardOf(t, f) && files.length) readIdCard(root, t, st, list, f, st.img[f.id][st.img[f.id].length - 1].data); });
         box.querySelectorAll('.pic .x').forEach(x => x.onclick = e => { e.preventDefault(); const i = +x.parentNode.dataset.i; st.img[f.id].splice(i, 1); rerenderField(root, t, st, list, f); });
       } else if (f.type === 'passcode') {
@@ -479,6 +481,28 @@
     return !bad;
   }
   function payloadImgs(st, list) { const out = {}; list.forEach(f => { if ((f.type === 'image' || f.type === 'signature') && st.img[f.id]) out[f.id] = st.img[f.id].map(p => p.id ? { id: p.id } : { data: p.data }); }); return out; }
+  // กล้องในแอปมีกรอบบัตร (สัดส่วนบัตร 85.6×54) → ตัดรูปตามกรอบเป็นแนวนอน · เปิดกล้องไม่ได้ = ใช้กล้องปกติของเครื่อง (fallback)
+  async function cardCam(onShot, fallback, gallery) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { fallback('เครื่อง/เบราว์เซอร์นี้ไม่รองรับกล้องในแอป'); return; }
+    let stream; try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
+    catch (e) { fallback(/NotAllowed|Permission/i.test(e.name + e.message) ? 'ยังไม่ได้อนุญาตให้แอปใช้กล้อง (อนุญาตได้ที่ตั้งค่าเบราว์เซอร์)' : 'กล้องไม่ว่างหรือไม่พบกล้อง'); return; }
+    const o = document.createElement('div'); o.className = 'ccam';
+    o.innerHTML = '<video playsinline muted autoplay></video><div class="cc-top"><button type="button" class="cc-x">✕</button><b>ถ่ายบัตรประชาชน</b><span></span></div><div class="cc-hint">วางบัตรให้พอดีกรอบ แล้วกดถ่าย</div><div class="cc-fr"></div>' +
+      '<div class="cc-bar"><button type="button" class="cc-gal">🖼 เลือกรูป</button><button type="button" class="cc-sh" aria-label="ถ่าย"></button><span></span></div>';
+    document.body.appendChild(o);
+    const v = o.querySelector('video'), stop = () => { stream.getTracks().forEach(x => x.stop()); o.remove(); };
+    v.srcObject = stream; try { await v.play(); } catch (e) {}
+    o.querySelector('.cc-x').onclick = stop;
+    o.querySelector('.cc-gal').onclick = () => { stop(); gallery(); };
+    o.querySelector('.cc-sh').onclick = () => {
+      const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return;
+      const vr = v.getBoundingClientRect(), fr = o.querySelector('.cc-fr').getBoundingClientRect(), k = Math.max(vr.width / vw, vr.height / vh), ox = vr.left + (vr.width - vw * k) / 2, oy = vr.top + (vr.height - vh * k) / 2;
+      const sx = Math.max(0, (fr.left - ox) / k), sy = Math.max(0, (fr.top - oy) / k), sw = Math.min(vw - sx, fr.width / k), sh = Math.min(vh - sy, fr.height / k);
+      const W = Math.min(1400, Math.round(sw)), c = document.createElement('canvas'); c.width = W; c.height = Math.round(W * sh / sw);
+      c.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      stop(); onShot(c.toDataURL('image/jpeg', 0.88));
+    };
+  }
   function shrink(file) {
     return new Promise(res => {
       const url = URL.createObjectURL(file), im = new Image();
