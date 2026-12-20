@@ -11,7 +11,7 @@
   const TITLE = t => [T(0, 19, 97, t, { size: 11, bold: true, align: 'c', role: 'title' }), L(25.5)];
   const UL = (y, x, w) => ({ t: 'line', x, y, w, bw: 0.2, color: '#9ca3af', dash: 'dot' });   // เส้นประใต้ช่องเขียน
   // แผ่นที่ 3 บิลจำนำ "ใช้สำหรับการขายมือถือ" ตามกระดาษที่ร้านใช้ · ปริ้นเฉพาะเมื่อถ่ายรูปบัตร · รูปบัตรแนวนอนด้านบน
-  const SALE_PAGE = { id: 'p_sale', name: 'ใบขาย (บัตร)', at: ['@issue'], ifField: 'รูปบัตร', els: [
+  const SALE_PAGE = { id: 'p_sale', name: 'สำเนาบัตร', at: ['@issue'], ifField: 'รูปบัตร', els: [
     { t: 'fimage', field: 'รูปบัตร', x: 13, y: 8, w: 79, h: 50, fit: 'cover', rot: 'auto', border: true },
     { t: 'text', x: 6, y: 64, w: 93, text: 'ใช้สำหรับการขายมือถือ  {ยี่ห้อ}  รุ่น  {รุ่น}', size: 9.5 }, { t: 'line', x: 36, y: 69, w: 63, bw: 0.2, color: '#9ca3af', dash: 'dot' },
     { t: 'text', x: 6, y: 71, w: 93, text: 'อีมี่  {IMEI}      วันที่  {วันที่|ว/ด/ป}   เวลา  {เวลาออกบิล|เวลา}', size: 9.5 }, { t: 'line', x: 13, y: 76, w: 86, bw: 0.2, color: '#9ca3af', dash: 'dot' },

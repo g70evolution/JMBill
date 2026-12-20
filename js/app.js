@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.68';
+  const VERSION = 'v0.1.69';
   const NEED_SCRIPT = 'v0.1.65';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -19,6 +19,18 @@
 
   // ---------- utils ----------
   function toast(msg, ms) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), ms || 2200); }
+  // บิลจำนำ (ส่งข้อมูลไปชีทจำนำ) ที่ยังไม่มีแผ่น "สำเนาบัตร" → เติมจากแม่แบบเริ่มต้นให้ครั้งเดียว (ถ้าลบทิ้งแล้วบันทึก จะไม่เติมกลับ)
+  function migTpls() {
+    const d = (window.BILL_DEFAULTS || []).find(x => x.code === 'B'), sp = d && d.pages.find(p => p.id === 'p_sale'); if (!sp) return;
+    (S.tpls || []).forEach(t => {
+      if (!t.sync || t.sync.to !== 'pawn' || (t.mig && t.mig.sale) || !t.pages || t.pages.some(p => p.id === 'p_sale')) return;
+      const q = JSON.parse(JSON.stringify(sp)), has = l => t.fields.some(f => f.label === l), imgs = t.fields.filter(f => f.type === 'image');
+      const pic = (imgs.find(f => /บัตร/.test(f.label)) || {}).label; if (!pic) return;
+      const map = (t.sync && t.sync.map) || {}, ren = s => String(s).replace(/\{([^}|]+)(\|[^}]*)?\}/g, (m, k, x) => { if (has(k) || /^(ผู้ออกบิล|เลขบิล|เวลาออกบิล)$/.test(k)) return m; const v = /^\{([^}|]+)\}$/.exec(String(map[k] || '').trim()); return v && has(v[1]) ? '{' + v[1] + (x || '') + '}' : m; });
+      q.ifField = pic; q.els.forEach(e => { if (e.t === 'fimage') e.field = pic; if (e.text) e.text = ren(e.text); });
+      t.pages.push(q); t.mig = Object.assign({}, t.mig, { sale: 1 });
+    });
+  }
   function tpl(code) { return S.tpls.find(t => t.code === (code || S.cur)); }
   function todayISO(add) { const d = new Date(); d.setDate(d.getDate() + (add || 0)); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function defVal(f) { const m = /^today([+-]\d+)?$/.exec(f.def || ''); if (m) return todayISO(+(m[1] || 0)); return f.def || ''; }
@@ -64,7 +76,7 @@
   // ---------- boot ----------
   async function boot() {
     $('ver').textContent = VERSION; if (window.API.DEMO) $('demo').hidden = false;
-    try { const c = JSON.parse(localStorage.getItem('jmb.cache') || 'null'); if (c && c.tpls) { S.tpls = c.tpls; S.bills = c.bills || []; S.since = c.since; S.loaded = true; } } catch (e) {}
+    try { const c = JSON.parse(localStorage.getItem('jmb.cache') || 'null'); if (c && c.tpls) { S.tpls = c.tpls; migTpls(); S.bills = c.bills || []; S.since = c.since; S.loaded = true; } } catch (e) {}
     const pm = new URLSearchParams(location.search).get('print'); if (pm) { printMode(pm.toUpperCase()); return; }
     bindChrome(); draw();
     await qLoad();
@@ -80,7 +92,7 @@
   }
   async function reload() {
     try {
-      const r = await API.call('init'); S.tpls = r.tpls; const pend = S.bills.filter(b => b.pending && Q.some(q => qBno(q) === b.no)); S.bills = r.bills.map(x => pend.find(p => p.no === x.no) || x).concat(pend.filter(b => !r.bills.some(x => x.no === b.no))); S.since = r.since; S.loaded = true; saveCache(); showVer(r.sv);
+      const r = await API.call('init'); S.tpls = r.tpls; migTpls(); const pend = S.bills.filter(b => b.pending && Q.some(q => qBno(q) === b.no)); S.bills = r.bills.map(x => pend.find(p => p.no === x.no) || x).concat(pend.filter(b => !r.bills.some(x => x.no === b.no))); S.since = r.since; S.loaded = true; saveCache(); showVer(r.sv);
       if (!tpl() && S.tpls.length) S.cur = S.tpls[0].code;
       draw(); loadModels();
     } catch (e) { S.loaded = true; draw(); toast('โหลดข้อมูลไม่สำเร็จ: ' + e.message, 4000); }
@@ -350,7 +362,7 @@
     const o = ov('<h3>🪪 ยังไม่มีรูปบัตรในบิลนี้ <button class="x" data-close>✕</button></h3><div class="hint ia-t" style="margin-bottom:8px">⏳ กำลังดูรูปบัตรเดิมของลูกค้า…</div><div class="ia-img"></div>' +
       '<button class="btn p" id="iacam" style="width:100%;margin-bottom:8px">📷 ถ่ายรูปบัตร</button><button class="btn" id="iaold" style="width:100%;margin-bottom:8px" hidden>🖼 ใช้รูปเก่า (ปริ้นแผ่นที่ 3 ด้วยรูปนี้)</button>' +
       '<button class="btn" id="iano" style="width:100%">ไม่ปริ้นรูปบัตร (บันทึกแล้วปริ้นแค่ลูกค้า/ร้าน)</button>');
-    const q = s => o.querySelector(s), why = ' · ใบขาย (แผ่นที่ 3) ต้องมีรูปบัตรจึงจะปริ้น';
+    const q = s => o.querySelector(s), why = ' · แผ่นสำเนาบัตร (แผ่นที่ 3) ต้องมีรูปบัตรจึงจะปริ้น';
     q('#iano').onclick = () => { close(o); st.idAsked = 1; resave(); };
     q('#iacam').onclick = () => { close(o); st.idAsked = 1; st.afterId = resave; const c = root.querySelector('[data-f="' + f.id + '"] .idcam'); if (c) c.click(); else { const fi = root.querySelector('[data-f="' + f.id + '"] input[type=file]'); if (fi) fi.click(); } };
     let c = null; try { c = (val('id') || val('name')) ? await API.call('custPic', { idc: val('id'), name: val('name'), sur: val('sur') }) : null; } catch (e) {}
@@ -761,7 +773,7 @@
     const show = () => { const t = tpl(code); if (!t) return false; document.querySelectorAll('.ov').forEach(close); const b = pmBill(t, d); $('ttl').textContent = 'ปริ้นบิล' + t.name; if (m) { m.innerHTML = '<div class="empty">บิล' + esc(t.name) + ' ' + esc(b.no) + ' จากแอปหลัก<br><br><button class="btn g" id="pmre">🖨 เปิดหน้าปริ้นอีกครั้ง</button></div>'; $('pmre').onclick = show; } preview(b, t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id), { done: () => { try { window.close(); } catch (e) {} } }); return t.updated || '1'; };
     let shown = show();
     try { // ดึงแม่แบบล่าสุด ถ้าแก้หลังจากที่จำไว้ ให้วาดใหม่
-      const r = await API.call('init'); const old = tpl(code); S.tpls = r.tpls; S.bills = r.bills; S.since = r.since; saveCache();
+      const r = await API.call('init'); const old = tpl(code); S.tpls = r.tpls; migTpls(); S.bills = r.bills; S.since = r.since; saveCache();
       const nt = tpl(code); if (!nt) { if (m) m.innerHTML = '<div class="empty">ไม่พบแม่แบบ ' + esc(code) + '</div>'; return; }
       if (!shown || (old && old.updated !== nt.updated)) shown = show();
     } catch (e) { if (!shown && m) m.innerHTML = '<div class="empty">โหลดแม่แบบไม่สำเร็จ: ' + esc(e.message) + '</div>'; }
