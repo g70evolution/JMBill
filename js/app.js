@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.74';
-  const NEED_SCRIPT = 'v0.1.74';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.75';
+  const NEED_SCRIPT = 'v0.1.75';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -780,21 +780,26 @@
     pr.then(r => B.ok('บันทึกเสร็จ' + (r && r.cid ? ' ' + r.cid : '')), e => B.bad('บันทึกลูกค้าไม่สำเร็จ', 'บันทึกข้อมูลลูกค้าไม่สำเร็จ: ' + e.message + ' · ข้อมูลอยู่ในฟอร์มแล้ว ระบบจะบันทึกให้ตอนออกบิล'));
   }
   // ส่งแผ่นบิลที่วาดแล้วไปเครื่องปริ้นกลาง แล้วคอยดูสถานะจนปริ้นเสร็จ
+  // ไม่พบเครื่องกลาง (ไม่ได้มาดึงคิวเกิน 30 วิ หรือไม่รับงานภายใน 20 วิ) → ยกเลิกงานนี้เลย ไม่ค้างไว้ปริ้นทีหลัง
   async function stationSend(b, canvases, names) {
-    const B = bgBadge(); B.spin('กำลังส่งปริ้น ' + b.no);
-    let r; try { r = await API.call('printQ', { bno: b.no, by: S.user || '', names: names.join(', '), imgs: canvases.map(c => c.toDataURL('image/jpeg', 0.85)) }); }
+    const B = bgBadge(), t0 = Date.now(); B.spin('กำลังส่งปริ้น ' + b.no);
+    let r; try { r = await API.call('printQ', { bno: b.no, by: S.user || '', names: names.join(', '), t0, imgs: canvases.map(c => c.toDataURL('image/jpeg', 0.85)) }); }
     catch (e) { B.bad('ส่งปริ้นไม่สำเร็จ', 'ส่งปริ้นไม่สำเร็จ: ' + e.message + ' · ลองกดปริ้นซ้ำ หรือเอาติ๊ก "ส่งไปเครื่องปริ้นกลาง" ออกเพื่อปริ้นจากเครื่องนี้'); return; }
-    const off = s => s < 0 || s > 90;
-    B.spin(off(r.seen) ? 'รอเครื่องกลาง (ยังไม่เปิด?)' : 'เครื่องกลางกำลังปริ้น');
-    for (let i = 0; i < 40; i++) {
-      await new Promise(z => setTimeout(z, i < 10 ? 2500 : 6000));
+    const cancel = async why => { let st = ''; try { st = await API.call('printCancel', { id: r.id, why }); } catch (e) {} if (st && st !== 'ยกเลิก') return false; B.bad('ไม่พบเครื่องปริ้นกลาง · ยกเลิกแล้ว', 'ยกเลิกงานปริ้น ' + b.no + ' แล้ว: ' + why + ' · ตรวจว่าเปิดโปรแกรมเครื่องปริ้นกลางที่คอมไว้ แล้วกดปริ้นซ้ำ หรือเอาติ๊ก "ส่งไปเครื่องปริ้นกลาง" ออกเพื่อปริ้นจากเครื่องนี้'); return true; };
+    if (r.seen < 0 || r.seen > 30) { if (await cancel('เครื่องกลางไม่ได้ออนไลน์' + (r.seen > 0 ? ' (ล่าสุด ' + Math.round(r.seen / 60) + ' นาทีก่อน)' : ''))) return; }
+    B.spin('รอเครื่องกลางรับงาน');
+    for (let i = 0; i < 45; i++) {
+      await new Promise(z => setTimeout(z, 2000));
       let x = null; try { x = await API.call('printStat', { id: r.id }); } catch (e) { continue; }
       if (!x) return;
-      if (x.st === 'ปริ้นแล้ว') return B.ok('ปริ้นแล้ว ' + b.no, 4000);
-      if (x.st === 'ผิดพลาด') return B.bad('ปริ้นไม่สำเร็จ', 'เครื่องกลางปริ้น ' + b.no + ' ไม่สำเร็จ: ' + (x.note || '-'));
-      B.spin(off(x.seen) ? 'รอเครื่องกลาง (ยังไม่เปิด?)' : 'เครื่องกลางกำลังปริ้น');
+      const sec = Math.round((Date.now() - t0) / 1000);
+      if (x.st === 'ปริ้นแล้ว') return B.ok('ปริ้นแล้ว ' + b.no + ' (' + sec + ' วิ)', 4000);
+      if (x.st === 'ผิดพลาด') return B.bad('ปริ้นไม่สำเร็จ · ยกเลิกแล้ว', 'เครื่องกลางปริ้น ' + b.no + ' ไม่สำเร็จ: ' + (x.note || '-') + ' · งานนี้ยกเลิกแล้ว กดปริ้นซ้ำที่โปรแกรมเครื่องกลางหรือส่งใหม่');
+      if (x.st === 'ยกเลิก') return B.bad('ยกเลิกแล้ว', 'งานปริ้น ' + b.no + ' ถูกยกเลิก');
+      if (x.st === 'รอ' && Date.now() - t0 > 20000) { if (await cancel('เครื่องกลางไม่รับงานภายใน 20 วินาที')) return; }
+      B.spin(x.st === 'กำลังปริ้น' ? 'เครื่องกลางกำลังปริ้น' : 'รอเครื่องกลางรับงาน');
     }
-    B.bad('เครื่องกลางยังไม่ปริ้น', 'บิล ' + b.no + ' ยังอยู่ในคิว · ตรวจว่าคอมที่ร้านเปิดหน้าเครื่องปริ้นกลางไว้ และต่อเน็ตอยู่ (งานจะปริ้นเองเมื่อเครื่องกลางกลับมา)');
+    B.bad('ไม่รู้ผลปริ้น', 'ยังไม่ได้ผลปริ้นบิล ' + b.no + ' จากเครื่องกลาง · ดูที่โปรแกรมเครื่องกลาง');
   }
   function qBadge() {
     const el = $('qb'); if (!el) return;

@@ -45,7 +45,7 @@
   }
   async function tick() {
     if (busy) return;
-    let r; try { r = await API.call('printPoll', {}); lastOk = Date.now(); err = ''; } catch (e) { err = e.message; }
+    let r; try { r = await API.call('printPoll', { take: auto }); lastOk = Date.now(); err = ''; } catch (e) { err = e.message; }
     $('stOn').textContent = err ? '⚠ ต่อไม่ได้: ' + err : '● ออนไลน์ ' + tm(lastOk); $('stOn').className = 'ston' + (err ? ' bad' : '');
     if (!r) return;
     recent = r.jobs.map(j => Object.assign({ st: 'รอ' }, j)).concat(r.done || []).slice(0, 15); list();
