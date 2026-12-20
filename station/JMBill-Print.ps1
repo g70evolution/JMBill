@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 [System.Windows.Forms.Application]::EnableVisualStyles()
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VER = 'v1.3'
+$VER = 'v1.4'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -71,7 +71,7 @@ function Ensure-Login {
 Ensure-Login
 
 # ---------- หน้าจอหลัก ----------
-foreach ($k in @{ margin = 0.0; orient = 'P'; scale = 'fit' }.GetEnumerator()) { if ($null -eq $S[$k.Key]) { $S[$k.Key] = $k.Value } }
+foreach ($k in @{ pct = 100.0; orient = 'P'; scale = 'fit' }.GetEnumerator()) { if ($null -eq $S[$k.Key]) { $S[$k.Key] = $k.Value } }
 $F = New-Object Windows.Forms.Form; $F.Text = "JMBill เครื่องปริ้นกลาง $VER"; $F.Width = 1080; $F.Height = 660; $F.StartPosition = 'CenterScreen'
 $F.Font = New-Object Drawing.Font('Tahoma', 10); $F.BackColor = [Drawing.Color]::White
 $hdr = New-Object Windows.Forms.Label; $hdr.Text = '  🖨 เครื่องปริ้นกลาง JMBill'; $hdr.Dock = 'Top'; $hdr.Height = 44; $hdr.BackColor = [Drawing.Color]::FromArgb(234, 88, 12); $hdr.ForeColor = [Drawing.Color]::White; $hdr.Font = New-Object Drawing.Font('Tahoma', 14, [Drawing.FontStyle]::Bold); $hdr.TextAlign = 'MiddleLeft'
@@ -88,7 +88,7 @@ $chC = New-Object Windows.Forms.CheckBox; $chC.Text = 'สี'; $chC.SetBounds(4
 L 'คุณภาพ' 12 88 90; $cbQ = CB 104 88 200
 $QK = @('Draft', 'Low', 'Medium', 'High'); [void]$cbQ.Items.AddRange(@('ร่าง (เร็ว ประหยัดหมึก)', 'ต่ำ', 'ปกติ', 'สูง')); $cbQ.SelectedIndex = [Math]::Max(0, [Array]::IndexOf($QK, [string]$S.quality))
 L 'ขนาด' 320 88 40; $cbS = CB 362 88 180; [void]$cbS.Items.AddRange(@('ปรับเต็มแผ่น', 'ขนาดจริง 105×148 มม.')); $cbS.SelectedIndex = [int]($S.scale -eq 'real')
-L 'ระยะขอบ (มม.)' 12 120 100; L 'บีบบิลให้อยู่ในขอบ' 190 120 160; $nuM = New-Object Windows.Forms.NumericUpDown; $nuM.SetBounds(114, 120, 70, 24); $nuM.DecimalPlaces = 1; $nuM.Increment = 0.5; $nuM.Maximum = 15; $nuM.Value = [decimal]$S.margin; $gb.Controls.Add($nuM)
+L 'ย่อขนาด (%)' 12 120 100; L 'ย่อเข้าหากึ่งกลางแผ่น' 192 120 165; $nuM = New-Object Windows.Forms.NumericUpDown; $nuM.SetBounds(114, 120, 74, 24); $nuM.DecimalPlaces = 1; $nuM.Increment = 0.1; $nuM.Minimum = 50; $nuM.Maximum = 100; $nuM.Value = [decimal][Math]::Min(100, [Math]::Max(50, [double]$S.pct)); $gb.Controls.Add($nuM)
 $btV = New-Object Windows.Forms.Button; $btV.Text = '👁 ดูตัวอย่าง'; $btV.SetBounds(362, 118, 140, 30); $gb.Controls.Add($btV)
 $btT = New-Object Windows.Forms.Button; $btT.Text = '🖨 ปริ้นทดสอบ'; $btT.SetBounds(510, 118, 150, 30); $gb.Controls.Add($btT)
 
@@ -122,7 +122,7 @@ function Fill-Papers {
 }
 if ($pick) { $cbP.SelectedItem = $pick }; Fill-Papers
 $save = { $S.printer = [string]$cbP.SelectedItem; $S.paper = [string]$cbZ.SelectedItem; $S.color = $chC.Checked; $S.quality = $QK[$cbQ.SelectedIndex]; $S.auto = $chA.Checked
-  $S.orient = @('P', 'L')[$cbO.SelectedIndex]; $S.scale = @('fit', 'real')[$cbS.SelectedIndex]; $S.margin = [double]$nuM.Value; Save-Cfg; Set-Idle; if (Get-Command Show-Inline -ErrorAction SilentlyContinue) { Show-Inline } }
+  $S.orient = @('P', 'L')[$cbO.SelectedIndex]; $S.scale = @('fit', 'real')[$cbS.SelectedIndex]; $S.pct = [double]$nuM.Value; Save-Cfg; Set-Idle; if (Get-Command Show-Inline -ErrorAction SilentlyContinue) { Show-Inline } }
 $cbP.add_SelectedIndexChanged({ Fill-Papers; & $save }); foreach ($c in @($cbZ, $cbQ, $cbO, $cbS)) { $c.add_SelectedIndexChanged($save) }; $chC.add_CheckedChanged($save); $chA.add_CheckedChanged($save); $nuM.add_ValueChanged($save)
 
 # ---------- เอกสารปริ้น (ทุกแผ่นใช้ค่าตั้งเดียวกัน) ----------
@@ -141,11 +141,10 @@ function New-Doc($imgs, [string]$name) {
     param($s, $e)
     $im = $s.St.imgs[$s.St.i]
     if ($S.orient -eq 'L') { $im = $im.Clone(); $im.RotateFlip([Drawing.RotateFlipType]::Rotate90FlipNone) }   # แนวนอน: หมุนแผ่นบิลให้พอดีกระดาษ
-    [single]$m = [double]$S.margin / 25.4 * 100   # มม. → 1/100 นิ้ว
-    [single]$pw = $e.PageBounds.Width - 2 * $m; [single]$ph = $e.PageBounds.Height - 2 * $m
-    # ระยะขอบ = บีบทั้งแผ่นบิลให้อยู่ในกรอบที่เว้นขอบเท่ากันทุกด้าน (ไม่ตัดอะไรทิ้ง)
-    if ($S.scale -eq 'real') { [single]$w = $(if ($S.orient -eq 'L') { 582.7 } else { 413.4 }) - 2 * $m; [single]$h = $(if ($S.orient -eq 'L') { 413.4 } else { 582.7 }) - 2 * $m }
-    else { [single]$w = $pw; [single]$h = $ph }
+    # ย่อขนาด % = ย่อทั้งแผ่นบิลเข้าหากึ่งกลางกระดาษ (เช่น 99.5 = เหลือ 99.5% ของขนาดเดิม)
+    [single]$k = [double]$S.pct / 100
+    if ($S.scale -eq 'real') { [single]$w = $(if ($S.orient -eq 'L') { 582.7 } else { 413.4 }) * $k; [single]$h = $(if ($S.orient -eq 'L') { 413.4 } else { 582.7 }) * $k }
+    else { [single]$w = $e.PageBounds.Width * $k; [single]$h = $e.PageBounds.Height * $k }
     [single]$x = ($e.PageBounds.Width - $w) / 2 - $e.PageSettings.HardMarginX; [single]$y = ($e.PageBounds.Height - $h) / 2 - $e.PageSettings.HardMarginY
     if ($s.PrintController.IsPreview) { $x += $e.PageSettings.HardMarginX; $y += $e.PageSettings.HardMarginY }
     $e.Graphics.DrawImage($im, $x, $y, $w, $h)
@@ -160,7 +159,7 @@ function Test-Page {
   $pen = New-Object Drawing.Pen([Drawing.Color]::FromArgb(234, 88, 12), 12); $g.DrawRectangle($pen, 6, 6, 1248, 1764)
   $sf = New-Object Drawing.StringFormat; $sf.Alignment = 'Center'
   $g.DrawString('ทดสอบเครื่องปริ้นกลาง', (New-Object Drawing.Font('Tahoma', 60, [Drawing.FontStyle]::Bold)), [Drawing.Brushes]::Black, (New-Object Drawing.RectangleF(0, 600, 1260, 200)), $sf)
-  $g.DrawString("กรอบส้ม = ขอบแผ่นบิล`n$($S.paper) · $(@('แนวตั้ง','แนวนอน')[$cbO.SelectedIndex]) · $(if ($S.color) { 'สี' } else { 'ขาวดำ' }) · $($cbQ.SelectedItem)`nขอบ $($S.margin) มม. · $($cbS.SelectedItem)`n$(Get-Date -Format 'dd/MM/yyyy HH:mm')", (New-Object Drawing.Font('Tahoma', 30)), [Drawing.Brushes]::Black, (New-Object Drawing.RectangleF(0, 820, 1260, 420)), $sf)
+  $g.DrawString("กรอบส้ม = ขอบแผ่นบิล`n$($S.paper) · $(@('แนวตั้ง','แนวนอน')[$cbO.SelectedIndex]) · $(if ($S.color) { 'สี' } else { 'ขาวดำ' }) · $($cbQ.SelectedItem)`nย่อ $($S.pct)% · $($cbS.SelectedItem)`n$(Get-Date -Format 'dd/MM/yyyy HH:mm')", (New-Object Drawing.Font('Tahoma', 30)), [Drawing.Brushes]::Black, (New-Object Drawing.RectangleF(0, 820, 1260, 420)), $sf)
   $g.FillRectangle([Drawing.Brushes]::Crimson, 380, 1300, 160, 160); $g.FillRectangle([Drawing.Brushes]::SeaGreen, 550, 1300, 160, 160); $g.FillRectangle([Drawing.Brushes]::RoyalBlue, 720, 1300, 160, 160)
   $g.Dispose(); return $bm
 }
