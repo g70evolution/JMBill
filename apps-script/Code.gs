@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.54';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.63';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -502,13 +502,20 @@ function syncPawn_(t, b) {
   const BM = bm_(t, b, v);
   if (!name || !BM.m || amt <= 0) throw new Error('ข้อมูลไม่ครบ (ชื่อ/รุ่น/ยอด)');
   const cv = cs.getDataRange().getValues(), K = hm_(cv[0]);
-  let cid = '', nameId = '', nameNo = 0;
+  let cid = '', nameId = '', nameNo = 0, row = 0;
   for (let i = 1; i < cv.length; i++) {
     const r = cv[i], rid = s_(r[K['เลขบัตรประชาชน']]).replace(/\D/g, '');
-    if (idc.length === 13 && rid === idc) { cid = r[K['รหัสลูกค้า']]; break; }
+    if (idc.length === 13 && rid === idc) { cid = r[K['รหัสลูกค้า']]; row = i; break; }
     if (s_(r[K['ชื่อ']]) === name && s_(r[K['นามสกุล']]) === sur) { if (rid) { if (!nameId) nameId = r[K['รหัสลูกค้า']]; } else if (!nameNo) nameNo = i; }
   }
   if (!cid && idc.length !== 13) cid = nameId || (nameNo ? cv[nameNo][K['รหัสลูกค้า']] : '');
+  // ลูกค้าเดิมมาพร้อมเบอร์ใหม่ → แท็บลูกค้าเก็บเบอร์ล่าสุด (เบอร์เดิมจดไว้ในหมายเหตุของสัญญานี้ ค้นย้อนหลังได้)
+  let oldTel = '';
+  if (cid && K['เบอร์โทร'] != null) {
+    if (!row) for (let i = 1; i < cv.length; i++) if (s_(cv[i][K['รหัสลูกค้า']]) === s_(cid)) { row = i; break; }
+    const nt = v('เบอร์โทร'), ot = row ? s_(cv[row][K['เบอร์โทร']]) : '';
+    if (row && nt.replace(/\D/g, '').length >= 9 && nt.replace(/\D/g, '') !== ot.replace(/\D/g, '')) { cs.getRange(row + 1, K['เบอร์โทร'] + 1).setNumberFormat('@').setValue(nt); oldTel = ot; }
+  }
   if (!cid) {
     cid = 'C-' + pad_(maxNum_(cs, K['รหัสลูกค้า']) + 1, 6);
     const nr = []; Object.keys(K).forEach(k => nr[K[k]] = '');
@@ -519,7 +526,7 @@ function syncPawn_(t, b) {
   const r = []; Object.keys(H).forEach(k => r[H[k]] = '');
   r[H['รหัสสัญญา']] = pid; r[H['วันที่รับ']] = dt; r[H['เวลา']] = Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'); r[H['รหัสลูกค้า']] = cid; r[H['ชื่อ']] = name; r[H['นามสกุล']] = sur;
   r[H['ยี่ห้อ']] = BM.b.toUpperCase(); r[H['รุ่น']] = BM.m.toUpperCase(); r[H['ตำหนิ']] = v('ตำหนิ'); r[H['ยอดตอนรับ']] = amt; r[H['ยอดปัจจุบัน']] = amt;
-  r[H['ต่อดอก(งวด)']] = 0; r[H['แถม(งวด)']] = 0; r[H['สถานะ']] = 'อยู่ในสัญญา'; r[H['หมายเหตุ']] = v('หมายเหตุ') || ('บิล ' + b.no);
+  r[H['ต่อดอก(งวด)']] = 0; r[H['แถม(งวด)']] = 0; r[H['สถานะ']] = 'อยู่ในสัญญา'; r[H['หมายเหตุ']] = (v('หมายเหตุ') || ('บิล ' + b.no)) + (oldTel ? ' · เบอร์เดิม ' + oldTel : '');
   ps.appendRow(r); const lr = ps.getLastRow();
   ps.getRange(lr, H['วันที่รับ'] + 1).setNumberFormat('dd/mm/yyyy'); ps.getRange(lr, H['เวลา'] + 1).setNumberFormat('hh:mm');
   const eid = 'E-' + pad_(maxNum_(es, 0) + 1, 6);
