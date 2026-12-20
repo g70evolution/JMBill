@@ -378,12 +378,11 @@
         '<div class="ptabs">' + t.pages.map((q, i) => '<button class="ptab' + (i === E.page ? ' on' : '') + '" data-pg="' + i + '">' + esc(q.name) + ((q.at || []).indexOf('@issue') >= 0 ? ' <small>ออกบิล</small>' : '') + '</button>').join('') +
           '<button class="ptab add" id="padd" title="เพิ่มแผ่น">+ แผ่น</button><span class="sp"></span><button class="btn sm" id="pset">⚙ ตั้งค่าแผ่นนี้</button></div>' +
         (p.same ? '' : '<div class="tbar"><span class="hint">เพิ่ม</span>' + Object.keys(ELN).map(k => '<button class="tb" data-add="' + k + '" title="เพิ่ม' + ELN[k] + '"><b>' + ICON[k] + '</b>' + ELN[k] + '</button>').join('') + '</div><input type="file" id="pimg" accept="image/*" hidden>') +
-        '<div class="zbar"><button class="btn sm" id="zout" title="ซูมออก (Ctrl+เลื่อนเมาส์)">−</button><button class="btn sm" id="zfit" title="พอดีหน้าจอ">' + Math.round((E.zoom || 1) * 100) + '%</button><button class="btn sm" id="zin" title="ซูมเข้า (Ctrl+เลื่อนเมาส์)">+</button>' +
-          '<span class="mgn" title="ระยะขอบปริ้นของแม่แบบนี้ (0-5 มม.) · วางของและจัดชิดได้ไม่เกินเส้นประนี้"><span class="hint">ขอบปริ้น</span><button class="btn sm" id="mgm">−</button><input type="number" id="mgv" min="0" max="5" step="0.1" value="' + margin(t).toFixed(1) + '"><button class="btn sm" id="mgp">+</button><span class="hint">มม.</span><button class="btn sm" id="mgfit" title="ขยับทุกชิ้นทุกแผ่นของแม่แบบนี้ให้อยู่ในเส้นประ ชิ้นตำแหน่งเดียวกันขยับเท่ากัน">⇲ จัดทุกชิ้นเข้าขอบ</button></span></div>' +
+        '<div class="zbar"><button class="btn sm" id="zout" title="ซูมออก (Ctrl+เลื่อนเมาส์)">−</button><button class="btn sm" id="zfit" title="พอดีหน้าจอ">' + Math.round((E.zoom || 1) * 100) + '%</button><button class="btn sm" id="zin" title="ซูมเข้า (Ctrl+เลื่อนเมาส์)">+</button></div>' +
         '<div class="stwrap" id="stwrap"><div class="stage' + (E.grid !== false ? ' grid' : '') + '" id="stage"></div></div>' +
         '<div class="srow" style="justify-content:center;margin-top:8px"><span class="hint">ดูเป็นสถานะ</span><select id="pvst"><option value="">' + esc(t.statuses[0].name) + ' (ออกบิล)</option>' + t.statuses.slice(1).map(s => '<option' + (E.pvst === s.name ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('') + '</select>' +
         '<label class="chip sm"><input type="checkbox" id="pvreal"' + (E.useReal ? ' checked' : '') + '> ข้อมูลบิลล่าสุด</label><label class="chip sm"><input type="checkbox" id="pvgrid"' + (E.grid !== false ? ' checked' : '') + '> เส้นตาราง</label><button class="btn sm" id="ptest">🖨 ปริ้นทดสอบ</button></div>' +
-        '<div class="hint" style="text-align:center;margin-top:6px">A6 105×148 มม. · เส้นประ = ขอบปริ้น · ลากเพื่อย้าย · มุมขวาล่างเพื่อย่อขยาย · ปุ่มลูกศรเลื่อนทีละ 0.5 มม. · Delete ลบชิ้น</div></div>' +
+        '<div class="hint" style="text-align:center;margin-top:6px">A6 105×148 มม. · ลากเพื่อย้าย · มุมขวาล่างเพื่อย่อขยาย · ปุ่มลูกศรเลื่อนทีละ 0.5 มม. · Delete ลบชิ้น</div></div>' +
       '<div class="panel prop ecside" style="width:300px" id="props"></div></div>';
     const $q = s => body.querySelector(s);
     body.querySelectorAll('[data-pg]').forEach(x => x.onclick = () => { E.page = +x.dataset.pg; E.sel = -1; drawPrint(body, t); });
@@ -391,9 +390,6 @@
     $q('#padd').onclick = () => { t.pages.push({ id: uid('p'), name: 'แผ่นใหม่', at: [], els: [] }); E.page = t.pages.length - 1; E.sel = -1; dirty(); drawPrint(body, t); };
     $q('#pset').onclick = () => pageSet(t, p, body);
     const zoom = z => { E.zoom = Math.max(0.5, Math.min(4, Math.round(z * 4) / 4)); $q('#zfit').textContent = Math.round(E.zoom * 100) + '%'; drawStage(body, t, p); };
-    const setM = v => { v = Math.round(Math.max(0, Math.min(5, +v || 0)) * 10) / 10; t.margin = v; $q('#mgv').value = v.toFixed(1); dirty(); paint(); };
-    $q('#mgfit').onclick = async () => { const n = await fitAll(t); if (n) dirty(); drawPrint(body, t); toast(n ? 'ขยับเข้าขอบ ' + n + ' ชิ้น (ทุกแผ่น) · กดบันทึกแม่แบบ' : 'ทุกชิ้นอยู่ในขอบแล้ว', 2500); };
-    $q('#mgm').onclick = () => setM(margin(t) - 0.1); $q('#mgp').onclick = () => setM(margin(t) + 0.1); $q('#mgv').onchange = e => setM(e.target.value);
     $q('#zin').onclick = () => zoom((E.zoom || 1) + 0.25); $q('#zout').onclick = () => zoom((E.zoom || 1) - 0.25); $q('#zfit').onclick = () => zoom(1);
     $q('#stwrap').addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoom((E.zoom || 1) + (e.deltaY < 0 ? 0.25 : -0.25)); }, { passive: false });
     $q('#pvst').onchange = e => { E.pvst = e.target.value; paint(); };
@@ -421,43 +417,11 @@
     if ($o('#pdel')) $o('#pdel').onclick = () => { if (!confirm('ลบแผ่น "' + p.name + '"?')) return; t.pages.forEach(q => { if (q.same === p.id) { q.els = clone(R.pageEls(t, q)); delete q.same; } }); t.statuses.forEach(s => s.print = (s.print || []).filter(x => x !== p.id)); t.pages.splice(E.page, 1); E.page = 0; E.sel = -1; dirty(); close(); };
     o.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => setTimeout(() => drawPrint(body, t))));
   }
-  // ระยะขอบปริ้นของแม่แบบ (มม.) 0-5 ตั้งต้น 3 · วางของ/จัดชิดได้ไม่เกินขอบนี้
-  const margin = t => R.margin(t);
-  // พื้นที่วางของบนกระดาษ = ด้านในเส้นขอบปริ้น · แถบสีอยู่ด้านในเส้นขอบ ด้านที่มีแถบสีจึงหักความหนาแถบ + ช่องว่าง 1 มม.
+  // พื้นที่วางของบนกระดาษ (หักแถบสีที่ขอบ) ใช้จัดชิดซ้าย/กลาง/ขวา
   function area(p, t) {
-    const M = margin(t); let l = 0, r = 0, tp = 0;
-    R.pageEls(t, p).forEach(e => { if (e.t !== 'stripe') return; const k = (e.thick || 8) + 1; if ((e.side || 'r') === 'r') r = Math.max(r, k); else if (e.side === 'l') l = Math.max(l, k); else tp = Math.max(tp, k); });
-    return { l: M + l, r: R.PAPER.w - M - r, t: M + tp, b: R.PAPER.h - M };
-  }
-  // ดันชิ้นให้อยู่ในขอบปริ้น (ไม่รวมแถบสีและแถบคาด) · rs = ย่อขยาย: จำกัดกว้าง/สูงแทนการเลื่อน
-  function fitArea(el, A, bd, rs) {
-    if (!el || el.t === 'stripe' || el.t === 'stamp') return;
-    const r1 = v => Math.round(v * 10) / 10, h = el.h || (bd && bd.h) || 0;
-    if (rs) { if (el.x + el.w > A.r) el.w = Math.max(3, r1(A.r - el.x)); if (el.h && el.y + el.h > A.b) el.h = Math.max(2, r1(A.b - el.y)); return; }
-    const w = el.w || (bd && bd.w) || 0;
-    el.x = r1(Math.max(A.l, Math.min(el.x, A.r - w))); el.y = r1(Math.max(A.t, Math.min(el.y, A.b - h)));
-  }
-  // จัดทุกชิ้นทุกแผ่นให้อยู่ในขอบปริ้น · ใช้กรอบเดียวกันทั้งแม่แบบ (แคบสุดของทุกแผ่น) ชิ้นตำแหน่งเดียวกันในแต่ละแผ่นจึงขยับเท่ากัน
-  // เกินซ้าย = ขยับขอบซ้ายเข้ามาแต่คงขอบขวา (ย่อกว้าง) · เกินขวา = ย่อกว้าง · เกินบน/ล่าง = เลื่อนลง/ขึ้น
-  async function fitAll(t) {
-    await R.prepare(t, CACHE);
-    let A = null, n = 0; const r1 = v => Math.round(v * 10) / 10;
-    t.pages.forEach(p => { const a = area(p, t); A = A ? { l: Math.max(A.l, a.l), r: Math.min(A.r, a.r), t: Math.max(A.t, a.t), b: Math.min(A.b, a.b) } : a; });
-    t.pages.forEach(p => {
-      if (p.same) return; const bounds = []; R.drawPage(p, t, sample(t, t.statuses[0].name), {}, CACHE, { px: 1, bounds });
-      p.els.forEach((el, i) => {
-        if (el.t === 'stripe' || el.t === 'stamp') return;
-        const o = JSON.stringify(el), bd = bounds[i] || {};
-        if (!el.w && bd.w) el.w = r1(bd.w);
-        if (el.x < A.l) { const right = el.x + el.w; el.x = r1(A.l); el.w = Math.max(3, r1(Math.min(right, A.r) - el.x)); }
-        if (el.x + el.w > A.r) { el.w = Math.max(3, r1(A.r - el.x)); if (el.x + el.w > A.r) el.x = r1(A.r - el.w); }
-        const h = el.h || bd.h || 0;
-        if (el.y < A.t) el.y = r1(A.t);
-        if (el.y + h > A.b) { el.y = r1(Math.max(A.t, A.b - h)); if (el.h && el.y + el.h > A.b) el.h = Math.max(2, r1(A.b - el.y)); }
-        if (JSON.stringify(el) !== o) n++;
-      });
-    });
-    return n;
+    const M = 6; let l = 0, r = R.PAPER.w, tp = 0;
+    R.pageEls(t, p).forEach(e => { if (e.t !== 'stripe') return; const k = e.thick || 8; if ((e.side || 'r') === 'r') r = Math.min(r, R.PAPER.w - k); else if (e.side === 'l') l = Math.max(l, k); else tp = Math.max(tp, k); });
+    return { l: l + M, r: r - M, t: tp + 4, b: R.PAPER.h - 4 };
   }
   const CACHE = {};
   let _lastCanvas = null;
@@ -492,8 +456,6 @@
     _lastCanvas = R.drawPage(p, t, b, {}, CACHE);
     c.style.opacity = E.grid !== false ? 0.93 : 1;
     st.innerHTML = ''; st.appendChild(c);
-    const A = area(p, t), g = document.createElement('div'); g.className = 'mguide';
-    Object.assign(g.style, { left: A.l * sc + 'px', top: A.t * sc + 'px', width: (A.r - A.l) * sc + 'px', height: (A.b - A.t) * sc + 'px' }); st.appendChild(g);
     if (p.same) return;
     p.els.forEach((el, i) => {
       const r = bounds[i]; if (!r) return;
@@ -512,10 +474,9 @@
       h.onpointermove = ev => {
         const dx = (ev.clientX - x0) / sc, dy = (ev.clientY - y0) / sc; if (Math.abs(dx) + Math.abs(dy) > 0.3) moved = true;
         const sn = v => Math.round(v * 2) / 2;
-        const A = area(T().pages[E.page], T()), bd = (E.bounds || [])[i];
-        if (rs) { el.w = Math.max(3, sn(ow + dx)); if (el.t !== 'text' || oh) el.h = Math.max(2, sn((oh || 10) + dy)); fitArea(el, A, bd, 1); h.style.width = el.w * sc + 'px'; if (el.h) h.style.height = el.h * sc + 'px'; }
+        if (rs) { el.w = Math.max(3, sn(ow + dx)); if (el.t !== 'text' || oh) el.h = Math.max(2, sn((oh || 10) + dy)); h.style.width = el.w * sc + 'px'; if (el.h) h.style.height = el.h * sc + 'px'; }
         else if (el.t === 'stamp') { el.y = sn(oy + dy); h.style.top = (parseFloat(h.style.top) + 0) + 'px'; h.style.transform = 'translateY(' + dy * sc + 'px)'; }
-        else if (el.t !== 'stripe') { el.x = sn(ox + dx); el.y = sn(oy + dy); fitArea(el, A, bd); h.style.transform = 'translate(' + (el.x - ox) * sc + 'px,' + (el.y - oy) * sc + 'px)'; }
+        else if (el.t !== 'stripe') { el.x = sn(ox + dx); el.y = sn(oy + dy); h.style.transform = 'translate(' + (el.x - ox) * sc + 'px,' + (el.y - oy) * sc + 'px)'; }
       };
       h.onpointerup = () => { h.onpointermove = null; if (moved) { dirty(); paint(); refreshProps(); } };
     };
@@ -531,7 +492,7 @@
     if (!E || E.tab !== 'print' || E.sel < 0 || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
     const t = T(), p = t.pages[E.page], el = (p.els || [])[E.sel]; if (!el) return;
     const d = { ArrowLeft: [-0.5, 0], ArrowRight: [0.5, 0], ArrowUp: [0, -0.5], ArrowDown: [0, 0.5] }[e.key];
-    if (d) { e.preventDefault(); el.x += d[0]; el.y += d[1]; fitArea(el, area(p, t), (E.bounds || [])[E.sel]); dirty(); paint(); refreshProps(); }
+    if (d) { e.preventDefault(); el.x += d[0]; el.y += d[1]; dirty(); paint(); refreshProps(); }
     if (e.key === 'Delete') { p.els.splice(E.sel, 1); E.sel = -1; dirty(); draw(); }
   }
   function drawProps(body, t, p) {
@@ -589,7 +550,7 @@
     if (el.t === 'fpattern') h += '<div class="f"><label>รหัสจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'passcode').map(f => '<option' + (el.field === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + col('color', 'สีเส้น', '#111111') + '<div class="chips" style="margin-bottom:8px">' + chk('border', 'กรอบ', true) + chk('hideEmpty', 'ซ่อนเมื่อไม่มีรหัส', true) + '</div><div class="f"><label>คำนำหน้ารหัสตัวเลข/ตัวอักษร</label><input type="text" data-k="pre" value="' + esc(el.pre == null ? 'รหัส : ' : el.pre) + '"></div><div class="hint">รหัสตัวเลข/ตัวอักษร = พิมพ์เป็นข้อความ · ไม่มีรหัสและไม่ติ้กซ่อน = จุดว่าง 9 จุด ให้ลูกค้าวาดเอง</div>';
     if (el.t === 'line' || el.t === 'box') h += col('color', 'สีเส้น', '#111111') + '<div class="f"><label>แบบเส้น</label><div class="chips">' + [['', '━ ทึบ'], ['dash', '╍ ประ'], ['dot', '┈ จุดไข่ปลา']].map(d => '<button class="chip sm' + ((el.dash || '') === d[0] ? ' on' : '') + '" data-dash="' + d[0] + '">' + d[1] + '</button>').join('') + '</div></div>' + num('bw', 'ความหนาเส้น (มม.)', 0.05, 0.1, 3) + (el.t === 'box' ? '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div>' : '');
     if (el.t !== 'stripe' && el.t !== 'stamp') h += '<div class="f"><label>จัดตำแหน่งบนกระดาษ</label><div class="algn">' +
-      [['l', '⇤', 'ชิดซ้าย'], ['c', '↔', 'กลาง'], ['r', '⇥', 'ชิดขวา'], ['fw', '⟷', 'เต็มกว้าง'], ['t', '⤒', 'ชิดบน'], ['m', '↕', 'กลางตั้ง'], ['b', '⤓', 'ชิดล่าง'], ['ct', '✛', 'กลางหน้า']].map(a => '<button class="ab" data-pos="' + a[0] + '" title="' + a[2] + '"><b>' + a[1] + '</b>' + a[2] + '</button>').join('') + '</div><div class="hint">ชิดเส้นประขอบปริ้น (' + margin(t).toFixed(1) + ' มม.) และหลบแถบสีให้เอง</div></div>';
+      [['l', '⇤', 'ชิดซ้าย'], ['c', '↔', 'กลาง'], ['r', '⇥', 'ชิดขวา'], ['fw', '⟷', 'เต็มกว้าง'], ['t', '⤒', 'ชิดบน'], ['m', '↕', 'กลางตั้ง'], ['b', '⤓', 'ชิดล่าง'], ['ct', '✛', 'กลางหน้า']].map(a => '<button class="ab" data-pos="' + a[0] + '" title="' + a[2] + '"><b>' + a[1] + '</b>' + a[2] + '</button>').join('') + '</div><div class="hint">เว้นขอบ 6 มม. และหลบแถบสีให้เอง</div></div>';
     if (el.t !== 'stripe' && el.t !== 'stamp') h += '<div class="grid2">' + num('x', 'X (มม.)') + num('y', 'Y (มม.)') + num('w', 'กว้าง (มม.)') + (el.t === 'line' ? '<div></div>' : num('h', el.t === 'text' ? 'สูง (ว่าง = อัตโนมัติ)' : 'สูง (มม.)')) + '</div>';
     { const cf = t.fields.filter(f => f.type === 'calc'); if (cf.length && el.t !== 'stripe') h += '<div class="f"><label>แสดงเมื่อจ่ายครบ (ช่องคำนวณ = 0)</label><select data-k="ifPaid"><option value="">ไม่ใช้</option>' + cf.map(f => '<option' + (el.ifPaid === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select><div class="hint">เช่น แถบคาด "จ่ายแล้ว" เมื่อค้างจ่าย = 0 (มัดจำเท่าค่าซ่อม)</div></div>'; }
     if (el.t !== 'stamp' && el.t !== 'stripe') h += '<div class="f"><label>แสดงเมื่อหัวข้อนี้มีค่า</label><select data-k="ifField"><option value="">แสดงเสมอ</option>' + t.fields.map(f => '<option' + (el.ifField === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select><div class="hint">เช่น ช่องติ้ก หรือรหัสหน้าจอ (ไม่มีรหัส = ไม่แสดง)</div></div>';

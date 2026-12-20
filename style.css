@@ -239,5 +239,3 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 .chips.st1{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-bottom:8px;padding-bottom:2px}.chips.st1::-webkit-scrollbar{display:none}.chips.st1 .chip{flex:0 0 auto}
 .card .age{position:absolute;right:11px;bottom:9px;font-size:12px;font-weight:700;color:var(--mut)}.card .age.old{color:#dc2626}
 .pact{display:flex;gap:6px;margin:2px 0 8px}.pact .btn{flex:1;text-decoration:none;color:inherit;justify-content:center;padding:8px 6px;font-size:14px}
-.zbar{flex-wrap:wrap;align-items:center}.zbar .mgn{display:inline-flex;align-items:center;gap:4px;margin-left:14px}.zbar .mgn .btn{min-width:30px}.zbar .mgn input{width:56px;text-align:center;border:1px solid #cfd5df;border-radius:7px;padding:4px;font-size:14px}
-.stage .mguide{position:absolute;border:1px dashed #ea580c;opacity:.55;pointer-events:none;z-index:0}
