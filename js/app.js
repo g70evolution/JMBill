@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.78';
+  const VERSION = 'v0.1.79';
   const NEED_SCRIPT = 'v0.1.75';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -93,7 +93,7 @@
   }
   async function reload() {
     try {
-      const r = await API.call('init'); S.tpls = r.tpls; migTpls(); const pend = S.bills.filter(b => b.pending && Q.some(q => qBno(q) === b.no)); S.bills = r.bills.map(x => pend.find(p => p.no === x.no) || x).concat(pend.filter(b => !r.bills.some(x => x.no === b.no))); S.since = r.since; S.loaded = true; saveCache(); showVer(r.sv);
+      const r = await API.call('init'); S.tpls = r.tpls; migTpls(); const pend = S.bills.filter(b => b.pending && Q.some(q => qBno(q) === b.no)); S.bills = r.bills.map(x => pend.find(p => p.no === x.no) || x).concat(pend.filter(b => !r.bills.some(x => x.no === b.no))); S.since = r.since; S.loaded = true; saveCache(); showVer(r.sv); setTimeout(stCheck, 300);
       if (!tpl() && S.tpls.length) S.cur = S.tpls[0].code;
       draw(); loadModels();
     } catch (e) { S.loaded = true; draw(); toast('โหลดข้อมูลไม่สำเร็จ: ' + e.message, 4000); }
@@ -801,6 +801,18 @@
     }
     B.bad('ไม่รู้ผลปริ้น', 'ยังไม่ได้ผลปริ้นบิล ' + b.no + ' จากเครื่องกลาง · ดูที่โปรแกรมเครื่องกลาง');
   }
+  // ไอคอนเครื่องปริ้นกลางบนหัวแอป: เช็กทุก 30 วิ (เฉพาะเครื่องที่ติ๊กส่งไปเครื่องปริ้นกลาง) · ไม่ออนไลน์ = เครื่องปริ้นมีกากบาทแดง
+  let stLast = null;
+  async function stCheck() {
+    let el = $('stb'); if (!el) { el = document.createElement('span'); el.id = 'stb'; const qb = $('qb'); if (!qb) return; qb.parentNode.insertBefore(el, qb); el.onclick = async () => { toast('กำลังเช็กเครื่องปริ้นกลาง…'); await stCheck(); const r = stLast; toast(!r ? 'กำลังเช็กเครื่องปริ้นกลาง…' : r.on ? 'เครื่องปริ้นกลางออนไลน์: ' + r.st.map(x => x.p + '. ' + x.n + (x.off ? ' (หยุดอยู่)' : x.b ? ' (กำลังปริ้น)' : '')).join(' · ') : 'เครื่องปริ้นกลางไม่ได้เปิด' + (r.seen > 0 ? ' (ออนไลน์ล่าสุด ' + (r.seen < 3600 ? Math.round(r.seen / 60) + ' นาที' : Math.round(r.seen / 3600) + ' ชม.') + 'ก่อน)' : '') + ' · เปิดโปรแกรม JMBill-Print ที่คอม หรือเอาติ๊ก ส่งไปเครื่องปริ้นกลาง ออกเพื่อปริ้นจากมือถือ', 4500); }; }
+    if (localStorage.getItem('jmb.station') === '0' || document.hidden) { el.hidden = localStorage.getItem('jmb.station') === '0'; return; }
+    el.hidden = false;
+    try { const r = await API.call('printSt', {}); const on = (r.st || []).some(x => !x.off) && r.seen >= 0 && r.seen < 30; stLast = { on, seen: r.seen, st: r.st || [] }; }
+    catch (e) { if (stLast) return; stLast = { on: false, seen: -1, st: [] }; }
+    el.className = 'stb' + (stLast.on ? ' on' : ' off'); el.title = stLast.on ? 'เครื่องปริ้นกลางออนไลน์' : 'เครื่องปริ้นกลางไม่ได้เปิด';
+    el.innerHTML = '🖨' + (stLast.on ? '<i class="ok"></i>' : '<i class="x">✕</i>');
+  }
+  setInterval(stCheck, 30000); document.addEventListener('visibilitychange', () => { if (!document.hidden) stCheck(); });
   function qBadge() {
     const el = $('qb'); if (!el) return;
     el.hidden = !Q.length; if (!Q.length) return;
@@ -858,7 +870,7 @@
     const canv = {}; pages.forEach(p => canv[p.id] = R.drawPage(p, t, b, imgs, IMGCACHE));
     const pv = o.querySelector('#pv'), btn = o.querySelector('#prn');
     const show = () => { pv.innerHTML = ''; pages.filter(p => sel.has(p.id)).forEach(p => pv.appendChild(canv[p.id])); if (!sel.size) pv.innerHTML = '<div class="empty">เลือกแผ่นที่จะปริ้น</div>'; btn.disabled = !sel.size; btn.textContent = (stOn() ? '🖧 ส่งปริ้น ' : '🖨 ปริ้น ') + sel.size + ' แผ่น'; };
-    o.querySelector('#pvst1').onchange = e => { localStorage.setItem('jmb.station', e.target.checked ? '1' : '0'); o.querySelector('.pvhint').textContent = hintTxt(); show(); };
+    o.querySelector('#pvst1').onchange = e => { localStorage.setItem('jmb.station', e.target.checked ? '1' : '0'); stCheck(); o.querySelector('.pvhint').textContent = hintTxt(); show(); };
     o.querySelectorAll('[data-p]').forEach(c => c.onclick = () => { const id = c.dataset.p; sel.has(id) ? sel.delete(id) : sel.add(id); c.classList.toggle('on', sel.has(id)); show(); });
     show();
     btn.onclick = () => {

@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.78';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.79';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -449,6 +449,7 @@ const API = {
     pq_().appendRow([id, new Date(), s_(d.by), s_(d.bno), s_(d.names), ids.join(' '), 'รอ', '', '', +d.t0 || '', '']);
     return { id, seen: stSeen_() };
   }),
+  printSt: d => { const reg = stReg_(), now = Date.now(); return { seen: stSeen_(), st: Object.keys(reg).filter(k => now - reg[k].t < 30000).map(k => ({ n: reg[k].n, p: reg[k].p, b: !!reg[k].b, off: !!reg[k].off })).sort((a, b) => a.p - b.p) }; },   // สถานะเครื่องปริ้นกลาง (ไอคอนบนหัวแอป)
   printStat: d => { const r = pqFind_(d.id); return r ? { st: s_(r.v[6]), note: s_(r.v[8]), seen: stSeen_(), sn: s_(r.v[11]) } : null; },
   printImgs: d => { const r = pqFind_(d.id); if (!r) return []; return s_(r.v[5]).split(' ').filter(Boolean).map(fid => { try { return 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes()); } catch (e) { return ''; } }).filter(Boolean); },   // รูปของงานเก่า (เก็บ 3 วัน)
   printCancel: d => lock_(() => { const r = pqFind_(d.id), ok = r && (s_(r.v[6]) === 'รอ' || (d.force && s_(r.v[6]) === 'กำลังปริ้น')); if (!ok) return r ? s_(r.v[6]) : '';   // force = เครื่องกลางกดยกเลิกงานที่ค้าง กำลังปริ้น
