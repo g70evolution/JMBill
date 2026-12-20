@@ -19,7 +19,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.80';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.81';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -283,7 +283,7 @@ const API = {
     writeBill_(t, sh, b, row);
     modelAdd_(t, b);
     if (isNew) logStatus_(b.no, '', b.st, b.by, 'ออกบิล');
-    else logStatus_(b.no, b.st, b.st, s_(d.bill.by), 'แก้ไขบิล');
+    else { logStatus_(b.no, b.st, b.st, s_(d.bill.by), 'แก้ไขบิล'); const u = updMain_(t, b); if (u) logStatus_(b.no, b.st, b.st, s_(d.bill.by), u); }   // บิลที่ส่งแอปหลักแล้ว: แก้แล้วอัปเดตตาม
     if (isNew && t.sync && t.sync.to !== 'none' && t.sync.when === 'issue') trySync_(t, sh, b);
     b.log = isNew ? [{ at: b.at, from: '', to: b.st, by: b.by, note: 'ออกบิล' }] : (logsFor_([b.no])[b.no] || []);   // บิลใหม่ไม่ต้องอ่านประวัติทั้งแท็บ
     return b;
@@ -298,6 +298,7 @@ const API = {
     const from = b.st; b.st = st.name; b.sat = new Date().toISOString(); b.done = !!st.done;
     writeBill_(t, sh, b, row);
     logStatus_(b.no, from, b.st, s_(d.by), s_(d.note));
+    { const u = updMain_(t, b); if (u) logStatus_(b.no, b.st, b.st, s_(d.by), u); }   // กรอกหัวข้อตอนเปลี่ยนสถานะ (เช่น ราคาจริง) → อัปเดตแอปหลักถ้าส่งไปแล้ว
     if (!b.ref && t.sync && t.sync.to !== 'none' && t.sync.when === 'done' && (t.sync.to === 'repair' ? repRes_(t)[b.st] : b.done)) trySync_(t, sh, b);   // ซ่อม: ส่งทันทีที่ถึงสถานะที่มีผลซ่อม (ผ่าน/คืน) ไม่ต้องรอลูกค้ารับ
     b.log = logsFor_([b.no])[b.no] || [];
     return b;
@@ -615,6 +616,66 @@ function trySync_(t, sh, b, manual) {
   if (ref === null) return; // สถานะนี้ไม่ต้องส่ง
   b.ref = ref;
   const C = cols_(sh), row = findRow_(sh, b.no); if (row > 0 && C.m._ref != null) sh.getRange(row, C.m._ref + 1).setValue(ref);
+}
+/* ---------- แก้บิลที่ส่งแอปหลักแล้ว → อัปเดตแถวเดิมในแอปหลัก (หาโดยรหัส P-/R- ที่จดไว้ในบิล) ----------
+   คืนข้อความสิ่งที่เปลี่ยน (จดในประวัติบิล) หรือ '' ถ้าไม่มีอะไรเปลี่ยน */
+function updMain_(t, b) {
+  const ref = s_(b.ref); if (!t.sync || !/^[PR]-\d+$/.test(ref)) return '';
+  try {
+    const r = t.sync.to === 'pawn' && ref[0] === 'P' ? updPawn_(t, b, ref) : t.sync.to === 'repair' && ref[0] === 'R' ? updRepair_(t, b, ref) : '';
+    return r ? 'อัปเดตแอปหลัก ' + ref + ': ' + r : '';
+  } catch (e) { return 'อัปเดตแอปหลักไม่ได้ (' + ref + '): ' + String(e.message || e).slice(0, 100); }
+}
+function rowById_(sh, col, id) {   // แถว (เริ่ม 1) ที่คอลัมน์ col (เริ่ม 0) = id · ค้นจากล่างขึ้นบน
+  const n = sh.getLastRow() - 1; if (n < 1 || col == null) return -1;
+  const v = sh.getRange(2, col + 1, n, 1).getValues(); for (let i = n - 1; i >= 0; i--) if (s_(v[i][0]) === id) return i + 2;
+  return -1;
+}
+function setCells_(sh, H, row, vals, txt) {   // เขียนเฉพาะช่องที่ค่าเปลี่ยน · txt = ช่องที่ต้องเก็บเป็นข้อความ (กันเลข 0 หน้าหาย)
+  const cur = sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], ch = [];
+  Object.keys(vals).forEach(k => {
+    if (H[k] == null || vals[k] == null) return; const nv = vals[k], ov = cur[H[k]];
+    if (String(ov).trim() === String(nv).trim()) return;
+    const rg = sh.getRange(row, H[k] + 1); if ((txt || []).indexOf(k) >= 0) rg.setNumberFormat('@'); rg.setValue(nv); ch.push(k);
+  });
+  return ch;
+}
+function updPawn_(t, b, pid) {
+  const M = t.sync.map || {}, v = k => fill_(t, b, M[k]), ss = SpreadsheetApp.openById(CFG.PAWN_ID), ps = ss.getSheetByName('สัญญา');
+  const H = hm_(ps.getRange(1, 1, 1, ps.getLastColumn()).getValues()[0]), row = rowById_(ps, H['รหัสสัญญา'], pid);
+  if (row < 0) throw new Error('ไม่พบสัญญา ' + pid);
+  const BM = bm_(t, b, v), name = v('ชื่อ'), amt = Math.round(Number(v('ยอดจำนำ').replace(/,/g, '')) || 0), vals = { 'ตำหนิ': v('ตำหนิ') };
+  if (name) { vals['ชื่อ'] = name; vals['นามสกุล'] = v('นามสกุล'); }
+  if (BM.m) { vals['ยี่ห้อ'] = BM.b.toUpperCase(); vals['รุ่น'] = BM.m.toUpperCase(); }
+  const pcf = (t.fields || []).find(f => f.type === 'passcode'); if (pcf) vals['รหัสหน้าจอ'] = /^ไม่มี/.test(s_(b.v[pcf.id])) ? '' : s_(b.v[pcf.id]);
+  const pf = idPicField_(t), pic = pf && b.img && b.img[pf.id] && b.img[pf.id][0]; if (pic) vals['รูปบัตร(ไฟล์)'] = fileUrl_(pic);
+  let note = '';
+  const cur = ps.getRange(row, 1, 1, ps.getLastColumn()).getValues()[0];
+  if (amt > 0 && Number(cur[H['ยอดตอนรับ']]) !== amt) {
+    // แก้ยอดได้เฉพาะสัญญาที่ยังไม่มีรายการอื่น (ต่อดอก/เพิ่มยอด/ตัดต้น/ไถ่/หลุด) ไม่งั้นยอดปัจจุบันจะเพี้ยน
+    const es = ss.getSheetByName('เหตุการณ์'), ev = es.getDataRange().getValues();
+    let other = 0, er = -1; for (let i = 1; i < ev.length; i++) if (s_(ev[i][1]) === pid && s_(ev[i][9]) !== 'Y') { if (s_(ev[i][4]) === 'รับจำนำ') er = i + 1; else other++; }
+    if (other) note = 'ไม่แก้ยอด (สัญญามีต่อดอก/ไถ่แล้ว แก้ยอดในแอปหลักเอง)';
+    else {
+      vals['ยอดตอนรับ'] = amt; vals['ยอดปัจจุบัน'] = amt;
+      if (H['ประวัติ(log)'] != null) vals['ประวัติ(log)'] = s_(cur[H['ประวัติ(log)']]).replace(/รับจำนำ [\d,]+/, 'รับจำนำ ' + amt.toLocaleString('en-US'));
+      if (er > 0) es.getRange(er, 6).setValue(amt);
+    }
+  }
+  const ch = setCells_(ps, H, row, vals, ['รหัสหน้าจอ']);
+  try { CacheService.getScriptCache().remove('pref2.n'); } catch (e) {}
+  return [ch.join(', '), note].filter(Boolean).join(' · ');
+}
+function updRepair_(t, b, rid) {
+  const M = t.sync.map || {}, v = k => fill_(t, b, M[k]), sh = SpreadsheetApp.openById(CFG.REPAIR_ID).getSheetByName('ประวัติซ่อม');
+  const H = hm_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]), row = rowById_(sh, H['รหัสงาน'], rid);
+  if (row < 0) throw new Error('ไม่พบงานซ่อม ' + rid);
+  const num = x => Math.max(0, Math.round(Number(String(x).replace(/,/g, '')) || 0)), res = repRes_(t)[b.st];
+  const vals = { 'คนซ่อม': v('คนซ่อม'), 'ชื่อลูกค้า': v('ชื่อลูกค้า'), 'เบอร์โทร': v('เบอร์โทร'), 'อาการ': v('อาการ').replace(/\s*,\s*/g, ','), 'ทุน': num(v('ทุน')), 'ราคาซ่อม': num(v('ราคาซ่อม')), 'หมายเหตุ': v('หมายเหตุ') };
+  if (v('รุ่น')) { vals['ยี่ห้อ'] = v('ยี่ห้อ').toUpperCase(); vals['รุ่น'] = v('รุ่น').toUpperCase(); }
+  if (!vals['ชื่อลูกค้า']) delete vals['ชื่อลูกค้า'];
+  if (res) vals['ผลซ่อม'] = res;
+  return setCells_(sh, H, row, vals, ['เบอร์โทร']).join(', ');
 }
 function syncPawn_(t, b) {
   const M = t.sync.map || {}, v = k => fill_(t, b, M[k]);
