@@ -8,7 +8,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v2.4'
+$VER = 'v2.5'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -246,6 +246,7 @@ function New-Doc($imgs, [string]$name, [string]$prn) {
   if (-not $prn) { throw 'ยังไม่ได้ติ๊กเครื่องปริ้นที่ใช้' }
   $doc = New-Object Drawing.Printing.PrintDocument; $doc.DocumentName = $name
   $doc.PrinterSettings.PrinterName = $prn
+  $doc.PrinterSettings.Copies = 1; $doc.PrinterSettings.Collate = $false   # บางไดรเวอร์ (Epson) จำจำนวนชุดค้างไว้ → บังคับ 1 ชุด
   if (-not $doc.PrinterSettings.IsValid) { throw "ไม่พบเครื่องปริ้น $prn" }
   $pg = $doc.DefaultPageSettings
   $pz = $null; foreach ($z in $doc.PrinterSettings.PaperSizes) { if ($z.PaperName -eq $S.paper) { $pz = $z; break } }
@@ -253,11 +254,12 @@ function New-Doc($imgs, [string]$name, [string]$prn) {
   if ($pz) { $pg.PaperSize = $pz }
   $pg.Landscape = ($S.orient -eq 'L'); $pg.Color = [bool]$S.color; $pg.Margins = New-Object Drawing.Printing.Margins(0, 0, 0, 0)
   foreach ($r in $doc.PrinterSettings.PrinterResolutions) { if ([string]$r.Kind -eq $S.quality) { $pg.PrinterResolution = $r; break } }
-  $st = @{ i = 0; imgs = $imgs }
+  $st = @{ i = 0; n = 0; imgs = @($imgs) }
   $doc | Add-Member -NotePropertyName St -NotePropertyValue $st
-  $doc.add_BeginPrint({ param($src, $e) $src.St.i = 0 })   # ห้ามตั้งชื่อ $s (PowerShell ไม่แยกตัวพิมพ์ จะทับ $S ค่าตั้ง)
+  $doc.add_BeginPrint({ param($src, $e) if ($src.PrintController.IsPreview) { $src.St.i = 0; return }; $src.St.n++; if ($src.St.n -gt 1) { $e.Cancel = $true; PLog "$($src.DocumentName) $($src.PrinterSettings.PrinterName): เริ่มซ้ำครั้งที่ $($src.St.n) ยกเลิก"; return }; $src.St.i = 0; PLog "$($src.DocumentName) $($src.PrinterSettings.PrinterName): เริ่ม $($src.St.imgs.Count) แผ่น" })   # 1 เอกสาร = ปริ้นรอบเดียว   # ห้ามตั้งชื่อ $s (PowerShell ไม่แยกตัวพิมพ์ จะทับ $S ค่าตั้ง)
   $doc.add_PrintPage({
     param($src, $e)
+    if ($src.St.i -ge $src.St.imgs.Count) { $e.HasMorePages = $false; $e.Cancel = $true; PLog "$($src.DocumentName): ขอแผ่นเกิน ยกเลิก"; return }   # กันวนปริ้นซ้ำ
     $im = $src.St.imgs[$src.St.i]
     if ($S.orient -eq 'L') { $im = $im.Clone(); $im.RotateFlip([Drawing.RotateFlipType]::Rotate90FlipNone) }   # แนวนอน: หมุนแผ่นบิลให้พอดีกระดาษ
     # ย่อขนาด % = ย่อทั้งแผ่นบิลเข้าหากึ่งกลางกระดาษ (เช่น 99.5 = เหลือ 99.5% ของขนาดเดิม)
@@ -322,6 +324,9 @@ function Show-Inline([string]$msg) {
 }
 
 # ---------- ตารางงาน ----------
+$script:doneIds = @{}
+# จดการปริ้นไว้ดูย้อนหลัง: %APPDATA%\JMBillPrint\print.log (เก็บ 2000 บรรทัดล่าสุด)
+function PLog([string]$m) { try { $lf = Join-Path $DIR 'print.log'; [IO.File]::AppendAllText($lf, (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + " $m`r`n", [Text.Encoding]::UTF8); if ((Get-Item $lf).Length -gt 400000) { $ls = [IO.File]::ReadAllLines($lf); [IO.File]::WriteAllLines($lf, $ls[($ls.Count - 2000)..($ls.Count - 1)]) } } catch {} }
 $script:busy = $false; $script:printed = 0; $script:hist = @{}; $script:cache = @{}; $script:jobs = @{}
 function Set-Idle { if (-not $script:busy) { $big.Text = if ($chA.Checked) { '✓ พร้อม · รองานจากมือถือ' } else { '⏸ หยุดปริ้นอัตโนมัติอยู่' }; $big.BackColor = if ($chA.Checked) { [Drawing.Color]::FromArgb(240, 253, 244) } else { [Drawing.Color]::FromArgb(254, 243, 199) } } }
 function Ms([object]$v) { if (-not $v) { return 0 }; if ($v -is [double] -or $v -is [int] -or $v -is [long] -or $v -is [decimal]) { return [double]$v }; try { return ([DateTimeOffset][DateTime]::Parse([string]$v)).ToUnixTimeMilliseconds() } catch { return 0 } }
@@ -424,7 +429,7 @@ function Poll {
       Set-Row $j 'กำลังปริ้น' $now 0
     }
     if (-not $chA.Checked) { foreach ($j in $jobs) { Set-Row $j 'รอกดปริ้น' 0 0 }; $script:busy = $false; Set-Idle; return }
-    foreach ($j in $jobs) { [void](Do-Print $script:cache[[string]$j['id']]) }
+    foreach ($j in $jobs) { $jid = [string]$j['id']; if ($script:doneIds.ContainsKey($jid)) { PLog "งาน $jid ได้รับซ้ำ ข้าม"; continue }; $script:doneIds[$jid] = 1; [void](Do-Print $script:cache[$jid]) }   # งานเดิมไม่ปริ้นซ้ำ (ปริ้นซ้ำใช้ปุ่ม)
     $script:busy = $false; Set-Idle
   }
 }
