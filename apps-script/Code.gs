@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.85';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.87';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -129,6 +129,7 @@ function tplGet_(code) { const t = tplAll_().filter(x => x.code === code)[0]; if
 function idPicField_(t) { return (t.fields || []).find(f => f.type === 'image' && (f.idcard || /บัตร/.test(f.label))) || null; }
 // คอลัมน์ "รูปบัตรล่าสุด" ในแท็บลูกค้าของชีทจำนำ (ไม่มี = เพิ่มท้ายตาราง) → เลขคอลัมน์ (เริ่ม 1)
 // หาคอลัมน์จากชื่อหัว (ไม่มี = เพิ่มท้ายตาราง) → เลขคอลัมน์ (เริ่ม 1) · ใช้ร่วมกับแอปหลัก ห้ามอิงตำแหน่ง
+function evRef_(es) { const h = es.getRange(1, 12); if (s_(h.getValue()) === '') h.setValue('อ้างอิง'); }   // แท็บเหตุการณ์ คอลัมน์ 12 (L) อ้างอิง (ตกลงกับแอปหลัก R32)
 function colOf_(sh, name) { const h = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(s_), i = h.indexOf(name); if (i >= 0) return i + 1; const c = h.length + 1; sh.getRange(1, c).setValue(name); return c; }
 function custPicCol_(cs) { const h = cs.getRange(1, 1, 1, cs.getLastColumn()).getValues()[0].map(s_), i = h.indexOf('รูปบัตรล่าสุด'); if (i >= 0) return i + 1; const c = h.length + 1; cs.getRange(1, c).setValue('รูปบัตรล่าสุด'); return c; }
 function pq_() { let sh = ss_().getSheetByName('คิวปริ้น'); if (!sh) { sh = ss_().insertSheet('คิวปริ้น'); sh.appendRow(['รหัส', 'เวลาส่ง', 'ผู้ส่ง', 'เลขบิล', 'แผ่น', 'ไฟล์', 'สถานะ', 'เวลาปริ้น', 'หมายเหตุ', 'กดส่ง(ms)', 'รับงาน', 'เครื่อง']); sh.setFrozenRows(1); } else if (sh.getLastColumn() < 12) sh.getRange(1, 10, 1, 3).setValues([['กดส่ง(ms)', 'รับงาน', 'เครื่อง']]); return sh; }
@@ -640,10 +641,10 @@ function delMain_(t, b, txt) {   // บิลที่ส่งแอปหล�
   try {
     const pawn = ref[0] === 'P', sh = SpreadsheetApp.openById(pawn ? CFG.PAWN_ID : CFG.REPAIR_ID).getSheetByName(pawn ? 'สัญญา' : 'ประวัติซ่อม');
     const H = hm_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]), row = rowById_(sh, H[pawn ? 'รหัสสัญญา' : 'รหัสงาน'], ref);
-    if (row < 0) throw new Error('ไม่พบ ' + ref); if (H['หมายเหตุ'] == null) throw new Error('ไม่มีคอลัมน์ หมายเหตุ');
-    const c = sh.getRange(row, H['หมายเหตุ'] + 1), old = s_(c.getValue());
+    if (row < 0) throw new Error('ไม่พบ ' + ref);
+    const c = sh.getRange(row, colOf_(sh, 'อ้างอิง')), old = s_(c.getValue());   // เขียนลงคอลัมน์ อ้างอิง (R32) ไม่แตะหมายเหตุ
     if (old.indexOf('ลบ ออกบิลผิด') !== 0) c.setValue(txt + (old ? ' · ' + old : ''));
-    return 'เขียนหมายเหตุในแอปหลัก ' + ref + ' แล้ว';
+    return 'เขียนอ้างอิงในแอปหลัก ' + ref + ' แล้ว';
   } catch (e) { return 'เขียนหมายเหตุแอปหลักไม่ได้ (' + ref + '): ' + String(e.message || e).slice(0, 100); }
 }
 function updMain_(t, b) {
@@ -714,7 +715,7 @@ function pawnEnd_(t, b, by) {
     const ss = SpreadsheetApp.openById(CFG.PAWN_ID), es = ss.getSheetByName('เหตุการณ์'), ev = es.getDataRange().getValues();
     for (let i = 1; i < ev.length; i++) if (s_(ev[i][1]) === pid && s_(ev[i][9]) !== 'Y' && ['ไถ่', 'หลุด', 'เปลี่ยนบิล'].indexOf(s_(ev[i][4])) >= 0) return 'แอปหลัก ' + pid + ' มี ' + s_(ev[i][4]) + ' อยู่แล้ว ไม่เพิ่มซ้ำ';
     const dt = ymdBE_(), who = 'แอปบิล:' + by, eid = 'E-' + pad_(maxNum_(es, 0) + 1, 6);
-    es.appendRow([eid, pid, dt, Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'), type, '', '', 'บิล ' + b.no, who, '', '']);
+    es.appendRow([eid, pid, dt, Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'), type, '', '', '', who, '', '', 'บิล ' + b.no]); evRef_(es);
     const er = es.getLastRow(); es.getRange(er, 3).setNumberFormat('dd/mm/yyyy'); es.getRange(er, 4).setNumberFormat('hh:mm');
     const c = pawnRecompute_(ss, pid);
     let out = 'แอปหลัก ' + pid + ': ' + type + ' แล้ว';
@@ -799,12 +800,12 @@ function syncPawn_(t, b) {
   if (pic) { let r2 = row; if (!r2) { const cv2 = cs.getDataRange().getValues(); for (let i = cv2.length - 1; i > 0; i--) if (s_(cv2[i][K['รหัสลูกค้า']]) === s_(cid)) { r2 = i; break; } } if (r2) cs.getRange(r2 + 1, custPicCol_(cs)).setValue(fileUrl_(pic)); }
   // รหัสหน้าจอ + รูปบัตร(ไฟล์) + เลขบิล ของสัญญานี้ (ตกลงชื่อหัวกับแอปหลักแล้ว · แอปหลักเปิดได้ทั้งชื่อไฟล์และลิงก์)
   const pcf = (t.fields || []).find(f => f.type === 'passcode'), pcv = pcf && !/^ไม่มี/.test(s_(b.v[pcf.id])) ? s_(b.v[pcf.id]) : '';
-  ['รหัสหน้าจอ', 'รูปบัตร(ไฟล์)', 'เลขบิล'].forEach(n => colOf_(ps, n));
+  ['รหัสหน้าจอ', 'รูปบัตร(ไฟล์)', 'เลขบิล', 'อ้างอิง'].forEach(n => colOf_(ps, n));
   const H = hm_(ps.getRange(1, 1, 1, ps.getLastColumn()).getValues()[0]), pid = 'P-' + pad_(maxNum_(ps, H['รหัสสัญญา']) + 1, 6), dt = ymdBE_(b.v[(t.fields.filter(f => f.type === 'date')[0] || {}).id]);
   const r = []; Object.keys(H).forEach(k => r[H[k]] = '');
   r[H['รหัสสัญญา']] = pid; r[H['วันที่รับ']] = dt; r[H['เวลา']] = Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'); r[H['รหัสลูกค้า']] = cid; r[H['ชื่อ']] = name; r[H['นามสกุล']] = sur;
   r[H['ยี่ห้อ']] = BM.b.toUpperCase(); r[H['รุ่น']] = BM.m.toUpperCase(); r[H['ตำหนิ']] = v('ตำหนิ'); r[H['ยอดตอนรับ']] = amt; r[H['ยอดปัจจุบัน']] = amt;
-  r[H['ต่อดอก(งวด)']] = 0; r[H['แถม(งวด)']] = 0; r[H['สถานะ']] = 'อยู่ในสัญญา'; r[H['หมายเหตุ']] = (v('หมายเหตุ') || ('บิล ' + b.no)) + (oldTel ? ' · เบอร์เดิม ' + oldTel : '');
+  r[H['ต่อดอก(งวด)']] = 0; r[H['แถม(งวด)']] = 0; r[H['สถานะ']] = 'อยู่ในสัญญา'; r[H['หมายเหตุ']] = v('หมายเหตุ'); r[H['อ้างอิง']] = 'บิล ' + b.no + (oldTel ? ' · เบอร์เดิม ' + oldTel : '');   // ข้อความที่ระบบเขียน → คอลัมน์ อ้างอิง (R32)
   if (H['ประวัติ(log)'] != null) { r[H['ประวัติ(log)']] = Utilities.formatDate(dt, TZ, 'dd/MM/yy') + ' รับจำนำ ' + amt.toLocaleString('en-US'); }   // แบบเดียวกับแอปหลัก เช่น 20/12/69 รับจำนำ 1,000
   if (pcv && H['รหัสหน้าจอ'] != null) r[H['รหัสหน้าจอ']] = pcv;
   if (pic && H['รูปบัตร(ไฟล์)'] != null) r[H['รูปบัตร(ไฟล์)']] = fileUrl_(pic);
@@ -813,7 +814,7 @@ function syncPawn_(t, b) {
   if (pcv && H['รหัสหน้าจอ'] != null) ps.getRange(lr, H['รหัสหน้าจอ'] + 1).setNumberFormat('@').setValue(pcv);   // กันรหัสขึ้นต้น 0 หาย
   ps.getRange(lr, H['วันที่รับ'] + 1).setNumberFormat('dd/mm/yyyy'); ps.getRange(lr, H['เวลา'] + 1).setNumberFormat('hh:mm');
   const eid = 'E-' + pad_(maxNum_(es, 0) + 1, 6);
-  es.appendRow([eid, pid, dt, Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'), 'รับจำนำ', amt, '', 'บิล ' + b.no, 'แอปบิล:' + b.by, '', '']);
+  es.appendRow([eid, pid, dt, Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'), 'รับจำนำ', amt, '', '', 'แอปบิล:' + b.by, '', '', 'บิล ' + b.no]); evRef_(es);
   const er = es.getLastRow(); es.getRange(er, 3).setNumberFormat('dd/mm/yyyy'); es.getRange(er, 4).setNumberFormat('hh:mm');
   try { CacheService.getScriptCache().remove('pref2.n'); } catch (e) {} // ให้รายชื่อลูกค้า/ราคาแนะนำในแอปเห็นสัญญานี้ทันที
   return pid;
@@ -846,7 +847,7 @@ function backfillRepair() {
 function syncRepair_(t, b) {
   const M = t.sync.map || {}, v = k => fill_(t, b, M[k]), res = repRes_(t)[b.st];
   if (!res) return null; // สถานะจบนี้ไม่ส่ง (เช่น ยกเลิก)
-  const sh = SpreadsheetApp.openById(CFG.REPAIR_ID).getSheetByName('ประวัติซ่อม'), H = hm_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
+  const sh = SpreadsheetApp.openById(CFG.REPAIR_ID).getSheetByName('ประวัติซ่อม'); colOf_(sh, 'อ้างอิง'); const H = hm_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
   const rid = 'R-' + pad_(lastNum_(sh) + 1, 6), tm = Utilities.formatDate(new Date(), TZ, 'HHmmss');
   const pics = [], pf = t.fields.filter(f => f.label === M['รูปเครื่อง(ไฟล์)'])[0];
   if (pf && b.img[pf.id] && CFG.REPAIR_PHOTO_FOLDER_ID) {
@@ -859,7 +860,7 @@ function syncRepair_(t, b) {
   r[H['รหัสงาน']] = rid; r[H['วันที่']] = ymdBE_(df ? b.v[df.id] : ''); r[H['เวลา']] = Utilities.formatDate(new Date(), TZ, 'HH:mm:ss');
   r[H['คนซ่อม']] = v('คนซ่อม'); r[H['ชื่อลูกค้า']] = v('ชื่อลูกค้า'); r[H['เบอร์โทร']] = v('เบอร์โทร'); r[H['ยี่ห้อ']] = v('ยี่ห้อ').toUpperCase(); r[H['รุ่น']] = v('รุ่น').toUpperCase();
   r[H['ประเภทเครื่อง']] = v('ประเภทเครื่อง') || 'ลูกค้า'; r[H['อาการ']] = v('อาการ').replace(/\s*,\s*/g, ','); r[H['ผลซ่อม']] = res;
-  r[H['ทุน']] = num(v('ทุน')); r[H['ราคาซ่อม']] = num(v('ราคาซ่อม')); r[H['รูปเครื่อง(ไฟล์)']] = pics.join(';'); r[H['หมายเหตุ']] = v('หมายเหตุ');
+  r[H['ทุน']] = num(v('ทุน')); r[H['ราคาซ่อม']] = num(v('ราคาซ่อม')); r[H['รูปเครื่อง(ไฟล์)']] = pics.join(';'); r[H['หมายเหตุ']] = v('หมายเหตุ'); r[H['อ้างอิง']] = 'บิล ' + b.no;
   sh.appendRow(r); const lr = sh.getLastRow();
   sh.getRange(lr, H['วันที่'] + 1).setNumberFormat('dd/mm/yyyy'); sh.getRange(lr, H['เวลา'] + 1).setNumberFormat('hh:mm');
   if (r[H['เบอร์โทร']]) sh.getRange(lr, H['เบอร์โทร'] + 1).setNumberFormat('@').setValue(r[H['เบอร์โทร']]);
