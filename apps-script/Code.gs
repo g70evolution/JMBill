@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.87';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.88';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -627,7 +627,7 @@ function maxNum_(sh, col, n) {
 function lastNum_(sh) { const n = sh.getLastRow(); if (n < 2) return 0; return parseInt(String(sh.getRange(n, 1).getValue()).replace(/\D/g, ''), 10) || 0; }
 function trySync_(t, sh, b, manual) {
   let ref = '';
-  try { ref = t.sync.to === 'pawn' ? syncPawn_(t, b) : t.sync.to === 'repair' ? syncRepair_(t, b) : ''; }
+  try { ref = t.sync.to === 'pawn' ? syncPawn_(t, b) : t.sync.to === 'repair' ? syncRepair_(t, b) : t.sync.to === 'stock' ? syncStock_(t, b) : ''; }
   catch (e) { ref = 'ผิดพลาด: ' + String(e.message || e).slice(0, 120); }
   if (ref === null) return; // สถานะนี้ไม่ต้องส่ง
   b.ref = ref;
@@ -636,8 +636,9 @@ function trySync_(t, sh, b, manual) {
 /* ---------- แก้บิลที่ส่งแอปหลักแล้ว → อัปเดตแถวเดิมในแอปหลัก (หาโดยรหัส P-/R- ที่จดไว้ในบิล) ----------
    คืนข้อความสิ่งที่เปลี่ยน (จดในประวัติบิล) หรือ '' ถ้าไม่มีอะไรเปลี่ยน */
 const DEL_ST = 'ลบแล้ว';   // สถานะพิเศษของบิลที่ลบ (ไม่อยู่ในแม่แบบ)
-function delMain_(t, b, txt) {   // บิลที่ส่งแอปหลักแล้ว → ใส่ข้อความไว้หน้าหมายเหตุของสัญญา/งานซ่อม (ไม่ลบแถวในแอปหลัก)
-  const ref = s_(b.ref); if (!t.sync || !/^[PR]-\d+$/.test(ref)) return '';
+function delMain_(t, b, txt) {   // บิลที่ส่งแอปหลักแล้ว → ใส่ข้อความไว้หน้าคอลัมน์ อ้างอิง (ไม่ลบแถวในแอปหลัก)
+  const ref = s_(b.ref);
+  if (t.sync && t.sync.to === 'stock' && STK_REF.test(ref)) { try { const sh = stkSh_(), row = stkRow_(sh, b.no); if (row < 0) throw new Error('ไม่พบเครื่องของบิลนี้ในสต็อก'); const c = sh.getRange(row, 21), old = s_(c.getValue()); if (old.indexOf('ลบ ออกบิลผิด') !== 0) c.setValue(txt + (old ? ' · ' + old : '')); return 'เขียนอ้างอิงในสต็อกเครื่อง แถว ' + row + ' แล้ว'; } catch (e) { return 'เขียนอ้างอิงสต็อกไม่ได้: ' + String(e.message || e).slice(0, 100); } } if (!t.sync || !/^[PR]-\d+$/.test(ref)) return '';
   try {
     const pawn = ref[0] === 'P', sh = SpreadsheetApp.openById(pawn ? CFG.PAWN_ID : CFG.REPAIR_ID).getSheetByName(pawn ? 'สัญญา' : 'ประวัติซ่อม');
     const H = hm_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]), row = rowById_(sh, H[pawn ? 'รหัสสัญญา' : 'รหัสงาน'], ref);
@@ -648,7 +649,8 @@ function delMain_(t, b, txt) {   // บิลที่ส่งแอปหล�
   } catch (e) { return 'เขียนหมายเหตุแอปหลักไม่ได้ (' + ref + '): ' + String(e.message || e).slice(0, 100); }
 }
 function updMain_(t, b) {
-  const ref = s_(b.ref); if (!t.sync || !/^[PR]-\d+$/.test(ref)) return '';
+  const ref = s_(b.ref); if (t.sync && t.sync.to === 'stock' && STK_REF.test(ref)) { try { const r = updStock_(t, b); return r ? 'อัปเดตสต็อกเครื่อง: ' + r : ''; } catch (e) { return 'อัปเดตสต็อกไม่ได้: ' + String(e.message || e).slice(0, 100); } }
+  if (!t.sync || !/^[PR]-\d+$/.test(ref)) return '';
   try {
     const r = t.sync.to === 'pawn' && ref[0] === 'P' ? updPawn_(t, b, ref) : t.sync.to === 'repair' && ref[0] === 'R' ? updRepair_(t, b, ref) : '';
     return r ? 'อัปเดตแอปหลัก ' + ref + ': ' + r : '';
@@ -750,6 +752,46 @@ function pawnRecompute_(ss, pid) {   // = recompute_ ของแอปหลั
   else if (st === 'อยู่ในสัญญา') put('วันไถ่/หลุด', '');
   const g = k => H[k] == null ? '' : rv[H[k]];
   return { name: s_(g('ชื่อ')), sur: s_(g('นามสกุล')), brand: s_(g('ยี่ห้อ')), model: s_(g('รุ่น')), flaw: s_(g('ตำหนิ')), a0: Number(g('ยอดตอนรับ')) || 0, a: amt };
+}
+/* ---------- บิลรับซื้อ → แท็บ สต็อกเครื่อง (ไฟล์บัญชีร้าน) แทนการลงสต็อกจากบัญชีในแอปหลัก ----------
+   มือ2 · รอเช็ค · รับซื้อมา · ปกติ · คอลัมน์ 21 อ้างอิง = บิล <เลขบิล> (หน้าสต็อกจับคู่กับเครื่องเดิมเองด้วย IMEI/รุ่น+ราคา) */
+const STK_REF = /^สต็อกเครื่อง/;
+function stkSh_() { const sh = SpreadsheetApp.openById(CFG.ACCOUNT_ID).getSheetByName('สต็อกเครื่อง'); if (!sh) throw new Error('ไม่พบแท็บ สต็อกเครื่อง ในไฟล์บัญชีร้าน'); return sh; }
+function stkRow_(sh, no) { const n = sh.getLastRow() - 1; if (n < 1 || sh.getLastColumn() < 21) return -1; const v = sh.getRange(2, 21, n, 1).getValues(), re = new RegExp('(^|[\\s·])บิล ' + no.replace(/[-]/g, '\\-') + '($|[\\s·])'); for (let i = n - 1; i >= 0; i--) if (re.test(s_(v[i][0]))) return i + 2; return -1; }
+function stkVals_(t, b) {   // ค่าจากบิลตามที่จับคู่ไว้ในแม่แบบ
+  const M = t.sync.map || {}, v = k => fill_(t, b, M[k]), num = x => Math.max(0, Math.round(Number(String(x).replace(/,/g, '')) || 0));
+  return { d: ymdBE_(v('วันที่รับเครื่อง')), brand: v('ยี่ห้อ').toUpperCase(), model: v('รุ่น').toUpperCase(), imei: v('IMEI'), spec: v('สเปค'), buy: num(v('ราคารับซื้อ')), price: num(v('ราคาตั้งขาย')), note: v('หมายเหตุ') };
+}
+function stkLogRow_(who, row, label, act, detail) { try { const lg = SpreadsheetApp.openById(CFG.ACCOUNT_ID).getSheetByName('ประวัติสต็อกเครื่อง'); if (lg) { lg.appendRow([new Date(), who, row, label, act, detail]); lg.getRange(lg.getLastRow(), 1).setNumberFormat('d/m/yyyy HH:mm'); } } catch (e) {} }
+function stkFreeRow_(sh) {   // แถวว่างแรก (คอลัมน์ B ว่าง) + เติมสูตร ลำดับ/ต้นทุนรวม/กำไร ถ้ายังไม่มี (= stkEnsure_ ของแอปหลัก)
+  const last = sh.getLastRow(), col = last >= 2 ? sh.getRange(2, 2, last - 1, 1).getValues() : []; let at = 0;
+  for (let i = 0; i < col.length; i++) if (s_(col[i][0]) === '') { at = i + 2; break; }
+  if (!at) at = Math.max(last, 1) + 1;
+  if (at > sh.getMaxRows() || s_(sh.getRange(at, 1).getFormula()) === '') {
+    if (at > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), at - sh.getMaxRows());
+    sh.getRange(at, 1).setFormula('=IF($B' + at + '="","",ROW()-1)'); sh.getRange(at, 14).setFormula('=IF($B' + at + '="","",N($K' + at + ')+N($L' + at + ')+N($M' + at + '))'); sh.getRange(at, 18).setFormula('=IF(AND($B' + at + '<>"",$Q' + at + '<>""),$Q' + at + '-$N' + at + ',"")');
+  }
+  return at;
+}
+function syncStock_(t, b) {
+  const sh = stkSh_(), x = stkVals_(t, b); if (!x.brand && !x.model) throw new Error('ข้อมูลไม่ครบ (ยี่ห้อ/รุ่น)');
+  if (stkRow_(sh, b.no) > 0) return 'สต็อกเครื่อง แถว ' + stkRow_(sh, b.no);   // ส่งซ้ำ = ใช้แถวเดิม
+  const at = stkFreeRow_(sh);
+  sh.getRange(at, 2, 1, 12).setValues([['มือ2', 'รอเช็ค', 'รับซื้อมา', 'ปกติ', x.d, x.brand, x.model, '', x.spec, x.buy, 0, 0]]);
+  sh.getRange(at, 6).setNumberFormat('d/m/yyyy'); sh.getRange(at, 9).setNumberFormat('@').setValue(x.imei); sh.getRange(at, 15).setValue(x.price || ''); sh.getRange(at, 19).setValue(x.note); sh.getRange(at, 21).setValue('บิล ' + b.no);
+  stkLogRow_('แอปบิล:' + b.by, at, (x.brand + ' ' + x.model).trim(), 'เพิ่มสต็อก', 'มือ2 · รับซื้อมา · บิล ' + b.no + ' · ทุน ' + x.buy + ' · ขายแปะ ' + x.price);
+  return 'สต็อกเครื่อง แถว ' + at;
+}
+function updStock_(t, b) {   // แก้บิล → แก้แถวเดิม (เครื่องที่ขายแล้วไม่แก้)
+  const sh = stkSh_(), row = stkRow_(sh, b.no); if (row < 0) throw new Error('ไม่พบเครื่องของบิลนี้ในสต็อก');
+  const cur = sh.getRange(row, 1, 1, 21).getValues()[0]; if (cur[15] !== '' && cur[15] != null) return 'ขายแล้ว ไม่แก้สต็อก';
+  const x = stkVals_(t, b), want = { 6: x.d, 7: x.brand, 8: x.model, 9: x.imei, 10: x.spec, 11: x.buy, 15: x.price || '', 19: x.note }, nm = { 6: 'วันที่รับ', 7: 'ยี่ห้อ', 8: 'รุ่น', 9: 'IMEI', 10: 'สเปค', 11: 'ราคารับซื้อ', 15: 'ราคาตั้งขาย', 19: 'หมายเหตุ' }, ch = [];
+  Object.keys(want).forEach(c => { c = +c; const ov = cur[c - 1], nv = want[c];
+    if (c === 7 && !nv || c === 8 && !nv) return;
+    const same = ov instanceof Date && nv instanceof Date ? Utilities.formatDate(ov, TZ, 'yyyyMMdd') === Utilities.formatDate(nv, TZ, 'yyyyMMdd') : String(ov).trim() === String(nv).trim();
+    if (same) return; const rg = sh.getRange(row, c); if (c === 9) rg.setNumberFormat('@'); rg.setValue(nv); if (c === 6) rg.setNumberFormat('d/m/yyyy'); ch.push(nm[c]); });
+  if (ch.length) stkLogRow_('แอปบิล:' + b.by, row, (x.brand + ' ' + x.model).trim(), 'แก้จากบิล', 'บิล ' + b.no + ' · ' + ch.join(', '));
+  return ch.join(', ');
 }
 function lostToStock_(who, pid, c, dt) {   // = stkFromLost_ + stkAdd_ ของแอปหลัก (แท็บ สต็อกเครื่อง ในไฟล์บัญชีร้าน)
   const ss = SpreadsheetApp.openById(CFG.ACCOUNT_ID), sh = ss.getSheetByName('สต็อกเครื่อง'); if (!sh) return 'ไม่พบแท็บ สต็อกเครื่อง ไม่ได้ลงสต็อก';

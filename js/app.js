@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.87';
-  const NEED_SCRIPT = 'v0.1.87';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.88';
+  const NEED_SCRIPT = 'v0.1.88';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -963,7 +963,7 @@
   }
   // ลบบิลที่ออกผิด: บิลขึ้นสถานะ ลบแล้ว (ไม่หายจากประวัติ) · บิลที่ส่งแอปหลักแล้ว ระบบเขียนหมายเหตุในแอปหลักให้มินตรวจ
   function delPop(b, t) {
-    const sent = /^[PR]-\d+$/.test(b.ref || ''), pend = !!b.pending || (t.sync && t.sync.to !== 'none' && !b.ref && t.sync.when === 'issue');
+    const sent = /^([PR]-\d+$|สต็อกเครื่อง)/.test(b.ref || ''), pend = !!b.pending || (t.sync && t.sync.to !== 'none' && !b.ref && t.sync.when === 'issue');
     const o = ov('<h3>🗑 ลบบิล ' + esc(b.no) + '<button class="x" data-close>✕</button></h3>' +
       '<div class="hint">ใช้กับบิลที่ออกผิด บิลจะขึ้นสถานะ <b>ลบแล้ว</b> ยังดูย้อนหลังได้ในประวัติ' + (sent ? '<br>แอปหลัก ' + esc(b.ref) + ' จะไม่ถูกลบ แต่ช่องหมายเหตุจะขึ้นว่า <b>ลบ ออกบิลผิด: …</b> พร้อมชื่อผู้ลบ' : pend ? '<br>ถ้าบิลส่งเข้าแอปหลักแล้ว ระบบจะเขียนหมายเหตุในแอปหลักให้' : '') + '</div>' +
       '<div class="f"><label>เหตุผลที่ลบ *</label><textarea id="dwhy" rows="2" placeholder="เช่น ใส่ยอดผิด ออกบิลใหม่แล้วเลขที่ ..."></textarea></div>' +

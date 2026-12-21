@@ -10,6 +10,7 @@
   const SPECIAL = ['เลขบิล', 'วันที่ออกบิล', 'เวลาออกบิล', 'ผู้ออกบิล', 'สถานะ', 'วันเวลาสถานะ', 'ผู้เปลี่ยนสถานะ', 'แบบบิล'];
   const SYNC_KEYS = {
     pawn: ['ชื่อ', 'นามสกุล', 'เลขบัตรประชาชน', 'เบอร์โทร', 'ยี่ห้อ', 'รุ่น', 'ตำหนิ', 'ยอดจำนำ', 'หมายเหตุ'],
+    stock: ['วันที่รับเครื่อง', 'ยี่ห้อ', 'รุ่น', 'IMEI', 'สเปค', 'ราคารับซื้อ', 'ราคาตั้งขาย', 'หมายเหตุ'],
     repair: ['วันที่', 'คนซ่อม', 'ชื่อลูกค้า', 'เบอร์โทร', 'ยี่ห้อ', 'รุ่น', 'ประเภทเครื่อง', 'อาการ', 'ทุน', 'ราคาซ่อม', 'รูปเครื่อง(ไฟล์)', 'หมายเหตุ']
   };
   let E = null; // สถานะของหน้าแก้
@@ -628,11 +629,23 @@
   function refreshListText() { const t = T(), p = t.pages[E.page], x = document.querySelector('[data-el="' + E.sel + '"] span:last-child'), el = p.els[E.sel]; if (x && el) x.textContent = el.text || ''; }
 
   // ---------- ส่งแอปหลัก ----------
+  // สต็อก: จับคู่หัวข้อให้อัตโนมัติจากชนิด/ชื่อหัวข้อ (ช่องที่ตั้งไว้แล้วไม่ทับ)
+  function stockAutoMap(t, s) {
+    s.map = s.map || {}; const F = t.fields, find = fn => F.find(fn), L = f => '{' + f.label + '}', set = (k, v) => { if (v && !s.map[k]) s.map[k] = v; };
+    const md = find(f => f.type === 'model'), dt = find(f => f.type === 'date'), im = find(f => f.type === 'imei' || /imei/i.test(f.label));
+    if (md) { set('ยี่ห้อ', '{' + md.label + '|ยี่ห้อ}'); set('รุ่น', '{' + md.label + '|รุ่น}'); }
+    else { const b = find(f => /ยี่ห้อ/.test(f.label)), m = find(f => /รุ่น/.test(f.label)); if (b) set('ยี่ห้อ', L(b)); if (m) set('รุ่น', L(m)); }
+    if (dt) set('วันที่รับเครื่อง', L(dt)); if (im) set('IMEI', L(im));
+    const sp = find(f => /สเปค|สเปก|ความจำ|ROM|RAM/i.test(f.label)); if (sp) set('สเปค', L(sp));
+    const buy = find(f => (f.type === 'money' || f.type === 'number') && /ซื้อ/.test(f.label)) || find(f => f.type === 'money'); if (buy) set('ราคารับซื้อ', L(buy));
+    const pr = find(f => (f.type === 'money' || f.type === 'number') && /ขาย|ตั้ง/.test(f.label)); if (pr) set('ราคาตั้งขาย', L(pr));
+    const nt = F.filter(f => /ตำหนิ|หมายเหตุ/.test(f.label)); if (nt.length) set('หมายเหตุ', nt.map(L).join(' '));
+  }
   function drawSync(body, t) {
     t.sync = t.sync || { to: 'none', when: 'issue', map: {} }; const s = t.sync; s.map = s.map || {};
     const keys = SYNC_KEYS[s.to] || [], imgF = t.fields.filter(f => f.type === 'image').map(f => f.label);
     body.innerHTML = '<div class="panel" style="max-width:760px"><h4>ส่งข้อมูลไปแอปหลัก (ช่วงทดลอง บันทึกสองที่)</h4>' +
-      '<div class="f"><label>ส่งไปที่</label><div class="chips">' + [['none', 'ไม่ส่ง'], ['pawn', 'จำนำ (แท็บ สัญญา + ลูกค้า + เหตุการณ์)'], ['repair', 'ซ่อม (แท็บ ประวัติซ่อม)']].map(x => '<button class="chip sm' + (s.to === x[0] ? ' on' : '') + '" data-to="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>' +
+      '<div class="f"><label>ส่งไปที่</label><div class="chips">' + [['none', 'ไม่ส่ง'], ['pawn', 'จำนำ (แท็บ สัญญา + ลูกค้า + เหตุการณ์)'], ['repair', 'ซ่อม (แท็บ ประวัติซ่อม)'], ['stock', 'สต็อกเครื่อง (บิลรับซื้อ)']].map(x => '<button class="chip sm' + (s.to === x[0] ? ' on' : '') + '" data-to="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>' +
       (s.to === 'none' ? '' : '<div class="f"><label>ส่งเมื่อ</label><div class="chips">' + [['issue', 'ตอนออกบิล'], ['done', 'ตอนบิลจบงาน']].map(x => '<button class="chip sm' + (s.when === x[0] ? ' on' : '') + '" data-when="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>' +
         (s.to === 'repair' ? '<div class="f"><label>ผลซ่อมตามสถานะ (ส่งแอปหลักทันทีที่บิลถึงสถานะนี้ ครั้งเดียวต่อบิล)</label>' + t.statuses.map(x => '<div class="optrow"><span style="flex:1">' + esc(x.name) + '</span><select data-res="' + esc(x.name) + '"><option value="">ไม่ส่ง</option>' + ['ผ่าน', 'คืน'].map(v => '<option' + ((s.result || {})[x.name] === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div>').join('') + '</div>' : '') +
         '<table style="width:100%;border-collapse:collapse;font-size:13px"><tr><th style="text-align:left;padding:5px">ช่องในแอปหลัก</th><th style="text-align:left;padding:5px">ค่าจากบิล (ใส่ {หัวข้อ} หรือข้อความ)</th></tr>' +
@@ -640,8 +653,8 @@
           (k === 'รูปเครื่อง(ไฟล์)' ? '<select data-map="' + esc(k) + '"><option value="">ไม่ส่งรูป</option>' + imgF.map(l => '<option' + (s.map[k] === l ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>'
             : '<input type="text" data-map="' + esc(k) + '" value="' + esc(s.map[k] || '') + '" style="width:100%;border:1px solid #cfd5df;border-radius:7px;padding:5px 7px"' + (s.map[k] ? '' : ' placeholder="ยังไม่เลือก"') + '>') + '</td></tr>').join('') + '</table>' +
         '<div class="hint" style="margin-top:8px;line-height:1.7">หัวข้อที่มี: ' + t.fields.map(f => '{' + esc(f.label) + '}').join(' ') + ' {เลขบิล}<br>' +
-        (s.to === 'pawn' ? 'จำนำ: หา/เพิ่มลูกค้าด้วยเลขบัตรหรือชื่อ-นามสกุล แบบเดียวกับแอปหลัก ต่อดอก/ไถ่ยังทำในแอปหลัก' : 'ซ่อม: ส่ง 1 แถวต่อบิล รูปถูกคัดลอกไปโฟลเดอร์รูปซ่อมเดิม') + ' · บิลเก็บรหัสอ้างอิง (P-/R-) ไว้ ส่งไม่ผ่านกดส่งซ้ำได้ที่บิล</div>') + '</div>';
-    body.querySelectorAll('[data-to]').forEach(b => b.onclick = () => { s.to = b.dataset.to; if (s.to === 'repair' && !s.result) s.result = {}; dirty(); drawSync(body, t); });
+        (s.to === 'pawn' ? 'จำนำ: หา/เพิ่มลูกค้าด้วยเลขบัตรหรือชื่อ-นามสกุล แบบเดียวกับแอปหลัก ต่อดอก/ไถ่ยังทำในแอปหลัก' : s.to === 'stock' ? 'สต็อก: เพิ่ม 1 เครื่องต่อบิล (มือ2 · รอเช็ค · รับซื้อมา) อ้างอิง = บิล เลขบิล · หน้าสต็อกจับคู่กับเครื่องเดิมเอง' : 'ซ่อม: ส่ง 1 แถวต่อบิล รูปถูกคัดลอกไปโฟลเดอร์รูปซ่อมเดิม') + ' · บิลเก็บรหัสอ้างอิง (P-/R-) ไว้ ส่งไม่ผ่านกดส่งซ้ำได้ที่บิล</div>') + '</div>';
+    body.querySelectorAll('[data-to]').forEach(b => b.onclick = () => { s.to = b.dataset.to; if (s.to === 'repair' && !s.result) s.result = {}; if (s.to === 'stock') stockAutoMap(t, s); dirty(); drawSync(body, t); });
     body.querySelectorAll('[data-when]').forEach(b => b.onclick = () => { s.when = b.dataset.when; dirty(); drawSync(body, t); });
     body.querySelectorAll('[data-res]').forEach(x => x.onchange = () => { s.result = s.result || {}; if (x.value) s.result[x.dataset.res] = x.value; else delete s.result[x.dataset.res]; dirty(); });
     body.querySelectorAll('[data-map]').forEach(x => x.oninput = x.onchange = () => { s.map[x.dataset.map] = x.value; dirty(); });
