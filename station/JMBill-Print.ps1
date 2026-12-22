@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v3.0'
+$VER = 'v3.1'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -122,8 +122,11 @@ function CB($x, $y, $w) { $c = New-Object Windows.Forms.ComboBox; $c.DropDownSty
 # v2.0: เลือกได้หลายเครื่องปริ้น ติ๊กเครื่องที่ใช้ โปรแกรมกระจายงานเอง
 $lPr = New-Object Windows.Forms.Label; $lPr.Text = 'เครื่องปริ้นที่ใช้'; $lPr.SetBounds(12, 24, 150, 22); $lPr.Font = New-Object Drawing.Font('Tahoma', 10, [Drawing.FontStyle]::Bold); $gb.Controls.Add($lPr)
 $btF = New-Object Windows.Forms.Button; $btF.Text = '↻ ค้นหาเครื่องใหม่'; $btF.SetBounds(500, 18, 160, 28); $gb.Controls.Add($btF)
+$lUp = New-Object Windows.Forms.Label; $lUp.Text = 'ลำดับ'; $lUp.SetBounds(310, 24, 50, 22); $lUp.TextAlign = 'MiddleRight'; $gb.Controls.Add($lUp)
+$btPU = New-Object Windows.Forms.Button; $btPU.Text = '▲'; $btPU.SetBounds(362, 18, 40, 28); $gb.Controls.Add($btPU)
+$btPD = New-Object Windows.Forms.Button; $btPD.Text = '▼'; $btPD.SetBounds(406, 18, 40, 28); $gb.Controls.Add($btPD)
 $lvP = New-Object Windows.Forms.ListView; $lvP.View = 'Details'; $lvP.CheckBoxes = $true; $lvP.FullRowSelect = $true; $lvP.MultiSelect = $false; $lvP.HeaderStyle = 'Nonclickable'; $lvP.SetBounds(12, 50, 648, 100); $gb.Controls.Add($lvP)
-foreach ($c in @(@('เครื่องปริ้น', 380), @('สถานะ', 130), @('งานในคิว', 110))) { [void]$lvP.Columns.Add($c[0], $c[1]) }
+foreach ($c in @(@('เครื่องปริ้น', 330), @('ลำดับ', 50), @('สถานะ', 130), @('งานในคิว', 110))) { [void]$lvP.Columns.Add($c[0], $c[1]) }
 L 'วิธีแบ่งงาน' 12 156 100
 $rbB = New-Object Windows.Forms.RadioButton; $rbB.Text = 'ทีละบิล (บิลเดียวออกเครื่องเดียว ส่งเครื่องที่คิวน้อยสุด)'; $rbB.SetBounds(114, 156, 546, 22); $gb.Controls.Add($rbB)
 $rbG = New-Object Windows.Forms.RadioButton; $rbG.Text = 'ทีละแผ่น (แผ่นของบิลเดียวกระจายหลายเครื่อง เร็วสุด แต่แผ่นแยกกันอยู่)'; $rbG.SetBounds(114, 180, 546, 22); $gb.Controls.Add($rbG)
@@ -235,15 +238,19 @@ function Q-Info([string]$n) {   # สถานะคิวของเครื�
 }
 function Refresh-Prn {
   foreach ($it in $lvP.Items) {
-    if (-not $it.Checked) { $it.SubItems[1].Text = 'ไม่ใช้'; $it.SubItems[2].Text = '-'; $it.ForeColor = [Drawing.Color]::Gray; $it.SubItems[1].ForeColor = [Drawing.Color]::Gray; continue }
-    $qi = Q-Info $it.Text; $it.ForeColor = [Drawing.Color]::Black; $it.SubItems[1].Text = $qi.st; $it.SubItems[2].Text = "$($qi.n) งาน"
-    $it.SubItems[1].ForeColor = switch ($qi.st) { 'ว่าง' { [Drawing.Color]::SeaGreen } 'กำลังปริ้น' { [Drawing.Color]::DarkOrange } '-' { [Drawing.Color]::Gray } default { [Drawing.Color]::Crimson } }
+    $rk = [array]::IndexOf([string[]]@(Prn-List), [string]$it.Text); $it.SubItems[1].Text = $(if ($rk -ge 0) { [string]($rk + 1) } else { '' })
+    if (-not $it.Checked) { $it.SubItems[2].Text = 'ไม่ใช้'; $it.SubItems[3].Text = '-'; $it.ForeColor = [Drawing.Color]::Gray; $it.SubItems[2].ForeColor = [Drawing.Color]::Gray; continue }
+    $qi = Q-Info $it.Text; $it.ForeColor = [Drawing.Color]::Black; $it.SubItems[2].Text = $qi.st; $it.SubItems[3].Text = "$($qi.n) งาน"
+    $it.SubItems[2].ForeColor = switch ($qi.st) { 'ว่าง' { [Drawing.Color]::SeaGreen } 'กำลังปริ้น' { [Drawing.Color]::DarkOrange } '-' { [Drawing.Color]::Gray } default { [Drawing.Color]::Crimson } }
   }
 }
 $script:loadP = $false
 function Load-Printers {
   $script:loadP = $true; $lvP.Items.Clear()
-  foreach ($p in [Drawing.Printing.PrinterSettings]::InstalledPrinters) { $it = New-Object Windows.Forms.ListViewItem([string]$p); $it.UseItemStyleForSubItems = $false; [void]$it.SubItems.Add(''); [void]$it.SubItems.Add(''); $it.Checked = @(Prn-List) -contains [string]$p; [void]$lvP.Items.Add($it) }
+  $inst = @([Drawing.Printing.PrinterSettings]::InstalledPrinters | ForEach-Object { [string]$_ }); $pl = @(Prn-List)
+  $S.printers = [string[]]@($pl | Where-Object { $inst -contains $_ })   # เครื่องที่ถอดออกไปแล้ว ตัดออกจากลำดับ
+  $ord = @(@($S.printers) + @($inst | Where-Object { @($S.printers) -notcontains $_ }))   # ที่ติ๊กไว้อยู่บนสุดตามลำดับ 1 2 3
+  foreach ($p in $ord) { if (-not $p) { continue }; $it = New-Object Windows.Forms.ListViewItem([string]$p); $it.UseItemStyleForSubItems = $false; [void]$it.SubItems.Add(''); [void]$it.SubItems.Add(''); [void]$it.SubItems.Add(''); $it.Checked = @($S.printers) -contains [string]$p; [void]$lvP.Items.Add($it) }
   $script:loadP = $false; Refresh-Prn
 }
 function Fill-Papers {
@@ -256,7 +263,15 @@ function Fill-Papers {
 Load-Printers; Fill-Papers
 $save = { if ($cbZ.SelectedItem) { $S.paper = [string]$cbZ.SelectedItem }; $S.color = $chC.Checked; $S.quality = $QK[$cbQ.SelectedIndex]; $S.auto = $chA.Checked; $S.split = $(if ($rbG.Checked) { 'page' } else { 'bill' })
   $S.orient = @('P', 'L')[$cbO.SelectedIndex]; $S.scale = $SK[$cbS.SelectedIndex]; $S.pct = [double]$nuM.Value; Save-Cfg; Set-Idle; if (Get-Command Show-Inline -ErrorAction SilentlyContinue) { Show-Inline } }
-$lvP.add_ItemChecked({ if ($script:loadP) { return }; $S.printers = [string[]]@($lvP.Items | Where-Object { $_.Checked } | ForEach-Object { [string]$_.Text }); Save-Cfg; Refresh-Prn; Fill-Papers; & $save })
+$lvP.add_ItemChecked({ if ($script:loadP) { return }; $on = @($lvP.Items | Where-Object { $_.Checked } | ForEach-Object { [string]$_.Text }); $S.printers = [string[]]@(@(@(Prn-List) | Where-Object { $on -contains $_ }) + @($on | Where-Object { @(Prn-List) -notcontains $_ })); Save-Cfg; $script:selP = $(if ($lvP.SelectedItems.Count) { [string]$lvP.SelectedItems[0].Text } else { '' }); [void]$lvP.BeginInvoke([Action]{ Load-Printers; Sel-Prn $script:selP; Fill-Papers; & $save }) })   # จัดลำดับรายการใหม่หลังติ๊กเสร็จ
+function Sel-Prn([string]$n) { foreach ($it in $lvP.Items) { if ([string]$it.Text -eq $n) { $it.Selected = $true; $it.EnsureVisible() } } }
+function Move-Prn([int]$d) {   # เลื่อนลำดับเครื่องที่เลือก (ต้องติ๊กไว้ก่อน)
+  if (-not $lvP.SelectedItems.Count) { [Windows.Forms.MessageBox]::Show('คลิกเลือกเครื่องปริ้นที่ติ๊กไว้ก่อน แล้วกด ▲ ▼ เพื่อเลื่อนลำดับ', 'JMBill') | Out-Null; return }
+  $n = [string]$lvP.SelectedItems[0].Text; $pl = [Collections.ArrayList]@(Prn-List); $i = $pl.IndexOf($n); $k = $i + $d
+  if ($i -lt 0 -or $k -lt 0 -or $k -ge $pl.Count) { return }
+  $pl.RemoveAt($i); $pl.Insert($k, $n); $S.printers = [string[]]@($pl); Save-Cfg; Load-Printers; Sel-Prn $n; Fill-Papers
+}
+$btPU.add_Click({ Move-Prn -1 }); $btPD.add_Click({ Move-Prn 1 })
 $btF.add_Click({ Load-Printers; Fill-Papers })
 foreach ($c in @($cbZ, $cbQ, $cbO, $cbS)) { $c.add_SelectedIndexChanged($save) }; $chC.add_CheckedChanged($save); $chA.add_CheckedChanged($save); $nuM.add_ValueChanged($save); $rbG.add_CheckedChanged($save)
 
@@ -299,10 +314,10 @@ function Short-Prn([string]$n) { return (($n -replace '^\\\\[^\\]+\\', '') -repl
 function Print-Images($imgs, [string]$name) {
   # ทีละบิล: ทั้งบิลไปเครื่องที่คิวน้อยสุด · ทีละแผ่น: แผ่นวนแจกทุกเครื่องที่ติ๊ก (เรียงจากคิวน้อยสุด) ส่งเข้าคิวพร้อมกัน
   $pl = @(Prn-List); if (-not $pl.Count) { throw 'ยังไม่ได้ติ๊กเครื่องปริ้นที่ใช้' }
-  $k = $pl.Count; $ord = @(); for ($i = 0; $i -lt $k; $i++) { $pn = [string]$pl[($i + $script:rr) % $k]; $qi = Q-Info $pn; $ord += [pscustomobject]@{ p = $pn; n = $qi.n; i = $i; bad = [int]($qi.st -in @('ออฟไลน์', 'มีปัญหา')) } }
-  $script:rr++
+  # ลำดับ 1 ก่อนเสมอถ้าว่าง · ไม่ว่าง → ลำดับ 2 → 3 … · ไม่ว่างทุกเครื่อง → เครื่องที่คิวน้อยสุด (เท่ากันเอาลำดับดีกว่า)
+  $ord = @(); for ($i = 0; $i -lt $pl.Count; $i++) { $pn = [string]$pl[$i]; $qi = Q-Info $pn; $ord += [pscustomobject]@{ p = $pn; n = $qi.n; i = $i; bad = [int]($qi.st -in @('ออฟไลน์', 'มีปัญหา')); busy = [int]($qi.st -eq 'กำลังปริ้น' -or $qi.n -gt 0) } }
   $ok2 = @($ord | Where-Object { -not $_.bad }); if ($ok2.Count) { $ord = $ok2 }   # ข้ามเครื่องที่ออฟไลน์/มีปัญหา (ถ้าเสียหมดก็ลองตามเดิม)
-  $ord = @($ord | Sort-Object n, i | ForEach-Object { $_.p })
+  $free = @($ord | Where-Object { -not $_.busy }); $ord = @(@(@($free | Sort-Object i) + @($ord | Where-Object { $_.busy } | Sort-Object n, i)) | ForEach-Object { [string]$_.p })
   $sets = [ordered]@{}
   if ($S.split -eq 'page' -and $ord.Count -gt 1) { for ($i = 0; $i -lt @($imgs).Count; $i++) { $pn = $ord[$i % $ord.Count]; if (-not $sets.Contains($pn)) { $sets[$pn] = @() }; $sets[$pn] += $imgs[$i] } }
   else { $sets[$ord[0]] = @($imgs) }
@@ -347,7 +362,7 @@ function Show-Inline([string]$msg) {
 $script:doneIds = @{}
 # จดการปริ้นไว้ดูย้อนหลัง: %APPDATA%\JMBillPrint\print.log (เก็บ 2000 บรรทัดล่าสุด)
 function PLog([string]$m) { try { $lf = Join-Path $DIR 'print.log'; [IO.File]::AppendAllText($lf, (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + " $m`r`n", [Text.Encoding]::UTF8); if ((Get-Item $lf).Length -gt 400000) { $ls = [IO.File]::ReadAllLines($lf); [IO.File]::WriteAllLines($lf, $ls[($ls.Count - 2000)..($ls.Count - 1)]) } } catch {} }
-$script:busy = $false; $script:printed = 0; $script:hist = @{}; $script:cache = @{}; $script:jobs = @{}
+$script:busy = $false; $script:printed = 0; $script:hist = @{}; $script:tms = @{}; $script:cache = @{}; $script:jobs = @{}
 function Set-Idle { if (-not $script:busy) { $big.Text = if ($chA.Checked) { '✓ พร้อม · รองานจากมือถือ' } else { '⏸ หยุดปริ้นอัตโนมัติอยู่' }; $big.BackColor = if ($chA.Checked) { [Drawing.Color]::FromArgb(240, 253, 244) } else { [Drawing.Color]::FromArgb(254, 243, 199) } } }
 function Ms([object]$v) { if (-not $v) { return 0 }; if ($v -is [double] -or $v -is [int] -or $v -is [long] -or $v -is [decimal]) { return [double]$v }; try { return ([DateTimeOffset][DateTime]::Parse([string]$v)).ToUnixTimeMilliseconds() } catch { return 0 } }
 function Sec([double]$a, [double]$b) { if ($a -le 0 -or $b -le 0) { return '' }; return ('+{0:0.0} วิ' -f (($b - $a) / 1000)) }
@@ -358,7 +373,8 @@ function Set-Row($j, [string]$st, [double]$pick, [double]$pat) {
     $t = if ($t0) { [DateTimeOffset]::FromUnixTimeMilliseconds([long]$t0).LocalDateTime.ToString('HH:mm:ss') } else { '' }
     $it = New-Object Windows.Forms.ListViewItem($t); $it.Tag = $id
     foreach ($v in @([string]$j['bno'], [string]$j['names'], [string]$j['by'], '', '', '', '', '')) { [void]$it.SubItems.Add($v) }
-    [void]$lv.Items.Insert(0, $it); $script:hist[$id] = $it
+    $script:tms[$id] = [double]$t0; $at = 0; while ($at -lt $lv.Items.Count -and [double]$script:tms[[string]$lv.Items[$at].Tag] -gt [double]$t0) { $at++ }   # ล่าสุดอยู่บน (ประวัติจากเซิร์ฟเวอร์มาจากใหม่ไปเก่า)
+    [void]$lv.Items.Insert($at, $it); $script:hist[$id] = $it
     while ($lv.Items.Count -gt 60) { $old = $lv.Items[60]; $script:hist.Remove([string]$old.Tag); $script:cache.Remove([string]$old.Tag); $lv.Items.RemoveAt(60) }
   }
   $it = $script:hist[$id]
