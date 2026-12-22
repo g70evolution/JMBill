@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v2.6'
+$VER = 'v2.7'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -167,7 +167,19 @@ $chH = New-Object Windows.Forms.CheckBox; $chH.Text = 'ย่อแล้วซ�
 $chH.add_CheckedChanged({ $S.hide = $chH.Checked; Save-Cfg })
 $lkD = New-Object Windows.Forms.LinkLabel; $lkD.Text = 'ดาวน์โหลดโปรแกรม'; $lkD.SetBounds(756, 14, 130, 20); $lkD.Anchor = 'Top,Right'; $lkD.LinkColor = [Drawing.Color]::White; $lkD.ActiveLinkColor = [Drawing.Color]::Yellow; $lkD.BackColor = [Drawing.Color]::Transparent; $lkD.Font = New-Object Drawing.Font('Tahoma', 9.5, [Drawing.FontStyle]::Underline)
 $btUp = New-Object Windows.Forms.Button; $btUp.SetBounds(892, 8, 180, 30); $btUp.Anchor = 'Top,Right'; $btUp.BackColor = [Drawing.Color]::FromArgb(254, 240, 138); $btUp.Font = New-Object Drawing.Font('Tahoma', 9.5, [Drawing.FontStyle]::Bold); $btUp.Text = "✓ ล่าสุดแล้ว ($VER)"; $btUp.Enabled = $false
-$hdr.Controls.AddRange(@($chH, $lkD, $btUp))
+# เปิดเองตอนเปิดคอม: ทางลัดในโฟลเดอร์ Startup ของ Windows (ครั้งแรกเปิดให้เลย · เอาติ๊กออก = ลบทางลัด)
+$BOOT_LNK = Join-Path ([Environment]::GetFolderPath('Startup')) 'JMBill เครื่องปริ้นกลาง.lnk'
+function Set-Boot([bool]$on) {
+  try {
+    if ($on) { $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($BOOT_LNK); $sc.TargetPath = Join-Path $env:WINDIR 'System32\wscript.exe'; $sc.Arguments = '"' + (Join-Path $PSScriptRoot 'JMBill-Print.vbs') + '"'; $sc.WorkingDirectory = $PSScriptRoot; $sc.Description = 'JMBill เครื่องปริ้นกลาง'; $sc.Save() }
+    elseif (Test-Path -LiteralPath $BOOT_LNK) { Remove-Item -LiteralPath $BOOT_LNK -Force }
+    $S.boot = [int]$on; Save-Cfg
+  } catch { [Windows.Forms.MessageBox]::Show("ตั้งเปิดเองตอนเปิดคอมไม่ได้: $($_.Exception.Message)", 'JMBill') | Out-Null }
+}
+if ($null -eq $S.boot -or $S.boot) { Set-Boot $true }   # ครั้งแรก/ติ๊กไว้: สร้างใหม่ทุกครั้งที่เปิด (เผื่อย้ายโฟลเดอร์)
+$chB = New-Object Windows.Forms.CheckBox; $chB.Text = 'เปิดเองตอนเปิดคอม'; $chB.SetBounds(390, 12, 165, 22); $chB.Anchor = 'Top,Right'; $chB.ForeColor = [Drawing.Color]::White; $chB.BackColor = [Drawing.Color]::Transparent; $chB.Font = New-Object Drawing.Font('Tahoma', 9.5); $chB.Checked = (Test-Path -LiteralPath $BOOT_LNK)
+$chB.add_CheckedChanged({ Set-Boot $chB.Checked })
+$hdr.Controls.AddRange(@($chB, $chH, $lkD, $btUp))
 $RAW = 'https://raw.githubusercontent.com/g70evolution/JMBill/main/station/'; $script:newVer = ''
 function Ver-Num([string]$v) { try { return [version](($v -replace '^v', '') + '.0') } catch { return [version]'0.0' } }
 function Check-Update {   # อ่านเลขเวอร์ชันล่าสุดจากไฟล์ใน GitHub (ไม่ค้างหน้าจอ)
