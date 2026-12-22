@@ -4,11 +4,19 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensions
 [System.Windows.Forms.Application]::EnableVisualStyles()
+# ข้อผิดพลาดระหว่างทำงาน (ปุ่ม/ตัวจับเวลา): จดลง error.log + แจ้งมุมจอ แทนหน้าต่าง Unhandled exception ที่ต้องกดเอง
+[System.Windows.Forms.Application]::SetUnhandledExceptionMode([System.Windows.Forms.UnhandledExceptionMode]::CatchException)
+[System.Windows.Forms.Application]::add_ThreadException({
+  param($o, $ev)
+  $x = $ev.Exception; $wh = ''; try { $ii = $x.ErrorRecord.InvocationInfo; if ($ii) { $wh = "บรรทัด $($ii.ScriptLineNumber): $($ii.Line.Trim())" } } catch {}
+  try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $($x.Message) $wh`r`n") } catch {}
+  try { $script:busy = $false; $tray.ShowBalloonTip(4000, 'JMBill มีข้อผิดพลาด (ทำงานต่อได้)', "$($x.Message)`n$wh", 'Warning') } catch {}
+})
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v2.5'
+$VER = 'v2.6'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -332,6 +340,7 @@ function Set-Idle { if (-not $script:busy) { $big.Text = if ($chA.Checked) { '�
 function Ms([object]$v) { if (-not $v) { return 0 }; if ($v -is [double] -or $v -is [int] -or $v -is [long] -or $v -is [decimal]) { return [double]$v }; try { return ([DateTimeOffset][DateTime]::Parse([string]$v)).ToUnixTimeMilliseconds() } catch { return 0 } }
 function Sec([double]$a, [double]$b) { if ($a -le 0 -or $b -le 0) { return '' }; return ('+{0:0.0} วิ' -f (($b - $a) / 1000)) }
 function Set-Row($j, [string]$st, [double]$pick, [double]$pat) {
+  if ($null -eq $j) { return }
   $id = [string]$j['id']; $script:jobs[$id] = $j; $t0 = Ms $j['t0']; if (-not $t0) { $t0 = Ms $j['at'] }
   if (-not $script:hist.ContainsKey($id)) {
     $t = if ($t0) { [DateTimeOffset]::FromUnixTimeMilliseconds([long]$t0).LocalDateTime.ToString('HH:mm:ss') } else { '' }
@@ -351,13 +360,13 @@ $lv.add_SelectedIndexChanged({
   $btX.Enabled = $has -and ($lv.SelectedItems[0].SubItems[7].Text -in @('รอ', 'กำลังปริ้น', 'รอกดปริ้น'))
   if (-not $has) { Show-Inline; return }
   $id = [string]$lv.SelectedItems[0].Tag
-  if (-not $script:cache.ContainsKey($id)) { $loc = @(Load-Local $id); if ($loc.Count) { $j0 = $script:jobs[$id]; $script:cache[$id] = @{ id = $id; bno = [string]$j0['bno']; imgs = $loc; j = $j0 } } }
+  if (-not $script:cache.ContainsKey($id)) { $loc = @(Load-Local $id); if ($loc.Count) { $j0 = $script:jobs[$id]; if ($null -eq $j0) { $j0 = @{ id = $id; bno = [string]$lv.SelectedItems[0].SubItems[1].Text } }; $script:cache[$id] = @{ id = $id; bno = [string]$j0['bno']; imgs = $loc; j = $j0 } } }
   if ($script:cache.ContainsKey($id)) { $btR.Enabled = [bool]$script:cache[$id].imgs.Count; Show-Inline; return }
   Show-Inline 'กำลังโหลดรูปบิล…'
   $script:want = $id
   Call-Api 'printImgs' @{ id = $id } {
     param($r, $err)
-    $id2 = $script:want; $j = $script:jobs[$id2]
+    $id2 = $script:want; $j = $script:jobs[$id2]; if ($null -eq $j) { $j = @{ id = $id2; bno = '' } }
     if ($err) { Show-Inline "โหลดรูปไม่ได้: $err"; return }
     $ims = @(); foreach ($u in @($r)) { if ($u) { try { $ims += To-Image $u } catch {} } }
     if ($ims.Count) { Save-Local $id2 ([string]$j['bno']) $r }
@@ -367,6 +376,7 @@ $lv.add_SelectedIndexChanged({
 })
 $lv.add_DoubleClick({ $c = Sel-Cache; if ($c -and $c.imgs.Count) { try { Show-Preview $c.imgs ("JMBill " + $c.bno) } catch { & $errBox $_.Exception.Message } } })
 function Do-Print($c) {   # ปริ้นงานจากที่เก็บในเครื่อง (ใช้ทั้งงานใหม่และปริ้นซ้ำ)
+  if ($null -eq $c) { return $false }; if ($null -eq $c.j) { $c.j = @{ id = $c.id; bno = $c.bno } }; if ($null -eq $c.imgs) { $c.imgs = @() }
   $big.Text = "🖨 กำลังปริ้น $($c.bno) ($($c.imgs.Count) แผ่น)"; $big.BackColor = [Drawing.Color]::FromArgb(255, 237, 213); [Windows.Forms.Application]::DoEvents()
   $ok = $true; $why = ''; $c.j['err'] = ''
   try { if (-not $c.imgs.Count) { throw 'ไม่มีรูปแผ่นบิล' }; $c.j['prn'] = Print-Images $c.imgs ("JMBill " + $c.bno) } catch { $ok = $false; $why = $_.Exception.Message }
@@ -390,8 +400,8 @@ function Run-Reprint {
   $id = $script:rp; $script:rp = ''; $c0 = $script:cache[$id]; if (-not $c0) { return }
   # ปริ้นซ้ำ = รายการใหม่บนสุด ผู้ส่ง 'เครื่องปริ้นกลาง' (รายการเดิมคงไว้)
   $now = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); $nid = "$id-r$now"
-  $j = @{ id = $nid; bno = $c0.bno; names = [string]$c0.j['names']; by = 'เครื่องปริ้นกลาง'; t0 = $now }
-  $c = @{ id = $nid; bno = $c0.bno; imgs = $c0.imgs; j = $j; re = $true }; $script:cache[$nid] = $c
+  $j = @{ id = $nid; bno = $c0.bno; names = $(if ($c0.j) { [string]$c0.j['names'] } else { '' }); by = 'เครื่องปริ้นกลาง'; t0 = $now }
+  $c = @{ id = $nid; bno = $c0.bno; imgs = @($c0.imgs); j = $j; re = $true }; $script:cache[$nid] = $c
   $script:busy = $true
   try { Set-Row $c.j 'กำลังปริ้น' 0 0
     if (Do-Print $c) { $tray.ShowBalloonTip(2500, 'JMBill', "ปริ้นซ้ำ $($c.bno) แล้ว", 'Info') }
@@ -416,6 +426,7 @@ function Poll {
       if ($err -eq 'NEED_ADMIN') { $S.tok = ''; Save-Cfg; $tm.Stop(); Ensure-Login; $tm.Start() }
       return
     }
+    if ($null -eq $r) { $r = @{} }   # สคริปต์ตอบว่างกลับมา → ถือว่าไม่มีงาน
     $now = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
     $on.Text = "● ออนไลน์ · ดึงคิวล่าสุด $((Get-Date).ToString('HH:mm:ss'))"; $on.ForeColor = [Drawing.Color]::SeaGreen; Refresh-Prn
     $sts = @(@($r['stations']) | Where-Object { $_ } | ForEach-Object { "$($_['p']). $($_['n'])$(if ($_['me']) { ' (เครื่องนี้)' })$(if ($_['off']) { ' ⏸' } elseif ($_['b']) { ' 🖨' })" })
@@ -429,7 +440,7 @@ function Poll {
       Set-Row $j 'กำลังปริ้น' $now 0
     }
     if (-not $chA.Checked) { foreach ($j in $jobs) { Set-Row $j 'รอกดปริ้น' 0 0 }; $script:busy = $false; Set-Idle; return }
-    foreach ($j in $jobs) { $jid = [string]$j['id']; if ($script:doneIds.ContainsKey($jid)) { PLog "งาน $jid ได้รับซ้ำ ข้าม"; continue }; $script:doneIds[$jid] = 1; [void](Do-Print $script:cache[$jid]) }   # งานเดิมไม่ปริ้นซ้ำ (ปริ้นซ้ำใช้ปุ่ม)
+    foreach ($j in $jobs) { $jid = [string]$j['id']; if ($script:doneIds.ContainsKey($jid)) { PLog "งาน $jid ได้รับซ้ำ ข้าม"; continue }; $script:doneIds[$jid] = 1; try { [void](Do-Print $script:cache[$jid]) } catch { PLog "งาน $jid ปริ้นพัง: $($_.Exception.Message)" } }   # งานเดิมไม่ปริ้นซ้ำ (ปริ้นซ้ำใช้ปุ่ม)
     $script:busy = $false; Set-Idle
   }
 }
