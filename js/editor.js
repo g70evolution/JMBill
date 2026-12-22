@@ -390,7 +390,7 @@
       '</div>' +
       '<div class="panel" style="flex:1;background:#d9dee6;min-width:0">' +
         '<div class="ptabs">' + t.pages.map((q, i) => '<button class="ptab' + (i === E.page ? ' on' : '') + '" data-pg="' + i + '">' + esc(q.name) + ((q.at || []).indexOf('@issue') >= 0 ? ' <small>ออกบิล</small>' : '') + '</button>').join('') +
-          '<button class="ptab add" id="padd" title="เพิ่มแผ่น">+ แผ่น</button>' + (defPages(t).length ? '<button class="ptab add" id="paddd" title="เพิ่มแผ่นที่มีในแม่แบบเริ่มต้นแต่แม่แบบนี้ยังไม่มี">+ แผ่นจากแม่แบบเริ่มต้น</button>' : '') + '<span class="sp"></span><button class="btn sm" id="pset">⚙ ตั้งค่าแผ่นนี้</button></div>' +
+          '<button class="ptab add" id="padd" title="เพิ่มแผ่น">+ แผ่น</button>' + (E.list.some(x => x !== t && x.pages && x.pages.length) ? '<button class="ptab add" id="pimp" title="คัดลอกแผ่นจากแม่แบบบิลอื่นมาใส่">+ แผ่นจากแม่แบบอื่น</button>' : '') + (defPages(t).length ? '<button class="ptab add" id="paddd" title="เพิ่มแผ่นที่มีในแม่แบบเริ่มต้นแต่แม่แบบนี้ยังไม่มี">+ แผ่นจากแม่แบบเริ่มต้น</button>' : '') + '<span class="sp"></span><button class="btn sm" id="pset">⚙ ตั้งค่าแผ่นนี้</button></div>' +
         (p.same ? '' : '<div class="tbar"><span class="hint">เพิ่ม</span>' + Object.keys(ELN).map(k => '<button class="tb" data-add="' + k + '" title="เพิ่ม' + ELN[k] + '"><b>' + ICON[k] + '</b>' + ELN[k] + '</button>').join('') + '</div><input type="file" id="pimg" accept="image/*" hidden>') +
         '<div class="zbar"><button class="btn sm" id="zout" title="ซูมออก (Ctrl+เลื่อนเมาส์)">−</button><button class="btn sm" id="zfit" title="พอดีหน้าจอ">' + Math.round((E.zoom || 1) * 100) + '%</button><button class="btn sm" id="zin" title="ซูมเข้า (Ctrl+เลื่อนเมาส์)">+</button></div>' +
         '<div class="stwrap" id="stwrap"><div class="stage' + (E.grid !== false ? ' grid' : '') + '" id="stage"></div></div>' +
@@ -403,6 +403,7 @@
     body.querySelectorAll('[data-el]').forEach(x => x.onclick = () => { E.sel = +x.dataset.el; const e = els[E.sel]; if (e.t === 'stamp' && e.status && e.status.length && e.status.indexOf(E.pvst) < 0) E.pvst = e.status[0]; drawPrint(body, t); });
     $q('#padd').onclick = () => { t.pages.push({ id: uid('p'), name: 'แผ่นใหม่', at: [], els: [] }); E.page = t.pages.length - 1; E.sel = -1; dirty(); drawPrint(body, t); };
     $q('#pset').onclick = () => pageSet(t, p, body);
+    if ($q('#pimp')) $q('#pimp').onclick = () => pageImport(t, body);
     if ($q('#paddd')) $q('#paddd').onclick = () => {
       const list = defPages(t), pick = list.length === 1 ? list[0] : list[(+prompt('เลือกแผ่น\n' + list.map((q, i) => (i + 1) + '. ' + q.name).join('\n'), '1') || 0) - 1]; if (!pick) return;
       t.pages.push(adaptPage(t, clone(pick))); E.page = t.pages.length - 1; E.sel = -1; dirty(); drawPrint(body, t); toast('เพิ่มแผ่น "' + pick.name + '" แล้ว · ตรวจชื่อหัวข้อใน {…} ให้ตรงกับฟอร์ม แล้วกดบันทึกแม่แบบ', 4000);
@@ -427,6 +428,31 @@
     q.els.forEach(e => { if (e.t === 'fimage' && !has(e.field) && alt(e.field)) e.field = alt(e.field); });
     if (q.ifField && !has(q.ifField)) { const a = alt(q.ifField); if (a) q.ifField = a; else delete q.ifField; }
     return q;
+  }
+  // นำเข้าแผ่นจากแม่แบบอื่น เลือกได้หลายแผ่น
+  function pageImport(t, body) {
+    const src = E.list.filter(x => x !== t && x.pages && x.pages.length);
+    let cur = src[0];
+    const o = window.App.ov('<h3>นำเข้าแผ่นจากแม่แบบอื่น <button class="x" data-close>✕</button></h3>' +
+      '<div class="f"><label>จากแม่แบบ</label><select id="pis">' + src.map((x, i) => '<option value="' + i + '">' + esc(x.name || x.code) + '</option>').join('') + '</select></div>' +
+      '<div class="f"><label>เลือกแผ่น</label><div id="pil"></div></div>' +
+      '<div class="hint" id="pih"></div>' +
+      '<div class="row" style="margin-top:10px"><span class="sp" style="flex:1"></span><button class="btn" data-close>ยกเลิก</button><button class="btn p" id="pigo">นำเข้า</button></div>', 'prop');
+    const $o = s => o.querySelector(s);
+    const list = () => { $o('#pil').innerHTML = cur.pages.map((q, i) => '<label class="chip" style="margin:0 6px 6px 0"><input type="checkbox" data-pi="' + i + '"> ' + (i + 1) + '. ' + esc(q.name) + '</label>').join(''); };
+    list();
+    $o('#pis').onchange = e => { cur = src[+e.target.value]; list(); };
+    $o('#pigo').onclick = () => {
+      const picks = [...o.querySelectorAll('[data-pi]:checked')].map(x => cur.pages[+x.dataset.pi]);
+      if (!picks.length) { $o('#pih').textContent = 'ยังไม่ได้เลือกแผ่น'; return; }
+      const idMap = {}, out = picks.map(q => { const c = clone(q); c.id = uid('p'); idMap[q.id] = c.id; c.at = []; return c; });
+      out.forEach((c, i) => { if (c.same) { if (idMap[c.same]) c.same = idMap[c.same]; else { c.els = clone(R.pageEls(cur, picks[i])); delete c.same; delete c.title; } } adaptPage(t, c); });
+      const has = l => t.fields.some(f => f.label === l), miss = {};
+      out.forEach(c => (c.els || []).forEach(e => { String(e.text || '').replace(/\{([^{}|]+)(?:\|[^{}]*)?\}/g, (m, l) => { l = l.trim(); if (!/^(เลขบิล|วันที่ออกบิล|เวลาออกบิล|ผู้ออกบิล|สถานะ|วันเวลาสถานะ|ผู้เปลี่ยนสถานะ|แบบบิล)$/.test(l) && !has(l)) miss[l] = 1; }); if (e.field && !has(e.field)) miss[e.field] = 1; }));
+      out.forEach(c => t.pages.push(c)); E.page = t.pages.length - out.length; E.sel = -1; dirty(); window.App.close(o); drawPrint(body, t);
+      const m = Object.keys(miss);
+      toast('นำเข้า ' + out.length + ' แผ่นแล้ว' + (m.length ? ' · หัวข้อที่แม่แบบนี้ไม่มี: ' + m.slice(0, 6).join(', ') + ' ตรวจแก้แล้วกดบันทึกแม่แบบ' : ' · กดบันทึกแม่แบบ'), m.length ? 6000 : 3000);
+    };
   }
   function pageSet(t, p, body) {
     const o = window.App.ov('<h3>ตั้งค่าแผ่น <button class="x" data-close>✕</button></h3>' +
