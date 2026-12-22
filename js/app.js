@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.89';
-  const NEED_SCRIPT = 'v0.1.88';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.90';
+  const NEED_SCRIPT = 'v0.1.90';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -809,9 +809,46 @@
   }
   // ส่งแผ่นบิลที่วาดแล้วไปเครื่องปริ้นกลาง แล้วคอยดูสถานะจนปริ้นเสร็จ
   // ไม่พบเครื่องกลาง (ไม่ได้มาดึงคิวเกิน 30 วิ หรือไม่รับงานภายใน 20 วิ) → ยกเลิกงานนี้เลย ไม่ค้างไว้ปริ้นทีหลัง
+  // ส่งตรงผ่านไวไฟ (ทดลอง · Chrome Android/คอม): มือถือส่งรูปเข้าคอมที่ร้านโดยตรง ไม่ผ่านเซิร์ฟเวอร์ · ส่งไม่ได้ → ส่งผ่านเซิร์ฟเวอร์เหมือนเดิม
+  // iPhone (Safari) ยังบล็อกการเรียกเครื่องในวงแลนจากหน้า https จึงใช้ทางเซิร์ฟเวอร์อย่างเดียว
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const lanOn = () => !IOS && localStorage.getItem('jmb.lan') !== '0';
+  async function lanFetch(url, opt, ms) {
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), ms);
+    try { const r = await fetch(url, Object.assign({ signal: ac.signal, cache: 'no-store', targetAddressSpace: 'local' }, opt || {})); return await r.json(); } finally { clearTimeout(tm); }
+  }
+  async function lanSend(b, imgs, names, t0, lid, B) {
+    if (!lanOn()) return null;
+    if (!stLast || Date.now() - (stLast.at || 0) > 45000) await stCheck();
+    const sts = ((stLast && stLast.st) || []).filter(x => !x.off && x.lan && x.lk && x.port);
+    for (const st of sts) for (const ip of String(st.lan).split(',').filter(Boolean)) {
+      const base = 'http://' + ip + ':' + st.port, k = encodeURIComponent(st.lk);
+      let p; try { p = await lanFetch(base + '/ping?k=' + k, null, 1500); } catch (e) { continue; }
+      if (!p || !p.ok || !p.auto) continue;
+      B.spin('กำลังส่งตรงทางไวไฟ ' + b.no);
+      try { const r = await lanFetch(base + '/print', { method: 'POST', body: JSON.stringify({ k: st.lk, id: lid, bno: b.no, by: S.user || '', names: names.join(', '), t0, imgs }) }, 20000); if (r && r.ok) return { base, k, sn: p.n || st.n }; }
+      catch (e) { return null; }   // ส่งไปแล้วแต่ไม่รู้ผล → ส่งผ่านเซิร์ฟเวอร์ต่อ (เครื่องกลางเช็ครหัสงานเดียวกัน ไม่ปริ้นซ้ำ)
+    }
+    return null;
+  }
+  async function lanWatch(b, L, lid, t0, B) {
+    B.spin('กำลังปริ้นที่ ' + L.sn + ' (ไวไฟ)'); let miss = 0;
+    for (let i = 0; i < 120; i++) {
+      await new Promise(z => setTimeout(z, 1000));
+      let x; try { x = await lanFetch(L.base + '/stat?k=' + L.k + '&id=' + encodeURIComponent(lid), null, 3000); miss = 0; } catch (e) { if (++miss >= 8) break; continue; }
+      const sec = Math.round((Date.now() - t0) / 1000);
+      if (x.st === 'ปริ้นแล้ว') return B.ok('ปริ้นแล้ว ' + b.no + ' ที่ ' + (x.sn || L.sn) + ' ทางไวไฟ (' + sec + ' วิ)', 5000);
+      if (x.st === 'ผิดพลาด') return B.bad('ปริ้นไม่สำเร็จ', 'เครื่องกลางปริ้น ' + b.no + ' ไม่สำเร็จ: ' + (x.err || '-') + ' · กดปริ้นซ้ำที่โปรแกรมเครื่องกลางหรือส่งใหม่');
+    }
+    B.bad('ไม่รู้ผลปริ้น', 'ส่งบิล ' + b.no + ' ทางไวไฟแล้ว แต่ยังไม่ได้ผลปริ้น · ดูที่โปรแกรมเครื่องกลาง');
+  }
   async function stationSend(b, canvases, names) {
     const B = bgBadge(), t0 = Date.now(); B.spin('กำลังส่งปริ้น ' + b.no);
-    let r; try { r = await API.call('printQ', { bno: b.no, by: S.user || '', names: names.join(', '), t0, imgs: canvases.map(c => c.toDataURL('image/jpeg', 0.85)) }); }
+    const imgs = canvases.map(c => c.toDataURL('image/jpeg', 0.85)), lid = 'L' + t0.toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6);
+    const L = await lanSend(b, imgs, names, t0, lid, B).catch(() => null);
+    if (L) return lanWatch(b, L, lid, t0, B);
+    B.spin('กำลังส่งปริ้น ' + b.no);
+    let r; try { r = await API.call('printQ', { bno: b.no, by: S.user || '', names: names.join(', '), t0, lid, imgs }); }
     catch (e) { B.bad('ส่งปริ้นไม่สำเร็จ', 'ส่งปริ้นไม่สำเร็จ: ' + e.message + ' · ลองกดปริ้นซ้ำ หรือเอาติ๊ก "ส่งไปเครื่องปริ้นกลาง" ออกเพื่อปริ้นจากเครื่องนี้'); return; }
     const cancel = async why => { let st = ''; try { st = await API.call('printCancel', { id: r.id, why }); } catch (e) {} if (st && st !== 'ยกเลิก') return false; B.bad('ไม่พบเครื่องปริ้นกลาง · ยกเลิกแล้ว', 'ยกเลิกงานปริ้น ' + b.no + ' แล้ว: ' + why + ' · ตรวจว่าเปิดโปรแกรมเครื่องปริ้นกลางที่คอมไว้ แล้วกดปริ้นซ้ำ หรือเอาติ๊ก "ส่งไปเครื่องปริ้นกลาง" ออกเพื่อปริ้นจากเครื่องนี้'); return true; };
     if (r.seen < 0 || r.seen > 30) { if (await cancel('เครื่องกลางไม่ได้ออนไลน์' + (r.seen > 0 ? ' (ล่าสุด ' + Math.round(r.seen / 60) + ' นาทีก่อน)' : ''))) return; }
@@ -835,7 +872,7 @@
     let el = $('stb'); if (!el) { el = document.createElement('span'); el.id = 'stb'; const qb = $('qb'); if (!qb) return; qb.parentNode.insertBefore(el, qb); el.onclick = async () => { toast('กำลังเช็กเครื่องปริ้นกลาง…'); await stCheck(); const r = stLast; toast(!r ? 'กำลังเช็กเครื่องปริ้นกลาง…' : r.on ? 'เครื่องปริ้นกลางออนไลน์: ' + r.st.map(x => x.p + '. ' + x.n + (x.off ? ' (หยุดอยู่)' : x.b ? ' (กำลังปริ้น)' : '')).join(' · ') : 'เครื่องปริ้นกลางไม่ได้เปิด' + (r.seen > 0 ? ' (ออนไลน์ล่าสุด ' + (r.seen < 3600 ? Math.round(r.seen / 60) + ' นาที' : Math.round(r.seen / 3600) + ' ชม.') + 'ก่อน)' : '') + ' · เปิดโปรแกรม JMBill-Print ที่คอม หรือเอาติ๊ก ส่งไปเครื่องปริ้นกลาง ออกเพื่อปริ้นจากมือถือ', 4500); }; }
     if (localStorage.getItem('jmb.station') === '0' || document.hidden) { el.hidden = localStorage.getItem('jmb.station') === '0'; return; }
     el.hidden = false;
-    try { const r = await API.call('printSt', {}); const on = (r.st || []).some(x => !x.off) && r.seen >= 0 && r.seen < 30; stLast = { on, seen: r.seen, st: r.st || [] }; }
+    try { const r = await API.call('printSt', {}); const on = (r.st || []).some(x => !x.off) && r.seen >= 0 && r.seen < 30; stLast = { on, seen: r.seen, st: r.st || [], at: Date.now() }; }
     catch (e) { if (stLast) return; stLast = { on: false, seen: -1, st: [] }; }
     el.className = 'stb' + (stLast.on ? ' on' : ' off'); el.title = stLast.on ? 'เครื่องปริ้นกลางออนไลน์' : 'เครื่องปริ้นกลางไม่ได้เปิด';
     el.innerHTML = '🖨' + (stLast.on ? '<i class="ok"></i>' : '<i class="x">✕</i>');
@@ -886,7 +923,7 @@
     const t = tpl(b.tpl), pages = t.pages;
     const okIf = p => { if (!p.ifField) return true; const f = t.fields.find(x => x.label === p.ifField); if (!f) return true; return f.type === 'image' || f.type === 'signature' ? !!((b.img || {})[f.id] || []).length : [].concat(b.v[f.id] == null ? [] : b.v[f.id]).join('').trim() !== ''; };   // แผ่นที่ตั้ง "ปริ้นเฉพาะเมื่อ"
     let sel = new Set((pageIds && pageIds.length ? pageIds : pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id)).filter(id => okIf(pages.find(p => p.id === id) || {})));
-    const o = ov('<h3>บิล ' + esc(b.no) + ' <button class="x" data-close>✕</button></h3><div class="row pvbar"><button class="btn" data-close>ปิด</button><button class="btn g" id="prn" disabled>🖨 ปริ้น</button></div><label class="chip sm stchk"><input type="checkbox" id="pvst1"' + (localStorage.getItem('jmb.station') !== '0' ? ' checked' : '') + '> 🖧 ส่งไปเครื่องปริ้นกลาง</label><div class="pgchips">' + pages.map(p => '<button class="chip sm' + (sel.has(p.id) ? ' on' : '') + '" data-p="' + p.id + '">' + esc(p.name) + '</button>').join('') +
+    const o = ov('<h3>บิล ' + esc(b.no) + ' <button class="x" data-close>✕</button></h3><div class="row pvbar"><button class="btn" data-close>ปิด</button><button class="btn g" id="prn" disabled>🖨 ปริ้น</button></div><label class="chip sm stchk"><input type="checkbox" id="pvst1"' + (localStorage.getItem('jmb.station') !== '0' ? ' checked' : '') + '> 🖧 ส่งไปเครื่องปริ้นกลาง</label>' + (IOS ? '' : '<label class="chip sm stchk"><input type="checkbox" id="pvlan"' + (lanOn() ? ' checked' : '') + '> 📶 ส่งตรงไวไฟ (ทดลอง)</label>') + '<div class="pgchips">' + pages.map(p => '<button class="chip sm' + (sel.has(p.id) ? ' on' : '') + '" data-p="' + p.id + '">' + esc(p.name) + '</button>').join('') +
       '</div><div class="pv" id="pv"><div class="loading">กำลังเตรียมบิล…</div></div><div class="hint" style="margin-top:8px">' +
       '<span class="pvhint">' + '</span></div>');
     const stOn = () => o.querySelector('#pvst1').checked, hintTxt = () => stOn() ? 'ส่งรูปบิลไปคอมที่ร้าน ปริ้นให้เองด้วยค่ากระดาษที่ตั้งไว้ที่คอม' : (R.method(cfg.PRINT) === 'pdf' ? 'iPhone: กดปริ้นแล้วเลือก "พิมพ์" ในหน้าแชร์ · ต้องตั้ง Paper Size ที่เครื่อง Brother เป็น A6' : 'เลือกเครื่อง Brother และกระดาษ A6 ในหน้าต่างปริ้น · ระยะขอบ: ไม่มี');
@@ -898,6 +935,7 @@
     const canv = {}; pages.forEach(p => canv[p.id] = R.drawPage(p, t, b, imgs, IMGCACHE));
     const pv = o.querySelector('#pv'), btn = o.querySelector('#prn');
     const show = () => { pv.innerHTML = ''; pages.filter(p => sel.has(p.id)).forEach(p => pv.appendChild(canv[p.id])); if (!sel.size) pv.innerHTML = '<div class="empty">เลือกแผ่นที่จะปริ้น</div>'; btn.disabled = !sel.size; btn.textContent = (stOn() ? '🖧 ส่งปริ้น ' : '🖨 ปริ้น ') + sel.size + ' แผ่น'; };
+    if (o.querySelector('#pvlan')) o.querySelector('#pvlan').onchange = e => localStorage.setItem('jmb.lan', e.target.checked ? '1' : '0');
     o.querySelector('#pvst1').onchange = e => { localStorage.setItem('jmb.station', e.target.checked ? '1' : '0'); stCheck(); o.querySelector('.pvhint').textContent = hintTxt(); show(); };
     o.querySelectorAll('[data-p]').forEach(c => c.onclick = () => { const id = c.dataset.p; sel.has(id) ? sel.delete(id) : sel.add(id); c.classList.toggle('on', sel.has(id)); show(); });
     show();

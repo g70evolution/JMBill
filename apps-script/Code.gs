@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.88';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.90';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -132,7 +132,7 @@ function idPicField_(t) { return (t.fields || []).find(f => f.type === 'image' &
 function evRef_(es) { const h = es.getRange(1, 12); if (s_(h.getValue()) === '') h.setValue('อ้างอิง'); }   // แท็บเหตุการณ์ คอลัมน์ 12 (L) อ้างอิง (ตกลงกับแอปหลัก R32)
 function colOf_(sh, name) { const h = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(s_), i = h.indexOf(name); if (i >= 0) return i + 1; const c = h.length + 1; sh.getRange(1, c).setValue(name); return c; }
 function custPicCol_(cs) { const h = cs.getRange(1, 1, 1, cs.getLastColumn()).getValues()[0].map(s_), i = h.indexOf('รูปบัตรล่าสุด'); if (i >= 0) return i + 1; const c = h.length + 1; cs.getRange(1, c).setValue('รูปบัตรล่าสุด'); return c; }
-function pq_() { let sh = ss_().getSheetByName('คิวปริ้น'); if (!sh) { sh = ss_().insertSheet('คิวปริ้น'); sh.appendRow(['รหัส', 'เวลาส่ง', 'ผู้ส่ง', 'เลขบิล', 'แผ่น', 'ไฟล์', 'สถานะ', 'เวลาปริ้น', 'หมายเหตุ', 'กดส่ง(ms)', 'รับงาน', 'เครื่อง']); sh.setFrozenRows(1); } else if (sh.getLastColumn() < 12) sh.getRange(1, 10, 1, 3).setValues([['กดส่ง(ms)', 'รับงาน', 'เครื่อง']]); return sh; }
+function pq_() { let sh = ss_().getSheetByName('คิวปริ้น'); if (!sh) { sh = ss_().insertSheet('คิวปริ้น'); sh.appendRow(['รหัส', 'เวลาส่ง', 'ผู้ส่ง', 'เลขบิล', 'แผ่น', 'ไฟล์', 'สถานะ', 'เวลาปริ้น', 'หมายเหตุ', 'กดส่ง(ms)', 'รับงาน', 'เครื่อง', 'ส่งตรงไวไฟ']); sh.setFrozenRows(1); } else if (sh.getLastColumn() < 13) sh.getRange(1, 10, 1, 4).setValues([['กดส่ง(ms)', 'รับงาน', 'เครื่อง', 'ส่งตรงไวไฟ']]); return sh; }
 // ทะเบียนเครื่องปริ้นกลาง (หลายเครื่องได้) ใน Cache: sid → { n ชื่อ, p ลำดับ (1 = ก่อน), t ดึงคิวล่าสุด, b กำลังปริ้น }
 function stReg_(reg) { const c = CacheService.getScriptCache(); if (reg) { c.put('st.reg', JSON.stringify(reg), 21600); return reg; } try { return JSON.parse(c.get('st.reg') || '{}'); } catch (e) { return {}; } }
 function pqFind_(id) { const sh = pq_(), v = sh.getDataRange().getValues(); for (let i = v.length - 1; i > 0; i--) if (s_(v[i][0]) === s_(id)) return { sh, row: i + 1, v: v[i] }; return null; }
@@ -463,10 +463,10 @@ const API = {
   printQ: d => lock_(() => {
     const imgs = (d.imgs || []).slice(0, 8); if (!imgs.length) throw new Error('ไม่มีแผ่นที่จะปริ้น');
     const fo = sub_(root_(), 'คิวปริ้น'), id = 'Q' + Date.now().toString(36).toUpperCase(), ids = imgs.map((u, i) => fo.createFile(Utilities.newBlob(Utilities.base64Decode(String(u).split(',')[1]), 'image/jpeg', id + '_' + (i + 1) + '.jpg')).getId());
-    pq_().appendRow([id, new Date(), s_(d.by), s_(d.bno), s_(d.names), ids.join(' '), 'รอ', '', '', +d.t0 || '', '']);
+    pq_().appendRow([id, new Date(), s_(d.by), s_(d.bno), s_(d.names), ids.join(' '), 'รอ', '', '', +d.t0 || '', '', '', s_(d.lid)]);   // คอลัมน์ 13 = รหัสงานที่ลองส่งตรงไวไฟแล้ว (เครื่องกลางใช้กันปริ้นซ้ำ)
     return { id, seen: stSeen_() };
   }),
-  printSt: d => { const reg = stReg_(), now = Date.now(); return { seen: stSeen_(), st: Object.keys(reg).filter(k => now - reg[k].t < 30000).map(k => ({ n: reg[k].n, p: reg[k].p, b: !!reg[k].b, off: !!reg[k].off })).sort((a, b) => a.p - b.p) }; },   // สถานะเครื่องปริ้นกลาง (ไอคอนบนหัวแอป)
+  printSt: d => { const reg = stReg_(), now = Date.now(); return { seen: stSeen_(), st: Object.keys(reg).filter(k => now - reg[k].t < 30000).map(k => ({ n: reg[k].n, p: reg[k].p, b: !!reg[k].b, off: !!reg[k].off, lan: reg[k].lan || '', port: reg[k].port || 0, lk: reg[k].lk || '' })).sort((a, b) => a.p - b.p) }; },   // lan/port/lk = ส่งตรงผ่านไวไฟ (ต้องล็อกอินแล้วถึงเห็น)   // สถานะเครื่องปริ้นกลาง (ไอคอนบนหัวแอป)
   printStat: d => { const r = pqFind_(d.id); return r ? { st: s_(r.v[6]), note: s_(r.v[8]), seen: stSeen_(), sn: s_(r.v[11]) } : null; },
   printImgs: d => { const r = pqFind_(d.id); if (!r) return []; return s_(r.v[5]).split(' ').filter(Boolean).map(fid => { try { return 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes()); } catch (e) { return ''; } }).filter(Boolean); },   // รูปของงานเก่า (เก็บ 3 วัน)
   printCancel: d => lock_(() => { const r = pqFind_(d.id), ok = r && (s_(r.v[6]) === 'รอ' || (d.force && s_(r.v[6]) === 'กำลังปริ้น')); if (!ok) return r ? s_(r.v[6]) : '';   // force = เครื่องกลางกดยกเลิกงานที่ค้าง กำลังปริ้น
@@ -476,7 +476,7 @@ const API = {
   printPoll: d => lock_(() => {   // ทีละ 1 งาน พร้อมรูป → ตั้งเป็น กำลังปริ้น (มือถือจะไม่ยกเลิกแล้ว)
     const now = Date.now(), sid = s_(d.sid) || 'web', reg = stReg_(); CacheService.getScriptCache().put('st.seen', String(now), 21600);
     Object.keys(reg).forEach(k => { if (now - reg[k].t > 120000) delete reg[k]; });
-    const me = reg[sid] = { n: s_(d.name) || sid, p: +d.pri || 9, t: now, b: false };
+    const me = reg[sid] = { n: s_(d.name) || sid, p: +d.pri || 9, t: now, b: false, lan: s_(d.lan).slice(0, 200), port: +d.port || 0, lk: s_(d.lk).slice(0, 40) };
     const live = k => now - reg[k].t < 10000 && d.take !== false, better = Object.keys(reg).some(k => k !== sid && live(k) && !reg[k].b && !reg[k].off && (reg[k].p < me.p || (reg[k].p === me.p && k < sid)));
     me.off = d.take === false;
     const sh = pq_(), v = sh.getDataRange().getValues(), out = [], iso = x => x instanceof Date ? x.toISOString() : s_(x);
@@ -488,7 +488,7 @@ const API = {
       if (better && age < 6000) continue;   // มีเครื่องลำดับดีกว่าว่างอยู่ ให้เครื่องนั้นก่อน
       sh.getRange(i + 1, 7).setValue('กำลังปริ้น'); sh.getRange(i + 1, 11).setValue(new Date()); sh.getRange(i + 1, 12).setValue(me.n); me.b = true;
       const imgs = s_(v[i][5]).split(' ').filter(Boolean).map(fid => { try { return 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes()); } catch (e) { return ''; } }).filter(Boolean);
-      out.push({ id: s_(v[i][0]), at: iso(v[i][1]), t0: +v[i][9] || 0, by: s_(v[i][2]), bno: s_(v[i][3]), names: s_(v[i][4]), imgs });
+      out.push({ id: s_(v[i][0]), at: iso(v[i][1]), t0: +v[i][9] || 0, by: s_(v[i][2]), bno: s_(v[i][3]), names: s_(v[i][4]), lid: s_(v[i][12]), imgs });
     }
     stReg_(reg);
     const done = []; for (let i = v.length - 1; i > 0 && done.length < 15; i--) if (s_(v[i][6]) !== 'รอ' && !out.some(o => o.id === s_(v[i][0]))) done.push({ id: s_(v[i][0]), bno: s_(v[i][3]), by: s_(v[i][2]), names: s_(v[i][4]), st: s_(v[i][6]), at: iso(v[i][1]), t0: +v[i][9] || 0, pick: iso(v[i][10]), pat: iso(v[i][7]), note: s_(v[i][8]), sn: s_(v[i][11]) });

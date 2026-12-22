@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v2.7'
+$VER = 'v3.0'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -394,7 +394,7 @@ function Do-Print($c) {   # ปริ้นงานจากที่เก็�
   try { if (-not $c.imgs.Count) { throw 'ไม่มีรูปแผ่นบิล' }; $c.j['prn'] = Print-Images $c.imgs ("JMBill " + $c.bno) } catch { $ok = $false; $why = $_.Exception.Message }
   $pat = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
   $c.j['sn'] = $S.name
-  if (-not $c.re) { try { [void](Call-ApiSync 'printDone' @{ id = $c.id; ok = $ok; err = $why; sid = $S.sid }) } catch {} }
+  if (-not $c.re -and -not $c.lan) { try { [void](Call-ApiSync 'printDone' @{ id = $c.id; ok = $ok; err = $why; sid = $S.sid }) } catch {} }
   $c.j['err'] = $why
   if ($ok) { $script:printed++; $cnt.Text = "ปริ้นแล้ว $($script:printed) งาน"; Set-Row $c.j 'ปริ้นแล้ว' 0 $pat } else { Set-Row $c.j 'ผิดพลาด' 0 $pat; $tray.ShowBalloonTip(5000, 'ปริ้นไม่สำเร็จ', "$($c.bno): $why", 'Error') }
   return $ok
@@ -427,11 +427,81 @@ $btR.add_Click({
   $script:rp = $id; $big.Text = "↻ เตรียมปริ้นซ้ำ $($c.bno)…"; $big.BackColor = [Drawing.Color]::FromArgb(255, 237, 213); Run-Reprint
 })
 
+# ---------- รับงานตรงผ่านไวไฟ (ทดลอง) ----------
+# มือถือ Android (Chrome) ในวงไวไฟเดียวกันส่งรูปบิลมาที่คอมตรงๆ ไม่ผ่านเซิร์ฟเวอร์ · ส่งไม่ได้ มือถือจะสลับไปส่งผ่านเซิร์ฟเวอร์เอง
+# กันคนอื่นในวงไวไฟ: ต้องมีรหัสเครื่อง (lk) ที่มือถือได้จากเซิร์ฟเวอร์หลังล็อกอินแล้วเท่านั้น
+$LAN_PORT = 8787
+if (-not $S.lk) { $S.lk = -join (1..20 | ForEach-Object { 'abcdefghijkmnpqrstuvwxyz23456789'[(Get-Random -Maximum 32)] }); Save-Cfg }
+if ($null -eq $S.lan) { $S.lan = 1 }
+$script:lsn = $null; $script:lq = New-Object Collections.Queue; $script:lst = @{}; $script:ipT = 0; $script:ips = @()
+function Lan-IPs {
+  if ([Environment]::TickCount - $script:ipT -lt 60000 -and $script:ipT) { return $script:ips }
+  $script:ipT = [Environment]::TickCount
+  try { $script:ips = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.OperationalStatus -eq 'Up' -and [string]$_.NetworkInterfaceType -ne 'Loopback' } | ForEach-Object { $_.GetIPProperties().UnicastAddresses } | Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' } | ForEach-Object { [string]$_.Address } | Where-Object { $_ -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)' }) } catch { $script:ips = @() }
+  return $script:ips
+}
+function Lan-Label { $lLan.Text = $(if ($script:lsn) { "รับงานตรงที่ $(((Lan-IPs) | ForEach-Object { "$($_):$LAN_PORT" }) -join ', ') · ถ้า Windows ถาม Firewall ให้กดอนุญาต (Private)" } elseif ($S.lan) { 'เปิดรับงานไวไฟไม่ได้ (พอร์ต ' + $LAN_PORT + ' ถูกใช้อยู่?) · มือถือจะส่งผ่านเซิร์ฟเวอร์แทน' } else { 'ปิดอยู่ · มือถือส่งผ่านเซิร์ฟเวอร์อย่างเดียว' }) }
+function Lan-Start { if ($script:lsn) { return }; try { $script:lsn = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Any, $LAN_PORT); $script:lsn.Start(); PLog "เปิดรับงานไวไฟ พอร์ต $LAN_PORT" } catch { $script:lsn = $null; PLog "เปิดรับงานไวไฟไม่ได้: $($_.Exception.Message)" } }
+function Lan-Stop { try { if ($script:lsn) { $script:lsn.Stop() } } catch {}; $script:lsn = $null }
+function Lan-Reply($ns, [int]$code, $obj) {
+  $b = [Text.Encoding]::UTF8.GetBytes($(if ($null -ne $obj) { $JSON.Serialize($obj) } else { '' }))
+  $h = "HTTP/1.1 $code $(@{ 200 = 'OK'; 204 = 'No Content'; 403 = 'Forbidden'; 404 = 'Not Found'; 400 = 'Bad Request' }[$code])`r`nContent-Type: application/json; charset=utf-8`r`nContent-Length: $($b.Length)`r`nAccess-Control-Allow-Origin: *`r`nAccess-Control-Allow-Methods: GET, POST, OPTIONS`r`nAccess-Control-Allow-Headers: Content-Type`r`nAccess-Control-Allow-Private-Network: true`r`nAccess-Control-Max-Age: 600`r`nCache-Control: no-store`r`nConnection: close`r`n`r`n"
+  $hb = [Text.Encoding]::ASCII.GetBytes($h); $ns.Write($hb, 0, $hb.Length); if ($b.Length) { $ns.Write($b, 0, $b.Length) }; $ns.Flush()
+}
+function Lan-Handle($cl) {
+  $cl.ReceiveTimeout = 10000; $cl.SendTimeout = 10000; $ns = $cl.GetStream()
+  $ms = New-Object IO.MemoryStream; $buf = New-Object byte[] 65536; $he = -1
+  while ($he -lt 0) { $n = $ns.Read($buf, 0, $buf.Length); if ($n -le 0) { return }; $ms.Write($buf, 0, $n); $he = [Text.Encoding]::ASCII.GetString($ms.GetBuffer(), 0, [int]$ms.Length).IndexOf("`r`n`r`n"); if ($he -lt 0 -and $ms.Length -gt 32768) { return } }
+  $head = [Text.Encoding]::ASCII.GetString($ms.GetBuffer(), 0, $he); $lines = $head -split "`r`n"; $rq = $lines[0] -split ' '
+  if ($rq.Count -lt 2) { return }
+  $meth = $rq[0]; $path = $rq[1]; $len = 0
+  foreach ($l in $lines) { if ($l -match '^Content-Length:\s*(\d+)') { $len = [int]$Matches[1] } }
+  if ($meth -eq 'OPTIONS') { Lan-Reply $ns 204 $null; return }
+  if ($len -gt 30MB) { Lan-Reply $ns 400 @{ ok = $false; error = 'ไฟล์ใหญ่เกิน' }; return }
+  $need = $he + 4 + $len
+  while ($ms.Length -lt $need) { $n = $ns.Read($buf, 0, $buf.Length); if ($n -le 0) { break }; $ms.Write($buf, 0, $n) }
+  $body = $(if ($len) { [Text.Encoding]::UTF8.GetString($ms.GetBuffer(), $he + 4, [Math]::Min($len, [int]$ms.Length - $he - 4)) } else { '' })
+  $q = @{}; $pi = $path.IndexOf('?'); if ($pi -ge 0) { foreach ($kv in $path.Substring($pi + 1) -split '&') { $kp = $kv -split '=', 2; if ($kp.Count -eq 2) { $q[[Uri]::UnescapeDataString($kp[0])] = [Uri]::UnescapeDataString($kp[1].Replace('+', ' ')) } } }; $path = $(if ($pi -ge 0) { $path.Substring(0, $pi) } else { $path })
+  $o = $null; if ($body) { try { $o = $JSON.DeserializeObject($body) } catch { Lan-Reply $ns 400 @{ ok = $false; error = 'อ่านข้อมูลไม่ได้' }; return } }
+  $key = $(if ($o) { [string]$o['k'] } else { [string]$q['k'] })
+  if (-not $key -or $key -cne [string]$S.lk) { Lan-Reply $ns 403 @{ ok = $false; error = 'รหัสเครื่องไม่ถูก' }; return }
+  switch ($path) {
+    '/ping' { Lan-Reply $ns 200 @{ ok = $true; n = [string]$S.name; v = $VER; auto = [bool]$chA.Checked; q = [int]$script:lq.Count } }
+    '/stat' { $x = $script:lst[[string]$q['id']]; Lan-Reply $ns 200 @{ ok = $true; st = [string]$(if ($x) { $x.st }); err = [string]$(if ($x) { $x.err }); sn = [string]$S.name } }
+    '/print' {
+      $id = [string]$o['id']; if (-not $id) { Lan-Reply $ns 400 @{ ok = $false; error = 'ไม่มีรหัสงาน' }; return }
+      if ($script:doneIds.ContainsKey($id)) { PLog "งานไวไฟ $id ได้รับซ้ำ ข้าม"; Lan-Reply $ns 200 @{ ok = $true; dup = $true }; return }
+      if (-not $chA.Checked) { Lan-Reply $ns 200 @{ ok = $false; error = 'เครื่องกลางหยุดปริ้นอัตโนมัติอยู่' }; return }
+      $urls = @($o['imgs']); $ims = @(); foreach ($u in $urls) { if ($u) { try { $ims += To-Image ([string]$u) } catch {} } }
+      if (-not $ims.Count) { Lan-Reply $ns 400 @{ ok = $false; error = 'ไม่มีรูปแผ่นบิล' }; return }
+      $script:doneIds[$id] = 1; $script:lst[$id] = @{ st = 'รอ'; err = '' }
+      $now = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); $t0 = 0; try { $t0 = [double]$o['t0'] } catch {}
+      $j = @{ id = $id; bno = [string]$o['bno']; names = [string]$o['names']; by = ([string]$o['by'] + ' (ไวไฟ)'); t0 = $(if ($t0) { $t0 } else { $now }) }
+      $c = @{ id = $id; bno = $j.bno; imgs = $ims; j = $j; lan = $true; pick = $now }; $script:cache[$id] = $c; Save-Local $id $j.bno $urls
+      $script:lq.Enqueue($c); PLog "รับงานไวไฟ $id $($j.bno) $($ims.Count) แผ่น"
+      Lan-Reply $ns 200 @{ ok = $true }
+    }
+    default { Lan-Reply $ns 404 @{ ok = $false; error = 'ไม่รู้จัก' } }
+  }
+}
+function Lan-Tick {
+  if ($script:lsn) { $k = 0; while ($k -lt 5 -and $script:lsn.Pending()) { $k++; $cl = $script:lsn.AcceptTcpClient(); try { Lan-Handle $cl } catch { PLog "ไวไฟผิดพลาด: $($_.Exception.Message)" } finally { try { $cl.Close() } catch {} } } }
+  if ($script:busy -or -not $script:lq.Count) { return }
+  $c = $script:lq.Dequeue(); $script:busy = $true; $script:lst[$c.id] = @{ st = 'กำลังปริ้น'; err = '' }
+  try { Set-Row $c.j 'กำลังปริ้น' $c.pick 0; $ok = Do-Print $c; $script:lst[$c.id] = @{ st = $(if ($ok) { 'ปริ้นแล้ว' } else { 'ผิดพลาด' }); err = [string]$c.j['err'] } }
+  catch { $script:lst[$c.id] = @{ st = 'ผิดพลาด'; err = $_.Exception.Message } }
+  finally { $script:busy = $false; Set-Idle }
+}
+$chL = New-Object Windows.Forms.CheckBox; $chL.Text = 'รับงานตรงผ่านไวไฟ (ทดลอง)'; $chL.SetBounds(14, 744, 220, 22); $chL.Anchor = 'Bottom,Left'; $chL.Checked = [bool]$S.lan
+$lLan = New-Object Windows.Forms.Label; $lLan.SetBounds(238, 747, 840, 20); $lLan.Anchor = 'Bottom,Left,Right'; $lLan.ForeColor = [Drawing.Color]::DimGray
+$chL.add_CheckedChanged({ $S.lan = [int]$chL.Checked; Save-Cfg; if ($chL.Checked) { Lan-Start } else { Lan-Stop }; Lan-Label })
+$F.Controls.AddRange(@($chL, $lLan))
+
 # ---------- ดึงคิว ----------
 function Poll {
   if ($script:busy) { return }
   $script:busy = $true
-  Call-Api 'printPoll' @{ take = $chA.Checked; sid = $S.sid; name = $S.name; pri = $S.pri } {
+  Call-Api 'printPoll' @{ take = $chA.Checked; sid = $S.sid; name = $S.name; pri = $S.pri; lan = $(if ($script:lsn) { (Lan-IPs) -join ',' } else { '' }); port = $LAN_PORT; lk = $(if ($script:lsn) { [string]$S.lk } else { '' }) } {
     param($r, $err)
     if ($err) {
       $on.Text = "⚠ ต่อไม่ได้: $err"; $on.ForeColor = [Drawing.Color]::Crimson; $script:busy = $false
@@ -452,10 +522,13 @@ function Poll {
       Set-Row $j 'กำลังปริ้น' $now 0
     }
     if (-not $chA.Checked) { foreach ($j in $jobs) { Set-Row $j 'รอกดปริ้น' 0 0 }; $script:busy = $false; Set-Idle; return }
-    foreach ($j in $jobs) { $jid = [string]$j['id']; if ($script:doneIds.ContainsKey($jid)) { PLog "งาน $jid ได้รับซ้ำ ข้าม"; continue }; $script:doneIds[$jid] = 1; try { [void](Do-Print $script:cache[$jid]) } catch { PLog "งาน $jid ปริ้นพัง: $($_.Exception.Message)" } }   # งานเดิมไม่ปริ้นซ้ำ (ปริ้นซ้ำใช้ปุ่ม)
+    foreach ($j in $jobs) { $jid = [string]$j['id']; if ($script:doneIds.ContainsKey($jid)) { PLog "งาน $jid ได้รับซ้ำ ข้าม"; continue }; $script:doneIds[$jid] = 1
+      $lid = [string]$j['lid']; if ($lid) { if ($script:doneIds.ContainsKey($lid)) { PLog "งาน $jid = $lid ปริ้นทางไวไฟไปแล้ว ข้าม"; try { [void](Call-ApiSync 'printDone' @{ id = $jid; ok = $true; err = 'ปริ้นทางไวไฟไปแล้ว'; sid = $S.sid }) } catch {}; Set-Row $j 'ปริ้นแล้ว' 0 0; continue }; $script:doneIds[$lid] = 1 }
+      try { [void](Do-Print $script:cache[$jid]) } catch { PLog "งาน $jid ปริ้นพัง: $($_.Exception.Message)" } }   # งานเดิมไม่ปริ้นซ้ำ (ปริ้นซ้ำใช้ปุ่ม)
     $script:busy = $false; Set-Idle
   }
 }
 $tm = New-Object Windows.Forms.Timer; $tm.Interval = 3000; $tm.add_Tick({ Run-Reprint; Poll })
-$F.add_Shown({ Set-Idle; Show-Inline; Poll; $tm.Start(); Check-Update; $tmU.Start() })
+$tmL = New-Object Windows.Forms.Timer; $tmL.Interval = 200; $tmL.add_Tick({ Lan-Tick })
+$F.add_Shown({ Set-Idle; Show-Inline; if ($S.lan) { Lan-Start }; Lan-Label; $tmL.Start(); Poll; $tm.Start(); Check-Update; $tmU.Start() })
 [Windows.Forms.Application]::Run($F)
