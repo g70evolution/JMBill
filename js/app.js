@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.92';
+  const VERSION = 'v0.1.93';
   const NEED_SCRIPT = 'v0.1.90';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -893,14 +893,13 @@
     const br = /EdgA?\//.test(u) ? 'Edge' : /SamsungBrowser/.test(u) ? 'Samsung' : /CriOS|Chrome\//.test(u) ? 'Chrome' : /Safari/.test(u) ? 'Safari' : 'เบราว์เซอร์';
     return os + ' · ' + br;
   }
-  function testPage(via) {
+  function testPage(via) {   // แบบประหยัดหมึก: ขอบส้มบาง 4 ด้าน + ข้อความ 3 บรรทัดชิดซ้ายบน
     const W = 1240, H = 1748, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), F = "'Sarabun', 'Noto Sans Thai', sans-serif";
-    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.strokeStyle = '#ea580c'; g.lineWidth = 16; g.strokeRect(8, 8, W - 16, H - 16);
-    g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'top';
-    const now = new Date(), L = [['bold 84px', 'ทดลองปริ้น', 90], ['bold 46px', R.thDateTime(now.toISOString()) + ':' + String(now.getSeconds()).padStart(2, '0') + ' น.', 210], ['40px', 'คำสั่งทดลองปริ้นจากแอปออกบิล ' + VERSION, 290], ['40px', 'ผู้สั่ง: ' + (S.user || '-') + ' · ' + devName(), 350], ['bold 44px', 'ส่งทาง: ' + via, 420]];
-    L.forEach(x => { g.font = x[0] + ' ' + F; g.fillText(x[1], W / 2, x[2]); });
-    g.font = '34px ' + F; g.fillStyle = '#555'; ['กรอบส้มต้องครบทั้ง 4 ด้าน = ขนาดกระดาษและขอบถูกต้อง', 'ถ้าขอบด้านไหนขาด ปรับ "ย่อขนาด %" ที่โปรแกรมเครื่องปริ้นกลาง'].forEach((t, i) => g.fillText(t, W / 2, 560 + i * 52));
-    [['#dc2626', 0], ['#16a34a', 1], ['#2563eb', 2]].forEach(x => { g.fillStyle = x[0]; g.fillRect(W / 2 - 270 + x[1] * 190, 760, 160, 160); });
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.strokeStyle = '#ea580c'; g.lineWidth = 6; g.strokeRect(3, 3, W - 6, H - 6);
+    const now = new Date(); g.fillStyle = '#111'; g.textAlign = 'left'; g.textBaseline = 'top';
+    g.font = 'bold 44px ' + F; g.fillText('ทดลองปริ้น', 40, 36);
+    g.font = '30px ' + F; g.fillText(R.thDateTime(now.toISOString()) + ':' + String(now.getSeconds()).padStart(2, '0') + ' น. · ' + (S.user || '-') + ' · ' + devName(), 40, 96);
+    g.fillText('ส่งทาง: ' + via + ' · แอป ' + VERSION, 40, 138);
     return c;
   }
   async function testPrint() {
