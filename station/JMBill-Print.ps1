@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v3.1'
+$VER = 'v3.2'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -153,7 +153,7 @@ $chA = New-Object Windows.Forms.CheckBox; $chA.Text = 'ปริ้นอัต�
 $btR = New-Object Windows.Forms.Button; $btR.Text = '↻ ปริ้นซ้ำ'; $btR.SetBounds(160, 486, 110, 30); $btR.Enabled = $false
 $cnt = New-Object Windows.Forms.Label; $cnt.SetBounds(490, 114, 200, 20); $cnt.TextAlign = 'MiddleRight'; $cnt.Text = 'ปริ้นแล้ว 0 งาน'; $cnt.Anchor = 'Top,Left'
 $lv = New-Object Windows.Forms.ListView; $lv.View = 'Details'; $lv.FullRowSelect = $true; $lv.HideSelection = $false; $lv.ShowItemToolTips = $true; $lv.MultiSelect = $false; $lv.SetBounds(14, 522, 676, 216); $lv.Anchor = 'Top,Left,Bottom'
-foreach ($c in @(@('กดส่ง', 70), @('เลขบิล', 115), @('แผ่น', 110), @('ผู้ส่ง', 50), @('ถึงเครื่องกลาง', 85), @('สั่งปริ้น', 65), @('รวม', 55), @('สถานะ', 80), @('เครื่องปริ้น', 150))) { [void]$lv.Columns.Add($c[0], $c[1]) }
+foreach ($c in @(@('กดส่ง', 70), @('เลขบิล', 115), @('แผ่น', 110), @('ผู้ส่ง', 50), @('ถึงเครื่องกลาง', 85), @('สั่งปริ้น', 65), @('รวม', 55), @('สถานะ', 80), @('เครื่องปริ้น', 150), @('รับทาง', 80))) { [void]$lv.Columns.Add($c[0], $c[1]) }
 $tip = New-Object Windows.Forms.Label; $tip.Dock = 'Bottom'; $tip.Height = 20; $tip.ForeColor = [Drawing.Color]::Gray; $tip.Text = '  เวลานับจากมือถือกดส่ง (วินาที) · ถึงเครื่องกลาง = โปรแกรมได้รับงาน · สั่งปริ้น = ส่งเข้าเครื่องปริ้นแล้ว'
 # ตัวอย่างด้านขวา: คลิกรายการในตาราง = แสดงบิลนั้น (ดับเบิลคลิก = เปิดใหญ่)
 $pvl = New-Object Windows.Forms.Label; $pvl.SetBounds(704, 54, 350, 22); $pvl.Font = New-Object Drawing.Font('Tahoma', 10, [Drawing.FontStyle]::Bold); $pvl.Text = 'ตัวอย่าง: แผ่นทดสอบ'; $pvl.Anchor = 'Top,Left,Right'
@@ -372,7 +372,8 @@ function Set-Row($j, [string]$st, [double]$pick, [double]$pat) {
   if (-not $script:hist.ContainsKey($id)) {
     $t = if ($t0) { [DateTimeOffset]::FromUnixTimeMilliseconds([long]$t0).LocalDateTime.ToString('HH:mm:ss') } else { '' }
     $it = New-Object Windows.Forms.ListViewItem($t); $it.Tag = $id
-    foreach ($v in @([string]$j['bno'], [string]$j['names'], [string]$j['by'], '', '', '', '', '')) { [void]$it.SubItems.Add($v) }
+    foreach ($v in @([string]$j['bno'], [string]$j['names'], [string]$j['by'], '', '', '', '', '', $(if ($j['via']) { [string]$j['via'] } else { 'เซิร์ฟเวอร์' }))) { [void]$it.SubItems.Add([string]$v) }
+    if ([string]$j['bno'] -eq 'ทดลองปริ้น') { $it.BackColor = [Drawing.Color]::FromArgb(255, 247, 237); $it.ToolTipText = 'คำสั่งทดลองปริ้น จาก ' + [string]$j['by'] + ' · ' + [string]$j['names'] }
     $script:tms[$id] = [double]$t0; $at = 0; while ($at -lt $lv.Items.Count -and [double]$script:tms[[string]$lv.Items[$at].Tag] -gt [double]$t0) { $at++ }   # ล่าสุดอยู่บน (ประวัติจากเซิร์ฟเวอร์มาจากใหม่ไปเก่า)
     [void]$lv.Items.Insert($at, $it); $script:hist[$id] = $it
     while ($lv.Items.Count -gt 60) { $old = $lv.Items[60]; $script:hist.Remove([string]$old.Tag); $script:cache.Remove([string]$old.Tag); $lv.Items.RemoveAt(60) }
@@ -380,7 +381,7 @@ function Set-Row($j, [string]$st, [double]$pick, [double]$pat) {
   $it = $script:hist[$id]
   if ($pick) { $it.SubItems[4].Text = Sec $t0 $pick }
   if ($pat) { $it.SubItems[5].Text = Sec $t0 $pat; $it.SubItems[6].Text = ('{0:0.0} วิ' -f (($pat - $t0) / 1000)) }
-  $it.SubItems[7].Text = $st; $it.ToolTipText = $(if ($st -eq 'ผิดพลาด' -and $j['err']) { 'สาเหตุ: ' + [string]$j['err'] } else { '' }); if ($j['prn']) { $it.SubItems[8].Text = [string]$j['prn'] } elseif ($j['sn']) { $it.SubItems[8].Text = [string]$j['sn'] }
+  $it.SubItems[7].Text = $st; $it.ToolTipText = $(if ($st -eq 'ผิดพลาด' -and $j['err']) { 'สาเหตุ: ' + [string]$j['err'] } elseif ([string]$j['bno'] -eq 'ทดลองปริ้น') { 'คำสั่งทดลองปริ้น จาก ' + [string]$j['by'] + ' · ' + [string]$j['names'] } else { '' }); if ($j['prn']) { $it.SubItems[8].Text = [string]$j['prn'] } elseif ($j['sn']) { $it.SubItems[8].Text = [string]$j['sn'] }
   $it.ForeColor = switch ($st) { 'ปริ้นแล้ว' { [Drawing.Color]::DarkGreen } 'ผิดพลาด' { [Drawing.Color]::Crimson } 'ยกเลิก' { [Drawing.Color]::Gray } default { [Drawing.Color]::DarkOrange } }
 }
 $lv.add_SelectedIndexChanged({
@@ -428,7 +429,7 @@ function Run-Reprint {
   $id = $script:rp; $script:rp = ''; $c0 = $script:cache[$id]; if (-not $c0) { return }
   # ปริ้นซ้ำ = รายการใหม่บนสุด ผู้ส่ง 'เครื่องปริ้นกลาง' (รายการเดิมคงไว้)
   $now = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); $nid = "$id-r$now"
-  $j = @{ id = $nid; bno = $c0.bno; names = $(if ($c0.j) { [string]$c0.j['names'] } else { '' }); by = 'เครื่องปริ้นกลาง'; t0 = $now }
+  $j = @{ id = $nid; bno = $c0.bno; names = $(if ($c0.j) { [string]$c0.j['names'] } else { '' }); by = 'เครื่องปริ้นกลาง'; t0 = $now; via = 'ปริ้นซ้ำ' }
   $c = @{ id = $nid; bno = $c0.bno; imgs = @($c0.imgs); j = $j; re = $true }; $script:cache[$nid] = $c
   $script:busy = $true
   try { Set-Row $c.j 'กำลังปริ้น' 0 0
@@ -492,7 +493,7 @@ function Lan-Handle($cl) {
       if (-not $ims.Count) { Lan-Reply $ns 400 @{ ok = $false; error = 'ไม่มีรูปแผ่นบิล' }; return }
       $script:doneIds[$id] = 1; $script:lst[$id] = @{ st = 'รอ'; err = '' }
       $now = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); $t0 = 0; try { $t0 = [double]$o['t0'] } catch {}
-      $j = @{ id = $id; bno = [string]$o['bno']; names = [string]$o['names']; by = ([string]$o['by'] + ' (ไวไฟ)'); t0 = $(if ($t0) { $t0 } else { $now }) }
+      $j = @{ id = $id; bno = [string]$o['bno']; names = [string]$o['names']; by = [string]$o['by']; via = 'ไวไฟ'; t0 = $(if ($t0) { $t0 } else { $now }) }
       $c = @{ id = $id; bno = $j.bno; imgs = $ims; j = $j; lan = $true; pick = $now }; $script:cache[$id] = $c; Save-Local $id $j.bno $urls
       $script:lq.Enqueue($c); PLog "รับงานไวไฟ $id $($j.bno) $($ims.Count) แผ่น"
       Lan-Reply $ns 200 @{ ok = $true }
