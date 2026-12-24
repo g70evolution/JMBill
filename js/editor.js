@@ -457,6 +457,7 @@
   function pageSet(t, p, body) {
     const o = window.App.ov('<h3>ตั้งค่าแผ่น <button class="x" data-close>✕</button></h3>' +
       '<div class="f"><label>ชื่อแผ่น</label><input type="text" id="pgn" value="' + esc(p.name) + '"></div>' +
+      (t.pages.length > 1 ? '<div class="f"><label>ลำดับการปริ้น</label><div class="row" style="align-items:center;gap:8px"><button class="btn sm" id="pup">◀ ปริ้นก่อน</button><b id="pord"></b><button class="btn sm" id="pdn">ปริ้นทีหลัง ▶</button></div><div class="hint">ปริ้นเรียงตามลำดับแผ่น (แท็บซ้าย → ขวา) ทั้งตอนออกบิล เปลี่ยนสถานะ และส่งเครื่องปริ้นกลาง</div></div>' : '') +
       '<label class="chip" style="margin-bottom:10px"><input type="checkbox" id="pgi"' + ((p.at || []).indexOf('@issue') >= 0 ? ' checked' : '') + '> ปริ้นอัตโนมัติตอนออกบิล</label>' +
       '<div class="f"><label>ปริ้นแผ่นนี้เฉพาะเมื่อ</label><select id="pgif"><option value="">ปริ้นทุกครั้ง</option>' + t.fields.filter(f => f.type !== 'calc').map(f => '<option' + (p.ifField === f.label ? ' selected' : '') + ' value="' + esc(f.label) + '">' + esc(f.label) + (f.type === 'image' ? ' มีรูป' : ' มีค่า') + '</option>').join('') + '</select><div class="hint">เช่น เลือก "บัตรประชาชน มีรูป" = ถ่ายรูปบัตรแล้วจึงปริ้นแผ่นนี้ (ตอนกดปริ้นยังเลือกเพิ่ม/เอาออกเองได้)</div></div>' +
       '<div class="f"><label>รูปแบบแผ่น</label><select id="pgs"><option value="">ออกแบบเอง</option>' + t.pages.filter(q => q !== p && !q.same).map(q => '<option value="' + q.id + '"' + (p.same === q.id ? ' selected' : '') + '>เหมือนแผ่น ' + esc(q.name) + '</option>').join('') + '</select></div>' +
@@ -464,6 +465,9 @@
       '<div class="row" style="margin-top:10px"><button class="btn sm" id="pdup">คัดลอกแผ่น</button>' + (t.pages.length > 1 ? '<button class="btn sm r" id="pdel">ลบแผ่น</button>' : '') + '<span class="sp" style="flex:1"></span><button class="btn p" data-close>เสร็จ</button></div>', 'prop');
     const $o = s => o.querySelector(s), close = () => { window.App.close(o); drawPrint(body, t); };
     $o('#pgn').oninput = e => { p.name = e.target.value; dirty(); };
+    const ord = () => { const i = t.pages.indexOf(p); if ($o('#pord')) { $o('#pord').textContent = 'แผ่นที่ ' + (i + 1) + ' จาก ' + t.pages.length; $o('#pup').disabled = i <= 0; $o('#pdn').disabled = i >= t.pages.length - 1; } };
+    const mvPg = d => { const i = t.pages.indexOf(p), k = i + d; if (k < 0 || k >= t.pages.length) return; t.pages.splice(i, 1); t.pages.splice(k, 0, p); E.page = k; dirty(); ord(); };
+    if ($o('#pup')) { $o('#pup').onclick = () => mvPg(-1); $o('#pdn').onclick = () => mvPg(1); ord(); }
     $o('#pgif').onchange = e => { if (e.target.value) p.ifField = e.target.value; else delete p.ifField; dirty(); };
     $o('#pgi').onchange = e => { p.at = (p.at || []).filter(a => a !== '@issue'); if (e.target.checked) p.at.push('@issue'); dirty(); };
     $o('#pgs').onchange = e => { if (e.target.value) { if (p.els && p.els.length && !confirm('แผ่นนี้จะใช้แบบของแผ่นอื่น ชิ้นที่วางไว้จะถูกลบ ตกลงไหม?')) { e.target.value = ''; return; } p.same = e.target.value; p.els = []; } else { const src = t.pages.find(q => q.id === p.same); p.els = src ? clone(R.pageEls(t, p)) : []; delete p.same; delete p.title; } E.sel = -1; dirty(); $o('#pgtw').hidden = !p.same; };

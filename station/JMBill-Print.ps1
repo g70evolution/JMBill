@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v3.7'
+$VER = 'v3.8'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -457,13 +457,32 @@ function Lan-IPs {
   try { $script:ips = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.OperationalStatus -eq 'Up' -and [string]$_.NetworkInterfaceType -ne 'Loopback' } | ForEach-Object { $_.GetIPProperties().UnicastAddresses } | Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' } | ForEach-Object { [string]$_.Address } | Where-Object { $_ -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)' }) } catch { $script:ips = @() }
   return $script:ips
 }
-function Lan-Label { $lLan.Text = $(if ($script:lsn) { "รับงานตรงที่ $(((Lan-IPs) | ForEach-Object { "$($_):$LAN_PORT" }) -join ', ') · " + $(if ($script:lanHits) { "มือถือต่อเข้ามาแล้ว $($script:lanHits) ครั้ง ล่าสุด $($script:lanLast) จาก $($script:lanFrom)" } else { 'ยังไม่มีมือถือต่อเข้ามา (ถ้าลองแล้ว กด อนุญาต Firewall)' }) } elseif ($S.lan) { 'เปิดรับงานไวไฟไม่ได้ (พอร์ต ' + $LAN_PORT + ' ถูกใช้อยู่?) · มือถือจะส่งผ่านเซิร์ฟเวอร์แทน' } else { 'ปิดอยู่ · มือถือส่งผ่านเซิร์ฟเวอร์อย่างเดียว' }) }
+function Lan-Label { $lLan.Text = $(if ($script:lsn) { "iPhone เปิดแอปที่ $(((Lan-IPs) | ForEach-Object { "http://$($_):$LAN_PORT" }) -join ', ') · " + $(if ($script:lanHits) { "มือถือต่อเข้ามาแล้ว $($script:lanHits) ครั้ง ล่าสุด $($script:lanLast) จาก $($script:lanFrom)" } else { 'ยังไม่มีมือถือต่อเข้ามา (ถ้าลองแล้ว กด อนุญาต Firewall)' }) } elseif ($S.lan) { 'เปิดรับงานไวไฟไม่ได้ (พอร์ต ' + $LAN_PORT + ' ถูกใช้อยู่?) · มือถือจะส่งผ่านเซิร์ฟเวอร์แทน' } else { 'ปิดอยู่ · มือถือส่งผ่านเซิร์ฟเวอร์อย่างเดียว' }) }
 function Lan-Start { if ($script:lsn) { return }; try { $script:lsn = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Any, $LAN_PORT); $script:lsn.Start(); PLog "เปิดรับงานไวไฟ พอร์ต $LAN_PORT" } catch { $script:lsn = $null; PLog "เปิดรับงานไวไฟไม่ได้: $($_.Exception.Message)" } }
 function Lan-Stop { try { if ($script:lsn) { $script:lsn.Stop() } } catch {}; $script:lsn = $null }
 function Lan-Reply($ns, [int]$code, $obj) {
   $b = [Text.Encoding]::UTF8.GetBytes($(if ($null -ne $obj) { $JSON.Serialize($obj) } else { '' }))
   $h = "HTTP/1.1 $code $(@{ 200 = 'OK'; 204 = 'No Content'; 403 = 'Forbidden'; 404 = 'Not Found'; 400 = 'Bad Request' }[$code])`r`nContent-Type: application/json; charset=utf-8`r`nContent-Length: $($b.Length)`r`nAccess-Control-Allow-Origin: *`r`nAccess-Control-Allow-Methods: GET, POST, OPTIONS`r`nAccess-Control-Allow-Headers: Content-Type`r`nAccess-Control-Allow-Private-Network: true`r`nAccess-Control-Max-Age: 600`r`nCache-Control: no-store`r`nConnection: close`r`n`r`n"
   $hb = [Text.Encoding]::ASCII.GetBytes($h); $ns.Write($hb, 0, $hb.Length); if ($b.Length) { $ns.Write($b, 0, $b.Length) }; $ns.Flush()
+}
+function Lan-Bytes($ns, [string]$ct, [byte[]]$b) {
+  $h = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: $ct`r`nContent-Length: $($b.Length)`r`nCache-Control: no-cache`r`nConnection: close`r`n`r`n"); $ns.Write($h, 0, $h.Length); $ns.Write($b, 0, $b.Length); $ns.Flush()
+}
+# ไฟล์แอปออกบิล: ดึงจากเว็บจริง (GitHub Pages) เก็บไว้ 10 นาที · เน็ตหลุดใช้ของเดิม
+$APP_SRC = 'https://g70evolution.github.io/JMBill/'; $script:appCache = @{}
+$MIME = @{ html = 'text/html; charset=utf-8'; js = 'application/javascript; charset=utf-8'; css = 'text/css; charset=utf-8'; png = 'image/png'; jpg = 'image/jpeg'; svg = 'image/svg+xml'; json = 'application/json'; webmanifest = 'application/manifest+json'; ico = 'image/x-icon' }
+function App-File([string]$pth) {
+  $rel = $pth.TrimStart('/'); if (-not $rel -or $rel.EndsWith('/')) { $rel += 'index.html' }
+  if ($rel -notmatch '^[A-Za-z0-9_\-./]+$' -or $rel -match '\.\.') { return $null }
+  $ext = [IO.Path]::GetExtension($rel).TrimStart('.').ToLower(); if (-not $MIME.ContainsKey($ext)) { return $null }
+  $e = $script:appCache[$rel]; $now = [Environment]::TickCount
+  if ($e -and [Math]::Abs($now - $e.t) -lt 600000) { return $e }
+  try {
+    $rq = [Net.HttpWebRequest]::Create($APP_SRC + $rel + '?t=' + [DateTimeOffset]::Now.ToUnixTimeSeconds()); $rq.Timeout = 8000; $rq.ReadWriteTimeout = 8000
+    $rs = $rq.GetResponse(); $ms2 = New-Object IO.MemoryStream; $rs.GetResponseStream().CopyTo($ms2); $rs.Close()
+    $e = @{ b = $ms2.ToArray(); t = $now; ct = $MIME[$ext] }; $script:appCache[$rel] = $e
+  } catch { PLog "โหลดไฟล์แอป $rel ไม่ได้: $($_.Exception.Message)" }
+  return $e
 }
 function Lan-Handle($cl) {
   $cl.ReceiveTimeout = 10000; $cl.SendTimeout = 10000; $ns = $cl.GetStream()
@@ -475,9 +494,12 @@ function Lan-Handle($cl) {
   foreach ($l in $lines) { if ($l -match '^Content-Length:\s*(\d+)') { $len = [int]$Matches[1] } }
   $script:lanHits++; $script:lanLast = (Get-Date).ToString('HH:mm:ss'); try { $script:lanFrom = [string]$cl.Client.RemoteEndPoint.Address } catch {}
   if ($meth -eq 'OPTIONS') { Lan-Reply $ns 204 $null; return }
-  if ($meth -eq 'GET' -and ($path -eq '/' -or $path.StartsWith('/?'))) {   # เปิด http://IP:8787 ในมือถือ = เช็คว่าต่อถึงคอมไหม (ไม่มีข้อมูลลับ)
-    $hb = [Text.Encoding]::UTF8.GetBytes("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><body style='font-family:sans-serif;padding:24px;text-align:center'><h2 style='color:#16a34a'>✓ ต่อถึงเครื่องปริ้นกลางแล้ว</h2><p>$([Net.WebUtility]::HtmlEncode([string]$S.name)) · JMBill-Print $VER</p><p>มือถือเครื่องนี้ส่งปริ้นทางไวไฟได้ กลับไปกดทดลองปริ้นในแอปออกบิล</p>")
-    $hh = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: text/html; charset=utf-8`r`nContent-Length: $($hb.Length)`r`nConnection: close`r`n`r`n"); $ns.Write($hh, 0, $hh.Length); $ns.Write($hb, 0, $hb.Length); $ns.Flush(); return
+  $pth0 = $(if ($path.IndexOf('?') -ge 0) { $path.Substring(0, $path.IndexOf('?')) } else { $path })
+  if ($meth -eq 'GET' -and $pth0 -eq '/check') {   # เปิด http://IP:8787/check ในมือถือ = เช็คว่าต่อถึงคอมไหม (ไม่มีข้อมูลลับ)
+    Lan-Bytes $ns 'text/html; charset=utf-8' ([Text.Encoding]::UTF8.GetBytes("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><body style='font-family:sans-serif;padding:24px;text-align:center'><h2 style='color:#16a34a'>✓ ต่อถึงเครื่องปริ้นกลางแล้ว</h2><p>$([Net.WebUtility]::HtmlEncode([string]$S.name)) · JMBill-Print $VER</p><p><a href='/'>เปิดแอปออกบิล (ปริ้นทางไวไฟได้ทั้ง iPhone)</a></p>")); return
+  }
+  if ($meth -eq 'GET' -and @('/ping', '/stat', '/print') -notcontains $pth0) {   # แอปออกบิลผ่านเครื่องกลาง: iPhone เปิด http://IP:8787 แล้วส่งปริ้นทางไวไฟได้ (Safari บล็อกจากหน้า https)
+    $af = App-File $pth0; if ($af) { Lan-Bytes $ns $af.ct $af.b } else { Lan-Reply $ns 404 @{ ok = $false; error = 'ไม่พบไฟล์' } }; return
   }
   if ($len -gt 30MB) { Lan-Reply $ns 400 @{ ok = $false; error = 'ไฟล์ใหญ่เกิน' }; return }
   $need = $he + 4 + $len

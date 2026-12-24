@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.94';
+  const VERSION = 'v0.1.95';
   const NEED_SCRIPT = 'v0.1.90';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -811,7 +811,7 @@
   // ไม่พบเครื่องกลาง (ไม่ได้มาดึงคิวเกิน 30 วิ หรือไม่รับงานภายใน 20 วิ) → ยกเลิกงานนี้เลย ไม่ค้างไว้ปริ้นทีหลัง
   // ส่งตรงผ่านไวไฟ (ทดลอง · Chrome Android/คอม): มือถือส่งรูปเข้าคอมที่ร้านโดยตรง ไม่ผ่านเซิร์ฟเวอร์ · ส่งไม่ได้ → ส่งผ่านเซิร์ฟเวอร์เหมือนเดิม
   // iPhone (Safari) ยังบล็อกการเรียกเครื่องในวงแลนจากหน้า https จึงใช้ทางเซิร์ฟเวอร์อย่างเดียว
-  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const IOSD = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), IOS = IOSD && location.protocol === 'https:';   // iPhone บล็อกเฉพาะตอนเปิดจากเว็บ https · เปิดผ่านเครื่องกลาง http://IP:8787 ส่งไวไฟได้
   const lanOn = () => !IOS && localStorage.getItem('jmb.lan') !== '0';
   async function lanFetch(url, opt, ms) {
     const ac = new AbortController(), tm = setTimeout(() => ac.abort(), ms);
@@ -819,7 +819,7 @@
   }
   let lanWhy = '';
   async function lanSend(b, imgs, names, t0, lid, B, force) {
-    lanWhy = IOS ? 'iPhone/iPad ยังส่งตรงทางไวไฟไม่ได้ (Safari บล็อก)' : 'ปิดส่งตรงไวไฟไว้'; if (IOS || (!force && !lanOn())) return null;
+    lanWhy = IOS ? 'iPhone ส่งไวไฟไม่ได้เมื่อเปิดแอปจากเว็บปกติ · ให้เปิดแอปที่ http://IP-เครื่องกลาง:8787 แทน' : 'ปิดส่งตรงไวไฟไว้'; if (IOS || (!force && !lanOn())) return null;
     if (force || !stLast || Date.now() - (stLast.at || 0) > 45000) await stCheck(true);
     const sts = ((stLast && stLast.st) || []).filter(x => !x.off && x.lan && x.lk && x.port);
     lanWhy = sts.length ? '' : 'เครื่องกลางไม่ได้เปิดรับงานไวไฟ (ต้องเป็นโปรแกรม v3.0 ขึ้นไป + Code.gs v0.1.90)';
@@ -854,7 +854,7 @@
       const L = await lanSend(b, imgsOf('ไวไฟ (ส่งตรง)'), names, t0, lid, B, mode === 'lan').catch(e => { lanWhy = e.message; return null; });
       if (L) return lanWatch(b, L, lid, t0, B);
       if (mode === 'lan') return B.bad('ส่งทางไวไฟไม่ได้', lanWhy || 'ไม่พบเครื่องกลางในวงไวไฟ');
-    } else if (mode === 'lan') { return B.bad('ส่งทางไวไฟไม่ได้', IOS ? 'iPhone/iPad ยังส่งตรงทางไวไฟไม่ได้ (Safari บล็อก)' : 'ปิดส่งตรงไวไฟไว้');
+    } else if (mode === 'lan') { return B.bad('ส่งทางไวไฟไม่ได้', IOS ? 'iPhone ส่งไวไฟไม่ได้เมื่อเปิดแอปจากเว็บปกติ · ให้เปิดแอปที่ http://IP-เครื่องกลาง:8787 แทน' : 'ปิดส่งตรงไวไฟไว้');
     }
     B.spin('กำลังส่งปริ้นผ่านเซิร์ฟเวอร์ ' + b.no);
     const imgs = imgsOf('เซิร์ฟเวอร์');
@@ -889,7 +889,7 @@
   setInterval(stCheck, 30000); [1500, 5000].forEach(ms => setTimeout(() => stCheck(), ms));   // เปิดแอปแล้วขึ้นไอคอนเลย ไม่ต้องรอ 30 วิ document.addEventListener('visibilitychange', () => { if (!document.hidden) stCheck(); });
   // ---------- ทดลองปริ้น (กดไอคอนเครื่องปริ้นบนหัวแอป) ----------
   function devName() {
-    const u = navigator.userAgent, os = /Android/.test(u) ? 'Android' : IOS ? (/iPad/.test(u) || navigator.maxTouchPoints > 1 && !/iPhone/.test(u) ? 'iPad' : 'iPhone') : /Windows/.test(u) ? 'Windows' : /Mac/.test(u) ? 'Mac' : 'อื่นๆ';
+    const u = navigator.userAgent, os = /Android/.test(u) ? 'Android' : IOSD ? (/iPad/.test(u) || navigator.maxTouchPoints > 1 && !/iPhone/.test(u) ? 'iPad' : 'iPhone') : /Windows/.test(u) ? 'Windows' : /Mac/.test(u) ? 'Mac' : 'อื่นๆ';
     const br = /EdgA?\//.test(u) ? 'Edge' : /SamsungBrowser/.test(u) ? 'Samsung' : /CriOS|Chrome\//.test(u) ? 'Chrome' : /Safari/.test(u) ? 'Safari' : 'เบราว์เซอร์';
     return os + ' · ' + br;
   }
@@ -910,6 +910,7 @@
     const st = o.querySelector('#tpst'), res = o.querySelector('#tpres');
     await stCheck(true); const r = stLast || { st: [] }, sv = showVer.sv, svOld = !window.API.DEMO && vnum(sv) < vnum('v0.1.90');
     st.innerHTML = (svOld ? '<b style="color:#dc2626">⚠ Code.gs ยังเป็น ' + esc(sv || 'รุ่นเก่า') + ' ต้องอัปเดตเป็น v0.1.90 ขึ้นไป ถึงจะส่งไวไฟได้</b><br>' : '') + (r.on ? 'เครื่องปริ้นกลางออนไลน์: ' + r.st.map(x => esc(x.p + '. ' + x.n) + (x.off ? ' (หยุดอยู่)' : x.b ? ' (กำลังปริ้น)' : '') + (x.lan ? ' · 📶 รับไวไฟที่ ' + esc(String(x.lan).split(',').map(ip => ip + ':' + x.port).join(', ')) : ' · ไม่ได้เปิดรับไวไฟ')).join('<br>') : 'เครื่องปริ้นกลางไม่ได้เปิด' + (r.seen > 0 ? ' (ออนไลน์ล่าสุด ' + (r.seen < 3600 ? Math.round(r.seen / 60) + ' นาที' : Math.round(r.seen / 3600) + ' ชม.') + 'ก่อน)' : ''));
+    if (IOS) { const s0 = (r.st || []).find(x => x.lan && x.port); st.innerHTML += '<div style="margin-top:8px;padding:8px;background:#fff7ed;border-radius:8px">📶 iPhone ปริ้นทางไวไฟได้ ต้องเปิดแอปผ่านเครื่องปริ้นกลาง (ต่อไวไฟร้าน)' + (s0 ? ': <a href="http://' + esc(String(s0.lan).split(',')[0]) + ':' + s0.port + '/" target="_blank">http://' + esc(String(s0.lan).split(',')[0]) + ':' + s0.port + '</a> แล้วกด แชร์ → เพิ่มไปยังหน้าจอโฮม · ล็อกอินใหม่ 1 ครั้ง' : ' (เครื่องกลางยังไม่เปิดรับไวไฟ)') + '</div>'; }
     o.querySelectorAll('[data-m]').forEach(bt => bt.onclick = () => {
       const m = bt.dataset.m; res.style.color = ''; res.textContent = 'กำลังส่ง…';
       stationSend({ no: 'ทดลองปริ้น' }, null, ['ทดลอง · ' + devName()], { mode: m, draw: via => [testPage(via)], on: (t, k) => { res.textContent = t; res.style.color = k > 0 ? '#16a34a' : k < 0 ? '#dc2626' : ''; } });
