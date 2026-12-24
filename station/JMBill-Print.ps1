@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v3.3'
+$VER = 'v3.4'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -521,6 +521,33 @@ $btFw.add_Click({ try { Start-Process -FilePath 'cmd.exe' -Verb RunAs -WindowSty
 $lLan = New-Object Windows.Forms.Label; $lLan.SetBounds(384, 747, 700, 20); $lLan.Anchor = 'Bottom,Left,Right'; $lLan.ForeColor = [Drawing.Color]::DimGray
 $chL.add_CheckedChanged({ $S.lan = [int]$chL.Checked; Save-Cfg; if ($chL.Checked) { Lan-Start } else { Lan-Stop }; Lan-Label })
 $F.Controls.AddRange(@($chL, $btFw, $lLan))
+
+# ---------- แท็บซ้ายบน: งานปริ้น / ตั้งค่า (หน้าจอเล็ก/ขยายตัวอักษร ไม่ทับกัน) ----------
+$tabs = New-Object Windows.Forms.TabControl; $tabs.Dock = 'Fill'; $tabs.Font = New-Object Drawing.Font('Tahoma', 10); $tabs.Padding = New-Object Drawing.Point(14, 5)
+$tpM = New-Object Windows.Forms.TabPage; $tpM.Text = '🖨 งานปริ้น'; $tpM.UseVisualStyleBackColor = $true
+$tpS = New-Object Windows.Forms.TabPage; $tpS.Text = '⚙ ตั้งค่า'; $tpS.AutoScroll = $true; $tpS.UseVisualStyleBackColor = $true
+$tabs.TabPages.AddRange(@($tpM, $tpS))
+function Mv($c, $par, [int]$x, [int]$y, [int]$w, [int]$h) { [void]$c.Parent.Controls.Remove($c); $c.Anchor = 'Top,Left'; $c.SetBounds($x, $y, $w, $h); $par.Controls.Add($c) }
+# หน้างานปริ้น: แถบบน (สถานะ + ปุ่ม) · ตารางเต็มพื้นที่ · ตัวอย่างด้านขวา
+$pTop = New-Object Windows.Forms.Panel; $pTop.Dock = 'Top'; $pTop.Height = 128
+$pRt = New-Object Windows.Forms.Panel; $pRt.Dock = 'Right'; $pRt.Width = 370; $pRt.Padding = New-Object Windows.Forms.Padding(10, 6, 8, 8)
+Mv $big $pTop 14 8 676 56; Mv $on $pTop 14 68 470 20; Mv $cnt $pTop 490 68 200 20
+Mv $chA $pTop 16 96 140 24; Mv $btR $pTop 160 92 110 30; Mv $btX $pTop 276 92 120 30; Mv $btU $pTop 402 92 110 30; Mv $btO $pTop 560 92 130 30
+[void]$pvl.Parent.Controls.Remove($pvl); [void]$pv.Parent.Controls.Remove($pv); $pvl.Anchor = 'Top,Left'; $pv.Anchor = 'Top,Left'; $pvl.Dock = 'Top'; $pvl.Height = 24; $pv.Dock = 'Fill'; $pRt.Controls.Add($pv); $pRt.Controls.Add($pvl)
+[void]$lv.Parent.Controls.Remove($lv); $lv.Anchor = 'Top,Left'; $lv.Dock = 'Fill'
+[void]$tip.Parent.Controls.Remove($tip)
+$pLv = New-Object Windows.Forms.Panel; $pLv.Dock = 'Fill'; $pLv.Padding = New-Object Windows.Forms.Padding(14, 0, 0, 8); $pLv.Controls.Add($lv)
+$tpM.Controls.Add($pLv); $tpM.Controls.Add($tip); $tpM.Controls.Add($pTop); $tpM.Controls.Add($pRt)   # ลำดับนี้ = ขวา → บน → ล่าง → ตาราง
+# หน้าตั้งค่า
+Mv $gb $tpS 14 8 676 308
+Mv $lN $tpS 16 331 85 22; Mv $txN $tpS 102 328 150 24; Mv $lP $tpS 262 331 44 22; Mv $nuP $tpS 306 328 50 24; Mv $lSt $tpS 366 331 600 22
+$gW = New-Object Windows.Forms.GroupBox; $gW.Text = 'ส่งปริ้นตรงผ่านไวไฟ (ทดลอง)'; $gW.SetBounds(14, 364, 676, 92); $tpS.Controls.Add($gW)
+Mv $chL $gW 12 24 250 24; Mv $btFw $gW 268 20 160 30; Mv $lLan $gW 12 58 652 22
+$gO = New-Object Windows.Forms.GroupBox; $gO.Text = 'โปรแกรม'; $gO.SetBounds(14, 464, 676, 64); $tpS.Controls.Add($gO)
+foreach ($c in @($chB, $chH)) { $c.ForeColor = [Drawing.SystemColors]::ControlText; $c.BackColor = [Drawing.Color]::Transparent }
+$lkD.LinkColor = [Drawing.Color]::RoyalBlue; $lkD.ActiveLinkColor = [Drawing.Color]::Crimson
+Mv $chB $gO 12 26 190 24; Mv $chH $gO 208 26 210 24; Mv $lkD $gO 430 29 200 20
+$F.Controls.Add($tabs); $tabs.BringToFront()   # แถบหัวส้ม (Dock บน) อยู่เหนือแท็บ
 
 # ---------- ดึงคิว ----------
 function Poll {
