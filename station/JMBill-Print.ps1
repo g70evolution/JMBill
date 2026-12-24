@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v3.8'
+$VER = 'v3.9'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -457,7 +457,16 @@ function Lan-IPs {
   try { $script:ips = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.OperationalStatus -eq 'Up' -and [string]$_.NetworkInterfaceType -ne 'Loopback' } | ForEach-Object { $_.GetIPProperties().UnicastAddresses } | Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' } | ForEach-Object { [string]$_.Address } | Where-Object { $_ -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)' }) } catch { $script:ips = @() }
   return $script:ips
 }
-function Lan-Label { $lLan.Text = $(if ($script:lsn) { "iPhone เปิดแอปที่ $(((Lan-IPs) | ForEach-Object { "http://$($_):$LAN_PORT" }) -join ', ') · " + $(if ($script:lanHits) { "มือถือต่อเข้ามาแล้ว $($script:lanHits) ครั้ง ล่าสุด $($script:lanLast) จาก $($script:lanFrom)" } else { 'ยังไม่มีมือถือต่อเข้ามา (ถ้าลองแล้ว กด อนุญาต Firewall)' }) } elseif ($S.lan) { 'เปิดรับงานไวไฟไม่ได้ (พอร์ต ' + $LAN_PORT + ' ถูกใช้อยู่?) · มือถือจะส่งผ่านเซิร์ฟเวอร์แทน' } else { 'ปิดอยู่ · มือถือส่งผ่านเซิร์ฟเวอร์อย่างเดียว' }) }
+# ชื่อไวไฟที่คอมนี้ต่ออยู่ (มือถือต้องต่อวงเดียวกัน) · เช็คทุก 60 วิ
+$script:ssT = 0; $script:ssid = ''
+function Get-Ssid {
+  if ($script:ssT -and [Math]::Abs([Environment]::TickCount - $script:ssT) -lt 60000) { return $script:ssid }
+  $script:ssT = [Environment]::TickCount; $script:ssid = ''
+  try { foreach ($l in @(netsh wlan show interfaces 2>$null)) { if ([string]$l -match '^\s*SSID\s*:\s*(.+?)\s*$') { $script:ssid = $Matches[1]; break } } } catch {}
+  return $script:ssid
+}
+function Ssid-Text { $n = Get-Ssid; if ($n) { return "📶 มือถือต้องต่อไวไฟชื่อ  ""$n""  (วงเดียวกับคอมนี้) ถึงจะปริ้นผ่าน WiFi ได้" }; return '🔌 คอมนี้ต่อสาย LAN / ไม่ได้ต่อไวไฟ · มือถือต้องต่อไวไฟของเราเตอร์ตัวเดียวกับคอม (ไม่ใช่ไวไฟ Guest)' }
+function Lan-Label { if ($lSsid) { $lSsid.Text = Ssid-Text } $lLan.Text = $(if ($script:lsn) { "iPhone เปิดแอปที่ $(((Lan-IPs) | ForEach-Object { "http://$($_):$LAN_PORT" }) -join ', ') · " + $(if ($script:lanHits) { "มือถือต่อเข้ามาแล้ว $($script:lanHits) ครั้ง ล่าสุด $($script:lanLast) จาก $($script:lanFrom)" } else { 'ยังไม่มีมือถือต่อเข้ามา (ถ้าลองแล้ว กด อนุญาต Firewall)' }) } elseif ($S.lan) { 'เปิดรับงานไวไฟไม่ได้ (พอร์ต ' + $LAN_PORT + ' ถูกใช้อยู่?) · มือถือจะส่งผ่านเซิร์ฟเวอร์แทน' } else { 'ปิดอยู่ · มือถือส่งผ่านเซิร์ฟเวอร์อย่างเดียว' }) }
 function Lan-Start { if ($script:lsn) { return }; try { $script:lsn = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Any, $LAN_PORT); $script:lsn.Start(); PLog "เปิดรับงานไวไฟ พอร์ต $LAN_PORT" } catch { $script:lsn = $null; PLog "เปิดรับงานไวไฟไม่ได้: $($_.Exception.Message)" } }
 function Lan-Stop { try { if ($script:lsn) { $script:lsn.Stop() } } catch {}; $script:lsn = $null }
 function Lan-Reply($ns, [int]$code, $obj) {
@@ -569,9 +578,10 @@ $tpM.Controls.Add($pLv); $tpM.Controls.Add($tip); $tpM.Controls.Add($pTop); $tpM
 # หน้าตั้งค่า
 Put-Ctl 'gb' $tpS 14 8 676 308
 Put-Ctl 'lN' $tpS 16 331 85 22; Put-Ctl 'txN' $tpS 102 328 150 24; Put-Ctl 'lP' $tpS 262 331 44 22; Put-Ctl 'nuP' $tpS 306 328 50 24; Put-Ctl 'lSt' $tpS 366 331 600 22
-$gW = New-Object Windows.Forms.GroupBox; $gW.Text = 'ส่งปริ้นตรงผ่านไวไฟ (ทดลอง)'; $gW.SetBounds(14, 364, 676, 92); $tpS.Controls.Add($gW)
+$gW = New-Object Windows.Forms.GroupBox; $gW.Text = 'ส่งปริ้นตรงผ่านไวไฟ (ทดลอง)'; $gW.SetBounds(14, 364, 676, 120); $tpS.Controls.Add($gW)
+$lSsid = New-Object Windows.Forms.Label; $lSsid.SetBounds(12, 84, 652, 24); $lSsid.Font = New-Object Drawing.Font('Tahoma', 10, [Drawing.FontStyle]::Bold); $lSsid.ForeColor = [Drawing.Color]::FromArgb(194, 65, 12); $gW.Controls.Add($lSsid)
 Put-Ctl 'chL' $gW 12 24 250 24; Put-Ctl 'btFw' $gW 268 20 160 30; Put-Ctl 'lLan' $gW 12 58 652 22
-$gO = New-Object Windows.Forms.GroupBox; $gO.Text = 'โปรแกรม'; $gO.SetBounds(14, 464, 676, 64); $tpS.Controls.Add($gO)
+$gO = New-Object Windows.Forms.GroupBox; $gO.Text = 'โปรแกรม'; $gO.SetBounds(14, 492, 676, 64); $tpS.Controls.Add($gO)
 foreach ($c in @($chB, $chH)) { $c.ForeColor = [Drawing.SystemColors]::ControlText; $c.BackColor = [Drawing.Color]::Transparent }
 $lkD.LinkColor = [Drawing.Color]::RoyalBlue; $lkD.ActiveLinkColor = [Drawing.Color]::Crimson
 Put-Ctl 'chB' $gO 12 26 190 24; Put-Ctl 'chH' $gO 208 26 210 24; Put-Ctl 'lkD' $gO 430 29 200 20
@@ -609,7 +619,7 @@ function Poll {
     $script:busy = $false; Set-Idle
   }
 }
-$tm = New-Object Windows.Forms.Timer; $tm.Interval = 3000; $tm.add_Tick({ Run-Reprint; Poll })
+$tm = New-Object Windows.Forms.Timer; $tm.Interval = 3000; $tm.add_Tick({ Run-Reprint; Poll; if ($tabs.SelectedTab -eq $tpS) { Lan-Label } })
 $tmL = New-Object Windows.Forms.Timer; $tmL.Interval = 200; $tmL.add_Tick({ Lan-Tick })
 $F.add_Shown({ Set-Idle; Show-Inline; if ($S.lan) { Lan-Start }; Lan-Label; $tmL.Start(); Poll; $tm.Start(); Check-Update; $tmU.Start() })
 [Windows.Forms.Application]::Run($F)
