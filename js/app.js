@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.96';
+  const VERSION = 'v0.1.97';
   const NEED_SCRIPT = 'v0.1.90';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -313,10 +313,12 @@
     const by = re => (t.fields.find(x => x.type !== 'image' && re.test(x.label)) || {}).id;
     return { id: by(/เลข.*บัตร|บัตรประ/), name: by(/^ชื่อ(ลูกค้า|ผู้ขายฝาก)?$/), sur: by(/นามสกุล/), tel: (t.fields.find(x => x.type === 'phone') || {}).id };
   }
+  // ฟอร์มถูกวาดใหม่ระหว่างรออ่านบัตร (เช่น ข้อมูลโหลดเสร็จเบื้องหลัง) → ใช้ฟอร์มตัวใหม่บนจอ ไม่งั้นค่าที่กรอกไม่ขึ้น
+  function liveRoot(root) { return root && !root.isConnected && root.id && document.getElementById(root.id) || root; }
   async function readIdCard(root, t, st, list, f, data) {
     const m = idcardOf(t, f) || {}, say = s => { (st.ids = st.ids || {})[f.id] = s; const el = root.querySelector('#ids_' + f.id); if (el) el.textContent = s; };
     st.auto = st.auto || {};
-    const put = (fid, val) => { if (!fid || val == null || val === '') return; const tf = t.fields.find(x => x.id === fid); if (!tf) return; const cur = st.v[fid]; if (cur && cur !== st.auto[fid]) return; st.v[fid] = val; st.auto[fid] = val; if (root.querySelector('[data-f="' + fid + '"]')) rerenderField(root, t, st, list.indexOf(tf) >= 0 ? list : [tf], tf); };
+    const put = (fid, val) => { root = liveRoot(root); if (!fid || val == null || val === '') return; const tf = t.fields.find(x => x.id === fid); if (!tf) return; const cur = st.v[fid]; if (cur && cur !== st.auto[fid]) return; st.v[fid] = val; st.auto[fid] = val; if (root.querySelector('[data-f="' + fid + '"]')) rerenderField(root, t, st, list.indexOf(tf) >= 0 ? list : [tf], tf); };
     if (!window.IdCard) return;
     say('⏳ กำลังอ่านบัตร… (ครั้งแรกต้องโหลดตัวอ่าน อาจใช้เวลาสักครู่)');
     let r; try { r = await window.IdCard.read(data, p => { if (/load/i.test(p.status) && p.progress != null) say('⏳ กำลังโหลดตัวอ่านบัตร ' + Math.round(p.progress * 100) + '%'); }); } catch (e) { say('อ่านบัตรไม่สำเร็จ: ' + e.message + ' · กรอกเองได้'); return; }
@@ -355,7 +357,7 @@
     };
     const ready = () => { o.querySelectorAll('input,#idsv').forEach(i => i.disabled = false); layout(); };
     q('#idtnew').onblur = e => { const d = e.target.value.replace(/\D/g, ''); if (d.length === 10) e.target.value = d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6); };
-    const put = (fid, val) => { if (!fid || !val) return; st.v[fid] = val; (st.auto = st.auto || {})[fid] = val; const tf = t.fields.find(x => x.id === fid); if (tf && root.querySelector('[data-f="' + fid + '"]')) rerenderField(root, t, st, list.indexOf(tf) >= 0 ? list : [tf], tf); };
+    const put = (fid, val) => { root = liveRoot(root); if (!fid || !val) return; st.v[fid] = val; (st.auto = st.auto || {})[fid] = val; const tf = t.fields.find(x => x.id === fid); if (tf && root.querySelector('[data-f="' + fid + '"]')) rerenderField(root, t, st, list.indexOf(tf) >= 0 ? list : [tf], tf); };
     q('#idre').onclick = () => { const a = st.img[f.id] || [], i = a.findIndex(x => x.data === data); if (i >= 0) a.splice(i, 1); close(o); rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); retake(); };
     // บันทึกข้อมูลลูกค้า → แท็บลูกค้า ชีทจำนำ (ใหม่ = ได้รหัส C- · เดิม = อัปเดตเบอร์ และชื่อถ้าเลือกจากบัตร) + กรอกลงฟอร์ม
     q('#idsv').onclick = async () => {
@@ -364,7 +366,7 @@
       if (!name) { toast('กรอกชื่อก่อน'); iv(sel, 'name').focus(); return; }
       if (idc && !(window.IdCard && IdCard.okId(idc))) { toast('เลขบัตรไม่ถูกต้อง ตรวจอีกครั้ง'); q('#idno').focus(); return; }
       // กรอกฟอร์มก่อน ปิดป๊อปอัพทันที แล้วบันทึกลูกค้าเบื้องหลัง (ป้ายหมุนมุมขวาบน)
-      put(m.id, idc); put(m.name, name); put(m.sur, sur); put(m.tel, tel);
+      root = liveRoot(root); put(m.id, idc); put(m.name, name); put(m.sur, sur); put(m.tel, tel);
       if (hist && hist.cid && custById(hist.cid)) custPick(root, t, st, hist.cid, false);
       close(o); refreshReq(root, t, st, list);
       custBg(API.call('custSave', { idc, name, sur, tel, cid: hist && hist.cid || '', upd: !!hist && sel === 'card' }));
