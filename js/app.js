@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.93';
+  const VERSION = 'v0.1.94';
   const NEED_SCRIPT = 'v0.1.90';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -89,7 +89,7 @@
   }
   function vnum(v) { return String(v || '').replace(/[^\d.]/g, '').split('.').reduce((a, x) => a * 1000 + (+x || 0), 0); }
   function showVer(sv) {
-    const el = $('ver'), old = !window.API.DEMO && (!sv || vnum(sv) < vnum(NEED_SCRIPT));
+    showVer.sv = sv; const el = $('ver'), old = !window.API.DEMO && (!sv || vnum(sv) < vnum(NEED_SCRIPT));
     el.innerHTML = 'แอป ' + esc(VERSION) + '<br><span class="' + (old ? 'vold' : '') + '">สคริปต์ ' + esc(sv || 'เก่า') + '</span>';
     el.title = old ? 'Code.gs ใน Apps Script ยังไม่อัปเดต ต้องเป็น ' + NEED_SCRIPT + ' ขึ้นไป (วางไฟล์ใหม่ แล้ว Deploy > New version)' : '';
     if (old && !showVer.warned) { showVer.warned = 1; toast('สคริปต์ (Code.gs) ยังเป็นรุ่นเก่า ต้องอัปเดตเป็น ' + NEED_SCRIPT, 6000); }
@@ -850,10 +850,11 @@
     const B = { spin: t => { B0.spin(t); on(t, 0); }, ok: (t, ms) => { B0.ok(t, ms); on(t, 1); }, bad: (t, w) => { B0.bad(t, w); on(t + ' · ' + w, -1); } };
     B.spin('กำลังส่งปริ้น ' + b.no);
     const imgsOf = via => (opt.draw ? opt.draw(via) : canvases).map(c => c.toDataURL('image/jpeg', 0.85)), lid = 'L' + t0.toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6);
-    if (mode !== 'srv') {
+    if (mode !== 'srv' && !IOS && (mode === 'lan' || lanOn())) {
       const L = await lanSend(b, imgsOf('ไวไฟ (ส่งตรง)'), names, t0, lid, B, mode === 'lan').catch(e => { lanWhy = e.message; return null; });
       if (L) return lanWatch(b, L, lid, t0, B);
       if (mode === 'lan') return B.bad('ส่งทางไวไฟไม่ได้', lanWhy || 'ไม่พบเครื่องกลางในวงไวไฟ');
+    } else if (mode === 'lan') { return B.bad('ส่งทางไวไฟไม่ได้', IOS ? 'iPhone/iPad ยังส่งตรงทางไวไฟไม่ได้ (Safari บล็อก)' : 'ปิดส่งตรงไวไฟไว้');
     }
     B.spin('กำลังส่งปริ้นผ่านเซิร์ฟเวอร์ ' + b.no);
     const imgs = imgsOf('เซิร์ฟเวอร์');
@@ -879,14 +880,13 @@
   let stLast = null;
   async function stCheck(force) {
     let el = $('stb'); if (!el) { el = document.createElement('span'); el.id = 'stb'; const qb = $('qb'); if (!qb) return; qb.parentNode.insertBefore(el, qb); el.onclick = () => testPrint(); }
-    if (!force && (localStorage.getItem('jmb.station') === '0' || document.hidden)) { el.hidden = localStorage.getItem('jmb.station') === '0'; return; }
-    el.hidden = localStorage.getItem('jmb.station') === '0';
+    el.hidden = false; if (!force && document.hidden) return;   // ไอคอนแสดงเสมอ (กดเพื่อทดลองปริ้น)
     try { const r = await API.call('printSt', {}); const on = (r.st || []).some(x => !x.off) && r.seen >= 0 && r.seen < 30; stLast = { on, seen: r.seen, st: r.st || [], at: Date.now() }; }
     catch (e) { if (stLast) return; stLast = { on: false, seen: -1, st: [] }; }
     el.className = 'stb' + (stLast.on ? ' on' : ' off'); el.title = stLast.on ? 'เครื่องปริ้นกลางออนไลน์' : 'เครื่องปริ้นกลางไม่ได้เปิด';
     el.innerHTML = '🖨' + (stLast.on ? '<i class="ok"></i>' : '<i class="x">✕</i>');
   }
-  setInterval(stCheck, 30000); document.addEventListener('visibilitychange', () => { if (!document.hidden) stCheck(); });
+  setInterval(stCheck, 30000); [1500, 5000].forEach(ms => setTimeout(() => stCheck(), ms));   // เปิดแอปแล้วขึ้นไอคอนเลย ไม่ต้องรอ 30 วิ document.addEventListener('visibilitychange', () => { if (!document.hidden) stCheck(); });
   // ---------- ทดลองปริ้น (กดไอคอนเครื่องปริ้นบนหัวแอป) ----------
   function devName() {
     const u = navigator.userAgent, os = /Android/.test(u) ? 'Android' : IOS ? (/iPad/.test(u) || navigator.maxTouchPoints > 1 && !/iPhone/.test(u) ? 'iPad' : 'iPhone') : /Windows/.test(u) ? 'Windows' : /Mac/.test(u) ? 'Mac' : 'อื่นๆ';
@@ -908,8 +908,8 @@
       '<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn p" data-m="auto">ทดลองปริ้น (ไวไฟก่อน)</button>' + (IOS ? '' : '<button class="btn" data-m="lan">📶 เฉพาะไวไฟ</button>') + '<button class="btn" data-m="srv">☁ เฉพาะเซิร์ฟเวอร์</button></div>' +
       '<div id="tpres" class="hint" style="margin-top:10px"></div>');
     const st = o.querySelector('#tpst'), res = o.querySelector('#tpres');
-    await stCheck(true); const r = stLast || { st: [] };
-    st.innerHTML = r.on ? 'เครื่องปริ้นกลางออนไลน์: ' + r.st.map(x => esc(x.p + '. ' + x.n) + (x.off ? ' (หยุดอยู่)' : x.b ? ' (กำลังปริ้น)' : '') + (x.lan ? ' · 📶 รับไวไฟได้' : ' · ไม่มีไวไฟ')).join('<br>') : 'เครื่องปริ้นกลางไม่ได้เปิด' + (r.seen > 0 ? ' (ออนไลน์ล่าสุด ' + (r.seen < 3600 ? Math.round(r.seen / 60) + ' นาที' : Math.round(r.seen / 3600) + ' ชม.') + 'ก่อน)' : '');
+    await stCheck(true); const r = stLast || { st: [] }, sv = showVer.sv, svOld = !window.API.DEMO && vnum(sv) < vnum('v0.1.90');
+    st.innerHTML = (svOld ? '<b style="color:#dc2626">⚠ Code.gs ยังเป็น ' + esc(sv || 'รุ่นเก่า') + ' ต้องอัปเดตเป็น v0.1.90 ขึ้นไป ถึงจะส่งไวไฟได้</b><br>' : '') + (r.on ? 'เครื่องปริ้นกลางออนไลน์: ' + r.st.map(x => esc(x.p + '. ' + x.n) + (x.off ? ' (หยุดอยู่)' : x.b ? ' (กำลังปริ้น)' : '') + (x.lan ? ' · 📶 รับไวไฟที่ ' + esc(String(x.lan).split(',').map(ip => ip + ':' + x.port).join(', ')) : ' · ไม่ได้เปิดรับไวไฟ')).join('<br>') : 'เครื่องปริ้นกลางไม่ได้เปิด' + (r.seen > 0 ? ' (ออนไลน์ล่าสุด ' + (r.seen < 3600 ? Math.round(r.seen / 60) + ' นาที' : Math.round(r.seen / 3600) + ' ชม.') + 'ก่อน)' : ''));
     o.querySelectorAll('[data-m]').forEach(bt => bt.onclick = () => {
       const m = bt.dataset.m; res.style.color = ''; res.textContent = 'กำลังส่ง…';
       stationSend({ no: 'ทดลองปริ้น' }, null, ['ทดลอง · ' + devName()], { mode: m, draw: via => [testPage(via)], on: (t, k) => { res.textContent = t; res.style.color = k > 0 ? '#16a34a' : k < 0 ? '#dc2626' : ''; } });

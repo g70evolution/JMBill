@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v3.2'
+$VER = 'v3.3'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -450,14 +450,14 @@ $btR.add_Click({
 $LAN_PORT = 8787
 if (-not $S.lk) { $S.lk = -join (1..20 | ForEach-Object { 'abcdefghijkmnpqrstuvwxyz23456789'[(Get-Random -Maximum 32)] }); Save-Cfg }
 if ($null -eq $S.lan) { $S.lan = 1 }
-$script:lsn = $null; $script:lq = New-Object Collections.Queue; $script:lst = @{}; $script:ipT = 0; $script:ips = @()
+$script:lanHits = 0; $script:lanLast = ''; $script:lanFrom = ''; $script:lsn = $null; $script:lq = New-Object Collections.Queue; $script:lst = @{}; $script:ipT = 0; $script:ips = @()
 function Lan-IPs {
   if ([Environment]::TickCount - $script:ipT -lt 60000 -and $script:ipT) { return $script:ips }
   $script:ipT = [Environment]::TickCount
   try { $script:ips = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.OperationalStatus -eq 'Up' -and [string]$_.NetworkInterfaceType -ne 'Loopback' } | ForEach-Object { $_.GetIPProperties().UnicastAddresses } | Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' } | ForEach-Object { [string]$_.Address } | Where-Object { $_ -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)' }) } catch { $script:ips = @() }
   return $script:ips
 }
-function Lan-Label { $lLan.Text = $(if ($script:lsn) { "รับงานตรงที่ $(((Lan-IPs) | ForEach-Object { "$($_):$LAN_PORT" }) -join ', ') · ถ้า Windows ถาม Firewall ให้กดอนุญาต (Private)" } elseif ($S.lan) { 'เปิดรับงานไวไฟไม่ได้ (พอร์ต ' + $LAN_PORT + ' ถูกใช้อยู่?) · มือถือจะส่งผ่านเซิร์ฟเวอร์แทน' } else { 'ปิดอยู่ · มือถือส่งผ่านเซิร์ฟเวอร์อย่างเดียว' }) }
+function Lan-Label { $lLan.Text = $(if ($script:lsn) { "รับงานตรงที่ $(((Lan-IPs) | ForEach-Object { "$($_):$LAN_PORT" }) -join ', ') · " + $(if ($script:lanHits) { "มือถือต่อเข้ามาแล้ว $($script:lanHits) ครั้ง ล่าสุด $($script:lanLast) จาก $($script:lanFrom)" } else { 'ยังไม่มีมือถือต่อเข้ามา (ถ้าลองแล้ว กด อนุญาต Firewall)' }) } elseif ($S.lan) { 'เปิดรับงานไวไฟไม่ได้ (พอร์ต ' + $LAN_PORT + ' ถูกใช้อยู่?) · มือถือจะส่งผ่านเซิร์ฟเวอร์แทน' } else { 'ปิดอยู่ · มือถือส่งผ่านเซิร์ฟเวอร์อย่างเดียว' }) }
 function Lan-Start { if ($script:lsn) { return }; try { $script:lsn = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Any, $LAN_PORT); $script:lsn.Start(); PLog "เปิดรับงานไวไฟ พอร์ต $LAN_PORT" } catch { $script:lsn = $null; PLog "เปิดรับงานไวไฟไม่ได้: $($_.Exception.Message)" } }
 function Lan-Stop { try { if ($script:lsn) { $script:lsn.Stop() } } catch {}; $script:lsn = $null }
 function Lan-Reply($ns, [int]$code, $obj) {
@@ -473,7 +473,12 @@ function Lan-Handle($cl) {
   if ($rq.Count -lt 2) { return }
   $meth = $rq[0]; $path = $rq[1]; $len = 0
   foreach ($l in $lines) { if ($l -match '^Content-Length:\s*(\d+)') { $len = [int]$Matches[1] } }
+  $script:lanHits++; $script:lanLast = (Get-Date).ToString('HH:mm:ss'); try { $script:lanFrom = [string]$cl.Client.RemoteEndPoint.Address } catch {}
   if ($meth -eq 'OPTIONS') { Lan-Reply $ns 204 $null; return }
+  if ($meth -eq 'GET' -and ($path -eq '/' -or $path.StartsWith('/?'))) {   # เปิด http://IP:8787 ในมือถือ = เช็คว่าต่อถึงคอมไหม (ไม่มีข้อมูลลับ)
+    $hb = [Text.Encoding]::UTF8.GetBytes("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><body style='font-family:sans-serif;padding:24px;text-align:center'><h2 style='color:#16a34a'>✓ ต่อถึงเครื่องปริ้นกลางแล้ว</h2><p>$([Net.WebUtility]::HtmlEncode([string]$S.name)) · JMBill-Print $VER</p><p>มือถือเครื่องนี้ส่งปริ้นทางไวไฟได้ กลับไปกดทดลองปริ้นในแอปออกบิล</p>")
+    $hh = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: text/html; charset=utf-8`r`nContent-Length: $($hb.Length)`r`nConnection: close`r`n`r`n"); $ns.Write($hh, 0, $hh.Length); $ns.Write($hb, 0, $hb.Length); $ns.Flush(); return
+  }
   if ($len -gt 30MB) { Lan-Reply $ns 400 @{ ok = $false; error = 'ไฟล์ใหญ่เกิน' }; return }
   $need = $he + 4 + $len
   while ($ms.Length -lt $need) { $n = $ns.Read($buf, 0, $buf.Length); if ($n -le 0) { break }; $ms.Write($buf, 0, $n) }
@@ -502,7 +507,7 @@ function Lan-Handle($cl) {
   }
 }
 function Lan-Tick {
-  if ($script:lsn) { $k = 0; while ($k -lt 5 -and $script:lsn.Pending()) { $k++; $cl = $script:lsn.AcceptTcpClient(); try { Lan-Handle $cl } catch { PLog "ไวไฟผิดพลาด: $($_.Exception.Message)" } finally { try { $cl.Close() } catch {} } } }
+  if ($script:lsn) { $k = 0; while ($k -lt 5 -and $script:lsn.Pending()) { $k++; $cl = $script:lsn.AcceptTcpClient(); try { Lan-Handle $cl } catch { PLog "ไวไฟผิดพลาด: $($_.Exception.Message)" } finally { try { $cl.Close() } catch {} } }; if ($k) { Lan-Label } }
   if ($script:busy -or -not $script:lq.Count) { return }
   $c = $script:lq.Dequeue(); $script:busy = $true; $script:lst[$c.id] = @{ st = 'กำลังปริ้น'; err = '' }
   try { Set-Row $c.j 'กำลังปริ้น' $c.pick 0; $ok = Do-Print $c; $script:lst[$c.id] = @{ st = $(if ($ok) { 'ปริ้นแล้ว' } else { 'ผิดพลาด' }); err = [string]$c.j['err'] } }
@@ -510,9 +515,12 @@ function Lan-Tick {
   finally { $script:busy = $false; Set-Idle }
 }
 $chL = New-Object Windows.Forms.CheckBox; $chL.Text = 'รับงานตรงผ่านไวไฟ (ทดลอง)'; $chL.SetBounds(14, 744, 220, 22); $chL.Anchor = 'Bottom,Left'; $chL.Checked = [bool]$S.lan
-$lLan = New-Object Windows.Forms.Label; $lLan.SetBounds(238, 747, 840, 20); $lLan.Anchor = 'Bottom,Left,Right'; $lLan.ForeColor = [Drawing.Color]::DimGray
+$btFw = New-Object Windows.Forms.Button; $btFw.Text = '🛡 อนุญาต Firewall'; $btFw.SetBounds(238, 741, 140, 26); $btFw.Anchor = 'Bottom,Left'
+$tipP.SetToolTip($btFw, 'เปิดพอร์ต 8787 ให้มือถือในวงไวไฟส่งงานเข้ามาได้ (Windows จะถามสิทธิ์ผู้ดูแล กด Yes)')
+$btFw.add_Click({ try { Start-Process -FilePath 'cmd.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList ('/c netsh advfirewall firewall delete rule name="JMBill-Print 8787" & netsh advfirewall firewall add rule name="JMBill-Print 8787" dir=in action=allow protocol=TCP localport=' + $LAN_PORT + ' profile=any'); [Windows.Forms.MessageBox]::Show('ตั้งค่า Firewall แล้ว ลองกดทดลองปริ้นจากมือถืออีกครั้ง', 'JMBill') | Out-Null } catch { & $errBox "ตั้ง Firewall ไม่ได้: $($_.Exception.Message)" } })
+$lLan = New-Object Windows.Forms.Label; $lLan.SetBounds(384, 747, 700, 20); $lLan.Anchor = 'Bottom,Left,Right'; $lLan.ForeColor = [Drawing.Color]::DimGray
 $chL.add_CheckedChanged({ $S.lan = [int]$chL.Checked; Save-Cfg; if ($chL.Checked) { Lan-Start } else { Lan-Stop }; Lan-Label })
-$F.Controls.AddRange(@($chL, $lLan))
+$F.Controls.AddRange(@($chL, $btFw, $lLan))
 
 # ---------- ดึงคิว ----------
 function Poll {
