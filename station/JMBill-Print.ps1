@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v3.6'
+$VER = 'v3.7'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -225,7 +225,7 @@ if ($null -eq $S.printers) {
   $p1 = if ($S.printer -and $all -contains $S.printer) { $S.printer } elseif ($bro.Count) { $bro[0] } else { (New-Object Drawing.Printing.PrinterSettings).PrinterName }
   $S.printers = [string[]]@(@($p1, $S.printer2) | Where-Object { $_ } | Select-Object -Unique); Save-Cfg   # ต้องเป็น string ล้วน (ตัวแปลง JSON อ่านค่าห่อของ PowerShell ไม่ได้)
 }
-function Prn-List { return @(@($S.printers) | Where-Object { $_ }) }
+function Prn-List { return @(@($S.printers) | Where-Object { $_ } | ForEach-Object { [string]$_ } | Select-Object -Unique) }   # กันชื่อซ้ำ
 $script:lps = $null; try { Add-Type -AssemblyName System.Printing; $script:lps = New-Object System.Printing.LocalPrintServer } catch {}
 function Q-Info([string]$n) {   # สถานะคิวของเครื่องปริ้น (Windows spooler) อ่านไม่ได้ = ถือว่าว่าง
   $r = @{ n = 0; st = 'ว่าง' }
@@ -249,7 +249,7 @@ function Load-Printers {
   $script:loadP = $true; $lvP.Items.Clear()
   $inst = @([Drawing.Printing.PrinterSettings]::InstalledPrinters | ForEach-Object { [string]$_ }); $pl = @(Prn-List)
   $S.printers = [string[]]@($pl | Where-Object { $inst -contains $_ })   # เครื่องที่ถอดออกไปแล้ว ตัดออกจากลำดับ
-  $ord = @(@($S.printers) + @($inst | Where-Object { @($S.printers) -notcontains $_ }))   # ที่ติ๊กไว้อยู่บนสุดตามลำดับ 1 2 3
+  $ord = @(@(@($S.printers) + @($inst | Where-Object { @($S.printers) -notcontains $_ })) | Select-Object -Unique)   # ที่ติ๊กไว้อยู่บนสุดตามลำดับ 1 2 3
   foreach ($p in $ord) { if (-not $p) { continue }; $it = New-Object Windows.Forms.ListViewItem([string]$p); $it.UseItemStyleForSubItems = $false; [void]$it.SubItems.Add(''); [void]$it.SubItems.Add(''); [void]$it.SubItems.Add(''); $it.Checked = @($S.printers) -contains [string]$p; [void]$lvP.Items.Add($it) }
   $script:loadP = $false; Refresh-Prn
 }
@@ -263,7 +263,7 @@ function Fill-Papers {
 Load-Printers; Fill-Papers
 $save = { if ($cbZ.SelectedItem) { $S.paper = [string]$cbZ.SelectedItem }; $S.color = $chC.Checked; $S.quality = $QK[$cbQ.SelectedIndex]; $S.auto = $chA.Checked; $S.split = $(if ($rbG.Checked) { 'page' } else { 'bill' })
   $S.orient = @('P', 'L')[$cbO.SelectedIndex]; $S.scale = $SK[$cbS.SelectedIndex]; $S.pct = [double]$nuM.Value; Save-Cfg; Set-Idle; if (Get-Command Show-Inline -ErrorAction SilentlyContinue) { Show-Inline } }
-$lvP.add_ItemChecked({ if ($script:loadP) { return }; $onP = @($lvP.Items | Where-Object { $_.Checked } | ForEach-Object { [string]$_.Text }); $S.printers = [string[]]@(@(@(Prn-List) | Where-Object { $onP -contains $_ }) + @($onP | Where-Object { @(Prn-List) -notcontains $_ })); Save-Cfg; $script:selP = $(if ($lvP.SelectedItems.Count) { [string]$lvP.SelectedItems[0].Text } else { '' }); [void]$lvP.BeginInvoke([Action]{ Load-Printers; Sel-Prn $script:selP; Fill-Papers; & $save }) })   # จัดลำดับรายการใหม่หลังติ๊กเสร็จ
+$lvP.add_ItemChecked({ if ($script:loadP) { return }; $onP = @($lvP.Items | Where-Object { $_.Checked } | ForEach-Object { [string]$_.Text } | Select-Object -Unique); $old = @(Prn-List); $new = [string[]]@(@($old | Where-Object { $onP -contains $_ }) + @($onP | Where-Object { $old -notcontains $_ })); if (($new -join '|') -eq ($old -join '|')) { return }; $S.printers = $new; Save-Cfg; Refresh-Prn; Fill-Papers; & $save })   # ติ๊กเพิ่ม = ต่อท้ายลำดับ (เรียงแถวใหม่ตอนกด ▲▼/ค้นหาเครื่องใหม่/เปิดโปรแกรม)
 function Sel-Prn([string]$n) { foreach ($it in $lvP.Items) { if ([string]$it.Text -eq $n) { $it.Selected = $true; $it.EnsureVisible() } } }
 function Move-Prn([int]$d) {   # เลื่อนลำดับเครื่องที่เลือก (ต้องติ๊กไว้ก่อน)
   if (-not $lvP.SelectedItems.Count) { [Windows.Forms.MessageBox]::Show('คลิกเลือกเครื่องปริ้นที่ติ๊กไว้ก่อน แล้วกด ▲ ▼ เพื่อเลื่อนลำดับ', 'JMBill') | Out-Null; return }
