@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v3.9'
+$VER = 'v3.10'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -41,14 +41,15 @@ function Call-Api([string]$a, [hashtable]$d, [scriptblock]$done) {
   # เรียกแบบไม่ค้างหน้าจอ: ผลกลับมาที่ $done (ทำงานบนหน้าจอหลัก)
   $body = @{ a = $a; key = $S.key; tok = $S.tok; ses = '' }; if ($d) { foreach ($k in $d.Keys) { $body[$k] = $d[$k] } }
   $wc = New-Object Net.WebClient; $wc.Encoding = [Text.Encoding]::UTF8; $wc.Headers.Add('Content-Type', 'text/plain;charset=utf-8')
-  $wc | Add-Member -NotePropertyName Done -NotePropertyValue $done
+  $wc | Add-Member -NotePropertyName Done -NotePropertyValue $done; $wc | Add-Member -NotePropertyName Dead -NotePropertyValue $false
   $wc.add_UploadStringCompleted({
     param($sender, $ev)
+    if ($sender.Dead -or $ev.Cancelled) { return }   # ถูกยกเลิกเพราะค้าง (ดึงรอบใหม่ไปแล้ว)
     $res = $null; $err = ''
     if ($ev.Error) { $err = $ev.Error.Message } else { try { $j = $JSON.DeserializeObject($ev.Result); if ($j['ok']) { $res = $j['r'] } else { $err = [string]$j['error'] } } catch { $err = 'อ่านผลไม่ได้' } }
     & $sender.Done $res $err
   })
-  $wc.UploadStringAsync([Uri]$S.api, 'POST', $JSON.Serialize($body))
+  $script:lastWc = $wc; if ($a -eq 'printPoll') { $script:pwc = $wc }; $wc.UploadStringAsync([Uri]$S.api, 'POST', $JSON.Serialize($body))
 }
 function Call-ApiSync([string]$a, [hashtable]$d) {
   $body = @{ a = $a; key = $S.key; tok = $S.tok; ses = '' }; if ($d) { foreach ($k in $d.Keys) { $body[$k] = $d[$k] } }
@@ -589,11 +590,18 @@ $F.Controls.Add($tabs); $tabs.BringToFront()
 if ($script:putMiss.Count) { try { [IO.File]::AppendAllText((Join-Path $DIR 'error.log'), "$(Get-Date -Format s) $VER ย้ายไปแท็บไม่ได้: $($script:putMiss -join ', ')`r`n") } catch {} }   # แถบหัวส้ม (Dock บน) อยู่เหนือแท็บ
 
 # ---------- ดึงคิว ----------
+$script:polling = $false; $script:pollT = 0; $script:pwc = $null
 function Poll {
+  # ดึงคิวค้าง (เน็ตกระตุก/เซิร์ฟเวอร์ไม่ตอบ) เกิน 25 วิ → ยกเลิกแล้วดึงใหม่เอง ไม่ต้องปิดเปิดโปรแกรม
+  if ($script:busy -and $script:polling -and [Math]::Abs([Environment]::TickCount - $script:pollT) -gt 25000) {
+    PLog 'ดึงคิวค้างเกิน 25 วิ ยกเลิกแล้วดึงใหม่'; try { $script:pwc.Dead = $true; $script:pwc.CancelAsync() } catch {}; $script:polling = $false; $script:busy = $false
+    $on.Text = '⚠ ดึงคิวค้าง กำลังต่อใหม่…'; $on.ForeColor = [Drawing.Color]::DarkOrange
+  }
   if ($script:busy) { return }
-  $script:busy = $true
+  $script:busy = $true; $script:polling = $true; $script:pollT = [Environment]::TickCount
   Call-Api 'printPoll' @{ take = $chA.Checked; sid = $S.sid; name = $S.name; pri = $S.pri; lan = $(if ($script:lsn) { (Lan-IPs) -join ',' } else { '' }); port = $LAN_PORT; lk = $(if ($script:lsn) { [string]$S.lk } else { '' }) } {
     param($r, $err)
+    $script:polling = $false
     if ($err) {
       $on.Text = "⚠ ต่อไม่ได้: $err"; $on.ForeColor = [Drawing.Color]::Crimson; $script:busy = $false
       if ($err -eq 'NEED_ADMIN') { $S.tok = ''; Save-Cfg; $tm.Stop(); Ensure-Login; $tm.Start() }
