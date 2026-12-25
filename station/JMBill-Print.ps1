@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v3.10'
+$VER = 'v3.11'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -424,14 +424,43 @@ $btX.add_Click({   # ยกเลิกงานที่ค้าง (รอ/�
   try { $res = Call-ApiSync 'printCancel' @{ id = $id; force = $true; why = "ยกเลิกที่ $($S.name)" }; Set-Row $script:jobs[$id] ([string]$(if ($res) { $res } else { 'ยกเลิก' })) 0 0; $btX.Enabled = $false } catch { & $errBox $_.Exception.Message }
 })
 # ปริ้นซ้ำ: ถ้ากำลังดึงคิว/ปริ้นงานอื่นอยู่ จะต่อคิวไว้แล้วปริ้นทันทีที่ว่าง (ไม่เงียบหาย)
-$script:rp = ''
+$script:rp = ''; $script:rpI = $null
+# เลือกแผ่นที่จะปริ้นซ้ำ: รูปย่อ + ติ๊กทีละแผ่น (ค่าเริ่ม = ติ๊กทุกแผ่น) · คืนเลขแผ่น (เริ่ม 0) หรือ $null = ยกเลิก
+function Pick-Pages($c) {
+  $nm = @(([string]$(if ($c.j) { $c.j['names'] } else { '' })) -split '\s*,\s*')
+  $fp = New-Object Windows.Forms.Form; $fp.Text = "ปริ้นซ้ำ $($c.bno): เลือกแผ่น"; $fp.StartPosition = 'CenterParent'; $fp.Width = 640; $fp.Height = 460; $fp.Font = $F.Font; $fp.MinimizeBox = $false; $fp.MaximizeBox = $false
+  $fl = New-Object Windows.Forms.FlowLayoutPanel; $fl.Dock = 'Fill'; $fl.AutoScroll = $true; $fl.Padding = New-Object Windows.Forms.Padding(8)
+  $pkCs = @()
+  for ($i = 0; $i -lt $c.imgs.Count; $i++) {
+    $pn = New-Object Windows.Forms.Panel; $pn.Width = 140; $pn.Height = 230; $pn.Margin = New-Object Windows.Forms.Padding(6)
+    $pb = New-Object Windows.Forms.PictureBox; $pb.SetBounds(0, 0, 140, 190); $pb.SizeMode = 'Zoom'; $pb.BorderStyle = 'FixedSingle'; $pb.Image = $c.imgs[$i]; $pb.Cursor = 'Hand'
+    $cb = New-Object Windows.Forms.CheckBox; $cb.SetBounds(0, 194, 140, 34); $cb.Checked = $true
+    $cb.Text = "แผ่น $($i + 1)$(if ($i -lt $nm.Count -and $nm[$i]) { ': ' + $nm[$i] })"
+    $pb.Tag = $cb; $pb.add_Click({ $this.Tag.Checked = -not $this.Tag.Checked })
+    $pn.Controls.Add($pb); $pn.Controls.Add($cb); $fl.Controls.Add($pn); $pkCs += $cb
+  }
+  $bp = New-Object Windows.Forms.Panel; $bp.Dock = 'Bottom'; $bp.Height = 48
+  $bA = New-Object Windows.Forms.Button; $bA.Text = 'ติ๊กทั้งหมด'; $bA.SetBounds(10, 8, 110, 32)
+  $bOk = New-Object Windows.Forms.Button; $bOk.SetBounds(370, 8, 140, 32); $bOk.DialogResult = 'OK'
+  $pkNo = New-Object Windows.Forms.Button; $pkNo.Text = 'ยกเลิก'; $pkNo.SetBounds(516, 8, 96, 32); $pkNo.DialogResult = 'Cancel'
+  $upd = { $n = @($pkCs | Where-Object { $_.Checked }).Count; $bOk.Text = "🖨 ปริ้น $n แผ่น"; $bOk.Enabled = $n -gt 0 }.GetNewClosure()
+  foreach ($cb in $pkCs) { $cb.add_CheckedChanged($upd) }
+  $bA.add_Click({ $all = @($pkCs | Where-Object { -not $_.Checked }).Count -gt 0; foreach ($x in $pkCs) { $x.Checked = $all } }.GetNewClosure())
+  & $upd
+  $bp.Controls.AddRange(@($bA, $bOk, $pkNo)); $fp.Controls.Add($fl); $fp.Controls.Add($bp); $fp.AcceptButton = $bOk; $fp.CancelButton = $pkNo
+  try { if ($fp.ShowDialog($F) -ne 'OK') { return $null }; $out = @(); for ($i = 0; $i -lt $pkCs.Count; $i++) { if ($pkCs[$i].Checked) { $out += $i } }; return ,$out }
+  finally { foreach ($x in $fl.Controls) { foreach ($y in $x.Controls) { if ($y -is [Windows.Forms.PictureBox]) { $y.Image = $null } } }; $fp.Dispose() }   # ไม่ทิ้งรูปจริงในที่เก็บ
+}
 function Run-Reprint {
   if (-not $script:rp -or $script:busy) { return }
   $id = $script:rp; $script:rp = ''; $c0 = $script:cache[$id]; if (-not $c0) { return }
+  $ix = $script:rpI; $script:rpI = $null; if ($null -eq $ix) { $ix = @(0..($c0.imgs.Count - 1)) }
+  $nm0 = @(([string]$(if ($c0.j) { $c0.j['names'] } else { '' })) -split '\s*,\s*')
   # ปริ้นซ้ำ = รายการใหม่บนสุด ผู้ส่ง 'เครื่องปริ้นกลาง' (รายการเดิมคงไว้)
   $now = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); $nid = "$id-r$now"
-  $j = @{ id = $nid; bno = $c0.bno; names = $(if ($c0.j) { [string]$c0.j['names'] } else { '' }); by = 'เครื่องปริ้นกลาง'; t0 = $now; via = 'ปริ้นซ้ำ' }
-  $c = @{ id = $nid; bno = $c0.bno; imgs = @($c0.imgs); j = $j; re = $true }; $script:cache[$nid] = $c
+  $pnm = [string](@($ix | ForEach-Object { if ($_ -lt $nm0.Count -and $nm0[$_]) { $nm0[$_] } else { "แผ่น $($_ + 1)" } }) -join ', ')
+  $j = @{ id = $nid; bno = $c0.bno; names = $pnm; by = 'เครื่องปริ้นกลาง'; t0 = $now; via = 'ปริ้นซ้ำ' }
+  $c = @{ id = $nid; bno = $c0.bno; imgs = @($ix | ForEach-Object { $c0.imgs[$_] }); j = $j; re = $true }; $script:cache[$nid] = $c
   $script:busy = $true
   try { Set-Row $c.j 'กำลังปริ้น' 0 0
     if (Do-Print $c) { $tray.ShowBalloonTip(2500, 'JMBill', "ปริ้นซ้ำ $($c.bno) แล้ว", 'Info') }
@@ -442,7 +471,8 @@ $btR.add_Click({
   if (-not $lv.SelectedItems.Count) { return }
   $id = [string]$lv.SelectedItems[0].Tag; $c = $script:cache[$id]
   if (-not $c -or -not $c.imgs.Count) { [Windows.Forms.MessageBox]::Show('ไม่มีรูปบิลนี้แล้ว ปริ้นซ้ำไม่ได้', 'JMBill') | Out-Null; return }
-  $script:rp = $id; $big.Text = "↻ เตรียมปริ้นซ้ำ $($c.bno)…"; $big.BackColor = [Drawing.Color]::FromArgb(255, 237, 213); Run-Reprint
+  $ix = $null; if ($c.imgs.Count -gt 1) { $ix = Pick-Pages $c; if ($null -eq $ix) { return } }   # หลายแผ่น = เลือกก่อนว่าจะปริ้นแผ่นไหน
+  $script:rpI = $ix; $script:rp = $id; $big.Text = "↻ เตรียมปริ้นซ้ำ $($c.bno)…"; $big.BackColor = [Drawing.Color]::FromArgb(255, 237, 213); Run-Reprint
 })
 
 # ---------- รับงานตรงผ่านไวไฟ (ทดลอง) ----------
