@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.99';
+  const VERSION = 'v0.1.100';
   const NEED_SCRIPT = 'v0.1.99';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -320,6 +320,7 @@
         if (f.type === 'date') inp.oninput = inp.onchange = inp.onblur = () => { readField(box, f, st); const d = box.querySelector('.dshow'); if (d) d.innerHTML = dShow(inp.value); refreshCalc(root, t, st); };
         if (f.type === 'money' || f.type === 'number') box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const n = Math.max(0, Math.round(((+inp.value.replace(/,/g, '') || 0) + +b.dataset.step) * 100) / 100); inp.value = f.type === 'money' ? R.money(n) : String(n); readField(box, f, st); (st.man = st.man || {})[f.id] = 1; priceSug(root, t, st, list); refreshCalc(root, t, st); });
         if (f.type === 'money' && f.sug) inp.addEventListener('input', () => { (st.man = st.man || {})[f.id] = inp.value.trim() !== ''; priceSug(root, t, st, list); });
+        else if (f.type === 'money' && list.some(x => x.sug && x.sug.k === 'c')) inp.addEventListener('input', () => { readField(box, f, st); priceSug(root, t, st, list); });   // ราคาจริงเปลี่ยน → ทุน 50% ตาม
         if (f.type === 'money') inp.onblur = () => { if (inp.value.trim() !== '' && !isNaN(+inp.value.replace(/,/g, ''))) inp.value = R.money(inp.value.replace(/,/g, '')); };
         if (f.type === 'phone') inp.onblur = () => { const d = inp.value.replace(/\D/g, ''); if (d.length === 10) inp.value = d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6); readField(box, f, st); };
       }
@@ -563,6 +564,15 @@
     (list || []).filter(f => f.type === 'money' && f.sug).forEach(f => {
       const box = root.querySelector('[data-f="' + f.id + '"]'); if (!box) return;
       const inp = box.querySelector('#f_' + f.id), hint = box.querySelector('.psug'), r = priceCalc(t, st, f);
+      if (f.sug.k === 'c' && (!r || !r.sum)) {   // ไม่มีทุนแนะนำ → ทุน = 50% ของราคาจริง (ไม่มี = ราคาประเมิน) + ข้อความสีส้ม
+        const num = x => +String(x == null ? '' : x).replace(/,/g, '') || 0, pf = t.fields.find(x => x.type === 'money' && x.label === 'ราคาจริง'), ef = t.fields.find(x => x.type === 'money' && x.sug && !x.sug.k);
+        const base = (pf && num(st.v[pf.id])) || (ef && num(st.v[ef.id])) || 0, c = Math.round(base / 2), man = st.man && st.man[f.id];
+        if (!base) { hint.hidden = !r; if (r) hint.textContent = 'ไม่มีทุนแนะนำของรุ่นนี้'; return; }
+        if (!man) { inp.value = R.money(c); readField(box, f, st); }
+        hint.hidden = false; hint.innerHTML = '<span class="pwarn">ไม่มีประวัติทุน คิด 50% ของยอด</span>' + (man && num(st.v[f.id]) !== c ? ' <button type="button" class="btn sm psu">ใช้ 50% (' + R.money(c) + ')</button>' : '');
+        const b = hint.querySelector('.psu'); if (b) b.onclick = () => { st.man[f.id] = 0; priceSug(root, t, st, list); };
+        return;
+      }
       if (!r) { hint.hidden = true; return; }
       if (PRICE_ERR && !Object.keys(PRICES).length) { hint.hidden = false; hint.textContent = 'โหลดราคาแนะนำไม่ได้: ' + PRICE_ERR; return; }
       const man = st.man && st.man[f.id];

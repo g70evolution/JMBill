@@ -286,3 +286,4 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 .stb i.x{background:#dc2626;color:#fff;border-radius:50%;font-size:9px;width:13px;height:13px;display:flex;align-items:center;justify-content:center;font-weight:700;border:1.5px solid #fff}
 .stb i.ok{width:8px;height:8px;border-radius:50%;background:#22c55e;border:1.5px solid #fff;right:-2px;top:-2px}
 .stb.off{opacity:.9}
+.psug .pwarn{color:#ea580c;font-weight:600}
