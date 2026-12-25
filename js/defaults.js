@@ -158,4 +158,5 @@ window.BILL_REPRES = function (t) {
   if (!s.r2) { if (has('ซ่อมเสร็จ รอรับ') && r['ซ่อมเสร็จ รอรับ'] == null) r['ซ่อมเสร็จ รอรับ'] = 'ผ่าน'; if (has('ซ่อมไม่ผ่าน รอคืน') && r['ซ่อมไม่ผ่าน รอคืน'] == null) r['ซ่อมไม่ผ่าน รอคืน'] = 'คืน'; }
   return r;
 };
-window.BILL_SYNCNOW = function (t, b) { const s = t.sync; return !!(s && s.to !== 'none' && (s.when === 'issue' || (s.to === 'repair' ? window.BILL_REPRES(t)[b.st] : b.done))); };
+// ซ่อม: ข้ามไปสถานะจบ (เช่น ลูกค้ารับแล้ว) โดยยังไม่ได้ส่ง = ส่งตอนนั้น (ตรงกับ repResFor_ ใน Code.gs)
+window.BILL_SYNCNOW = function (t, b) { const s = t.sync; return !!(s && s.to !== 'none' && (s.when === 'issue' || (s.to === 'repair' ? window.BILL_REPRES(t)[b.st] || (b.done && !/ยกเลิก|ลบแล้ว/.test(b.st)) : b.done))); };
