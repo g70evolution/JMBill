@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.97';
-  const NEED_SCRIPT = 'v0.1.90';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.98';
+  const NEED_SCRIPT = 'v0.1.98';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -33,7 +33,16 @@
     });
     // แม่แบบซ่อมเก่า: ตั้งผลซ่อมให้สถานะ ซ่อมเสร็จ/ซ่อมไม่ผ่าน (ส่งแอปหลักทันที) · บันทึกแม่แบบครั้งถัดไปจะจำค่านี้
     (S.tpls || []).forEach(t => { if (t.sync && t.sync.to === 'repair' && !t.sync.r2) { t.sync.result = window.BILL_REPRES(t); t.sync.r2 = 1; } });
+    // แม่แบบซ่อมเดิม: ทุนอะไหล่ = ทุนแนะนำ (รุ่น+อาการ) · ราคาจริง เริ่มจากราคาประเมิน (แก้เองได้ · ปิดได้ในแม่แบบ)
+    (S.tpls || []).forEach(t => {
+      if (!t.sync || t.sync.to !== 'repair' || (t.mig && t.mig.cost)) return;
+      const est = t.fields.find(f => f.type === 'money' && f.sug && !f.sug.k), cost = t.fields.find(f => f.type === 'money' && /ทุน/.test(f.label)), price = t.fields.find(f => f.type === 'money' && f.label === 'ราคาจริง');
+      if (est && cost && !cost.sug) cost.sug = { m: est.sug.m, s: est.sug.s, k: 'c' };
+      if (est && price && !price.copyFrom) price.copyFrom = est.id;
+      t.mig = Object.assign({}, t.mig, { cost: 1 });
+    });
   }
+  function updCnt() { const t = tpl(), pend = t && t.manage ? S.bills.filter(b => b.tpl === t.code && !b.done).length : 0; $('cnt').hidden = !pend; $('cnt').textContent = pend; }
   function tpl(code) { return S.tpls.find(t => t.code === (code || S.cur)); }
   function todayISO(add) { const d = new Date(); d.setDate(d.getDate() + (add || 0)); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function defVal(f) { const m = /^today([+-]\d+)?$/.exec(f.def || ''); if (m) return todayISO(+(m[1] || 0)); return f.def || ''; }
@@ -94,12 +103,20 @@
     el.title = old ? 'Code.gs ใน Apps Script ยังไม่อัปเดต ต้องเป็น ' + NEED_SCRIPT + ' ขึ้นไป (วางไฟล์ใหม่ แล้ว Deploy > New version)' : '';
     if (old && !showVer.warned) { showVer.warned = 1; toast('สคริปต์ (Code.gs) ยังเป็นรุ่นเก่า ต้องอัปเดตเป็น ' + NEED_SCRIPT, 6000); }
   }
-  async function reload() {
-    try {
+  // ดึงบิลใหม่เมื่อกลับเข้าแอป (ซ่อนไว้เกิน 1 นาที) และทุก 3 นาทีถ้าเปิดหน้ารายการค้างไว้ → เห็นสิ่งที่เครื่องอื่นแก้
+  // แบบเบา: ไม่วาดหน้าออกบิลใหม่ (ไม่ให้ช่องที่กำลังพิมพ์หาย) และไม่วาดทับตอนเปิดป๊อปอัพอยู่
+  let hidAt = 0, lastLoad = Date.now(), reloading = false;
+  const idle = () => S.view !== 'issue' && !$('layer').childElementCount && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+  async function softReload() { if (reloading || !S.loaded || !S.user) return; reloading = true; try { await reload(true); } finally { reloading = false; } }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { hidAt = Date.now(); return; } if (hidAt && Date.now() - hidAt > 60000) softReload(); });
+  setInterval(() => { if (!document.hidden && idle() && Date.now() - lastLoad > 170000) softReload(); }, 30000);
+  async function reload(soft) {
+    try { lastLoad = Date.now();
       const r = await API.call('init'); S.tpls = r.tpls; migTpls(); const pend = S.bills.filter(b => b.pending && Q.some(q => qBno(q) === b.no)); S.bills = r.bills.map(x => pend.find(p => p.no === x.no) || x).concat(pend.filter(b => !r.bills.some(x => x.no === b.no))); S.since = r.since; S.loaded = true; saveCache(); showVer(r.sv); setTimeout(stCheck, 300);
       if (!tpl() && S.tpls.length) S.cur = S.tpls[0].code;
+      if (soft) { if (idle()) draw(); else updCnt(); return; }
       draw(); loadModels();
-    } catch (e) { S.loaded = true; draw(); toast('โหลดข้อมูลไม่สำเร็จ: ' + e.message, 4000); }
+    } catch (e) { if (soft) return; S.loaded = true; draw(); toast('โหลดข้อมูลไม่สำเร็จ: ' + e.message, 4000); }
   }
   async function loadModels() {
     loadPawnRef(true);
@@ -114,11 +131,16 @@
     document.querySelectorAll('#nav button[data-v]').forEach(b => b.onclick = () => { S.view = b.dataset.v; draw(); window.scrollTo(0, 0); });
     $('modeBtn').onclick = () => { const n = modeNext(); if (!n) return; S.cur = n.code; localStorage.setItem('jmb.cur', S.cur); form = null; draw(); window.scrollTo(0, 0); };   // ปุ่มสลับแบบบิล (จำนำ ↔ ซ่อม) ซ้ายล่าง
     $('tplBtn').onclick = e => tplMenu(e.currentTarget);
-    $('gear').onclick = () => askPin(pin => window.Editor.open({ S, pin, tpls: S.tpls, cur: S.cur, onSaved: (t, removed) => {
+    $('gear').onclick = () => askPin(pin => loadEditor().then(() => window.Editor.open({ S, pin, tpls: S.tpls, cur: S.cur, onSaved: (t, removed) => {
       if (removed) S.tpls = S.tpls.filter(x => x.code !== removed); else S.tpls = S.tpls.filter(x => x.code !== t.code).concat([t]).sort((a, b) => a.code < b.code ? -1 : 1);
       if (t && !removed) S.cur = t.code; if (!tpl() && S.tpls[0]) S.cur = S.tpls[0].code;
       saveCache(); form = null; draw();
-    } }));
+    } })).catch(e => toast('เปิดหน้าแก้แม่แบบไม่ได้: ' + e.message, 4000)));
+  }
+  // หน้าแก้แม่แบบ (ไฟล์ใหญ่ ใช้แค่แอดมิน) โหลดตอนกดเฟืองครั้งแรก
+  function loadEditor() {
+    if (window.Editor) return Promise.resolve();
+    return loadEditor.p = loadEditor.p || new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'js/editor.js'; sc.onload = ok; sc.onerror = () => { loadEditor.p = null; no(new Error('โหลดไฟล์ไม่สำเร็จ ลองใหม่')); }; document.head.appendChild(sc); });
   }
   function tplMenu(btn) {
     const m = document.createElement('div'); m.className = 'menu';
@@ -161,8 +183,7 @@
     $('tplBtn').style.color = t ? t.color : ''; document.documentElement.style.setProperty('--c', '#ea580c'); { const tb = $('top'); if (tb) tb.style.background = t && t.color || ''; const mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = t && t.color || '#ea580c'; }   // แถบหัวแอป = สีประจำแบบบิล
     document.querySelectorAll('#nav button[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === S.view));
     { const mb = $('modeBtn'), n = modeNext(); mb.hidden = !n; if (n) mb.innerHTML = '<b><span class="mtag" style="background:' + esc(n.color) + '">' + esc(n.code) + '</span></b>⇄ ' + esc(n.name); }
-    const pend = t && t.manage ? S.bills.filter(b => b.tpl === t.code && !b.done).length : 0;
-    $('cnt').hidden = !pend; $('cnt').textContent = pend;
+    updCnt();
     $('ttl').textContent = { issue: 'ออกบิล' + (t ? t.name : ''), manage: 'จัดการบิล', history: 'ประวัติบิล' }[S.view];
     const m = $('main');
     if (!S.loaded) { m.innerHTML = '<div class="loading">กำลังโหลด…</div>'; return; }
@@ -534,7 +555,7 @@
     const mf = t.fields.find(x => x.id === f.sug.m), sf = t.fields.find(x => x.id === f.sug.s); if (!mf || !sf) return null;
     const p = modelParts(st, mf); if (!p.b || !p.m) return null;
     const syms = [].concat(st.v[sf.id] || []).filter(Boolean); if (!syms.length) return null;
-    const row = PRICES[mkey(p.b, p.m)] || {}, keys = Object.keys(row), parts = [];
+    const row = (f.sug.k === 'c' ? PRICES['~c'] || {} : PRICES)[mkey(p.b, p.m)] || {}, keys = Object.keys(row), parts = [];
     syms.forEach(s => { const u = s.toUpperCase().replace(/\s/g, ''); const k = keys.find(k => k.toUpperCase().replace(/\s/g, '') === u) || keys.find(k => k.toUpperCase().replace(/\s/g, '').indexOf(u) >= 0); parts.push([s, k ? row[k] : null]); });
     return { parts, sum: parts.reduce((a, x) => a + (x[1] || 0), 0), miss: parts.filter(x => x[1] == null).map(x => x[0]) };
   }
@@ -546,9 +567,9 @@
       if (PRICE_ERR && !Object.keys(PRICES).length) { hint.hidden = false; hint.textContent = 'โหลดราคาแนะนำไม่ได้: ' + PRICE_ERR; return; }
       const man = st.man && st.man[f.id];
       if (!man && r.sum) { inp.value = R.money(r.sum); readField(box, f, st); }
-      hint.hidden = false;
-      hint.innerHTML = (r.sum ? 'ราคาแนะนำ ' + r.parts.filter(x => x[1] != null).map(x => esc(x[0]) + ' ' + R.money(x[1])).join(' + ') + (r.parts.length > 1 ? ' = <b>' + R.money(r.sum) + '</b>' : '') : 'ไม่มีราคาแนะนำของรุ่นนี้') +
-        (r.miss.length && r.sum ? ' · ไม่มีราคา: ' + esc(r.miss.join(', ')) : '') + (man && r.sum && +st.v[f.id] !== r.sum ? ' <button type="button" class="btn sm psu">ใช้ราคาแนะนำ</button>' : '');
+      hint.hidden = false; const W = f.sug.k === 'c' ? 'ทุน' : 'ราคา';   // k:'c' = ทุนอะไหล่แนะนำ
+      hint.innerHTML = (r.sum ? W + 'แนะนำ ' + r.parts.filter(x => x[1] != null).map(x => esc(x[0]) + ' ' + R.money(x[1])).join(' + ') + (r.parts.length > 1 ? ' = <b>' + R.money(r.sum) + '</b>' : '') : 'ไม่มี' + W + 'แนะนำของรุ่นนี้') +
+        (r.miss.length && r.sum ? ' · ไม่มี' + W + ': ' + esc(r.miss.join(', ')) : '') + (man && r.sum && +st.v[f.id] !== r.sum ? ' <button type="button" class="btn sm psu">ใช้' + W + 'แนะนำ</button>' : '');
       const b = hint.querySelector('.psu'); if (b) b.onclick = () => { st.man[f.id] = 0; priceSug(root, t, st, list); };
     });
   }

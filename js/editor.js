@@ -241,6 +241,7 @@
         (f.type === 'model' ? '<div class="hint" style="margin:-4px 0 8px">ช่องยี่ห้อ + ช่องรุ่น มีชิปให้เลือกจากแท็บ "รุ่น" ของแอปซ่อมหลัก (เรียงตามที่ใช้บ่อย) รุ่นใหม่จะถูกเพิ่มเข้าแท็บนั้นให้อัตโนมัติ · ในหน้าปริ้นใช้ {' + esc(f.label) + '|ยี่ห้อ} หรือ {' + esc(f.label) + '|รุ่น} แยกได้</div>' : '') +
         (f.type === 'money' ? '<div class="grid2"><div class="f"><label>ราคาแนะนำจากรุ่น</label><select id="psm"><option value="">ไม่ใช้ราคาแนะนำ</option>' + others.filter(x => x.type === 'model').map(x => '<option value="' + x.id + '"' + (f.sug && f.sug.m === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div>' +
           '<div class="f"><label>+ อาการจากหัวข้อ</label><select id="pss">' + others.filter(x => x.type === 'multi' || x.type === 'select').map(x => '<option value="' + x.id + '"' + (f.sug && f.sug.s === x.id ? ' selected' : '') + '>' + esc(x.label) + '</option>').join('') + '</select></div></div>' +
+          '<div class="f"><label>ดึงค่า</label><select id="psk"><option value="">ราคาซ่อมแนะนำ</option><option value="c"' + (f.sug && f.sug.k === 'c' ? ' selected' : '') + '>ทุนอะไหล่แนะนำ</option></select></div>' +
           '<div class="hint" style="margin:-4px 0 8px">ดึงราคาจากชีทสรุปค่าซ่อม (ราคาที่ใช้บ่อย) หลายอาการจะรวมกัน พนักงานกด − / + ปรับทีละ 100 ได้ · ชื่ออาการในตัวเลือกต้องตรงกับชื่ออาการในแอปซ่อมหลัก</div>' : '') +
         (f.type === 'calc' ? (() => { const nums = others.filter(x => x.type === 'money' || x.type === 'number' || x.type === 'calc'), c = f.calc = f.calc || { base: [], minus: [] }; c.plus = c.plus || [];
           return '<div class="f"><label>ยอดหลัก (ใช้ช่องแรกที่มีค่า เรียงตามที่กด)</label><div class="chips">' + nums.map(x => '<button class="chip sm' + (c.base.indexOf(x.id) >= 0 ? ' on' : '') + '" data-cb="' + x.id + '">' + (c.base.indexOf(x.id) >= 0 ? (c.base.indexOf(x.id) + 1) + '. ' : '') + esc(x.label) + '</button>').join('') + '</div></div>' +
@@ -300,8 +301,8 @@
         if (!confirm('ลบหัวข้อ "' + f0.label + '"? (คอลัมน์ในชีทจะขึ้น (เลิกใช้) ข้อมูลเก่ายังอยู่)')) return;
         t.fields = t.fields.filter(x => x.id !== f0.id); dirty(); window.App.close(o); redraw();
       };
-      const sugUpd = () => { const m = $q('#psm').value, x = $q('#pss').value; f.sug = m && x ? { m, s: x } : undefined; };
-      if ($q('#psm')) { $q('#psm').onchange = sugUpd; $q('#pss').onchange = sugUpd; }
+      const sugUpd = () => { const m = $q('#psm').value, x = $q('#pss').value, k = $q('#psk').value; f.sug = m && x ? Object.assign({ m, s: x }, k ? { k } : {}) : undefined; };
+      if ($q('#psm')) { $q('#psm').onchange = sugUpd; $q('#pss').onchange = sugUpd; $q('#psk').onchange = sugUpd; }
       box.querySelectorAll('[data-cb]').forEach(b => b.onclick = () => { const a = f.calc.base, i = a.indexOf(b.dataset.cb); i >= 0 ? a.splice(i, 1) : a.push(b.dataset.cb); render(); });
       box.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => { const a = f.calc.plus, i = a.indexOf(b.dataset.cp); i >= 0 ? a.splice(i, 1) : a.push(b.dataset.cp); render(); });
       if ($q('#pcpct')) $q('#pcpct').oninput = e => { const n = +e.target.value; if (n > 0) f.calc.pct = n; else delete f.calc.pct; };

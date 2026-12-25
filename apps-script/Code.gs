@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.90';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.98';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -135,6 +135,17 @@ function custPicCol_(cs) { const h = cs.getRange(1, 1, 1, cs.getLastColumn()).ge
 function pq_() { let sh = ss_().getSheetByName('คิวปริ้น'); if (!sh) { sh = ss_().insertSheet('คิวปริ้น'); sh.appendRow(['รหัส', 'เวลาส่ง', 'ผู้ส่ง', 'เลขบิล', 'แผ่น', 'ไฟล์', 'สถานะ', 'เวลาปริ้น', 'หมายเหตุ', 'กดส่ง(ms)', 'รับงาน', 'เครื่อง', 'ส่งตรงไวไฟ']); sh.setFrozenRows(1); } else if (sh.getLastColumn() < 13) sh.getRange(1, 10, 1, 4).setValues([['กดส่ง(ms)', 'รับงาน', 'เครื่อง', 'ส่งตรงไวไฟ']]); return sh; }
 // ทะเบียนเครื่องปริ้นกลาง (หลายเครื่องได้) ใน Cache: sid → { n ชื่อ, p ลำดับ (1 = ก่อน), t ดึงคิวล่าสุด, b กำลังปริ้น }
 function stReg_(reg) { const c = CacheService.getScriptCache(); if (reg) { c.put('st.reg', JSON.stringify(reg), 21600); return reg; } try { return JSON.parse(c.get('st.reg') || '{}'); } catch (e) { return {}; } }
+// แท็บคิวปริ้นเก็บแค่ 24 ชม.: แถวเก่ากว่านั้น (ยกเว้น รอ) ลบทิ้ง + ย้ายรูปลงถังขยะ · เช็กทุก 10 นาที
+function pqPruneDue_() { return !CacheService.getScriptCache().get('pq.prune'); }
+function pqPrune_(sh) {
+  const C = CacheService.getScriptCache(); if (C.get('pq.prune')) return 0; C.put('pq.prune', '1', 600);
+  const v = sh.getDataRange().getValues(), old = Date.now() - 864e5; let n = 0;
+  while (n + 1 < v.length && v[n + 1][1] instanceof Date && v[n + 1][1].getTime() < old && s_(v[n + 1][6]) !== 'รอ') n++;   // แถวเรียงตามเวลาส่ง → ลบเป็นก้อนจากบนสุด
+  if (!n) return 0;
+  v.slice(1, n + 1).forEach(r => s_(r[5]).split(' ').filter(Boolean).forEach(fid => { try { DriveApp.getFileById(fid).setTrashed(true); } catch (e) {} }));
+  sh.deleteRows(2, n); return n;
+}
+function pqImgs_(ids) { return s_(ids).split(' ').filter(Boolean).map(fid => { try { return 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes()); } catch (e) { return ''; } }).filter(Boolean); }
 function pqFind_(id) { const sh = pq_(), v = sh.getDataRange().getValues(); for (let i = v.length - 1; i > 0; i--) if (s_(v[i][0]) === s_(id)) return { sh, row: i + 1, v: v[i] }; return null; }
 function stSeen_() { const t = +CacheService.getScriptCache().get('st.seen') || 0; return t ? Math.round((Date.now() - t) / 1000) : -1; }   // วินาทีตั้งแต่เครื่องกลางมาดึงคิวล่าสุด (-1 = ไม่เคย)
 function billTab_(code) { return 'บิล_' + code; }
@@ -241,6 +252,13 @@ function logStatus_(no, from, to, by, note) {
 function logsFor_(nos) {
   const sh = sh_(TAB.log), n = sh.getLastRow() - 1, out = {}; if (n < 1 || !nos.length) return out;
   const want = {}; nos.forEach(x => want[x] = 1);
+  const add = r => (out[s_(r[1])] = out[s_(r[1])] || []).push({ at: r[0] instanceof Date ? r[0].toISOString() : s_(r[0]), from: s_(r[2]), to: s_(r[3]), by: s_(r[4]), note: s_(r[5]) });
+  if (nos.length <= 3) {   // บิลเดียว (เปลี่ยนสถานะ/แก้/ลบ): ค้นเฉพาะเลขบิลในคอลัมน์ B ไม่ต้องอ่านทั้งแท็บ
+    SpreadsheetApp.flush(); const rows = []; nos.forEach(no => sh.getRange(2, 2, n, 1).createTextFinder(no).matchEntireCell(true).findAll().forEach(c => rows.push(c.getRow())));
+    if (!rows.length) return out; const lo = Math.min.apply(null, rows), hi = Math.max.apply(null, rows);
+    sh.getRange(lo, 1, hi - lo + 1, 6).getValues().forEach(r => { if (want[s_(r[1])]) add(r); });   // อ่านครั้งเดียวเฉพาะช่วงแถวของบิลนั้น
+    return out;
+  }
   sh.getRange(2, 1, n, 6).getValues().forEach(r => {
     const no = s_(r[1]); if (!want[no]) return;
     (out[no] = out[no] || []).push({ at: r[0] instanceof Date ? r[0].toISOString() : s_(r[0]), from: s_(r[2]), to: s_(r[3]), by: s_(r[4]), note: s_(r[5]) });
@@ -251,6 +269,7 @@ function logsFor_(nos) {
 /* ---------------- API ---------------- */
 const API = {
   init: d => {
+    try { if (!PropertiesService.getScriptProperties().getProperty('mig.delpawn')) lock_(delPawnOld_); } catch (e) {}
     const tpls = tplAll_(), since = Date.now() - CFG.RECENT_DAYS * 864e5, bills = [];
     tpls.forEach(t => {
       const sh = ss_().getSheetByName(billTab_(t.code)); if (!sh || sh.getLastRow() < 3) return;
@@ -366,7 +385,7 @@ const API = {
   },
   prices: d => { // ราคาซ่อมแนะนำ { คีย์รุ่น: { อาการ: ราคา } } ราคา = ราคาที่ใช้บ่อย (ไม่มี = ราคาล่าสุด)
     if (!CFG.PRICE_ID) return {};
-    const c = CacheService.getScriptCache(), hit = !d.force && c.get('prices'); if (hit) return JSON.parse(hit);
+    const c = CacheService.getScriptCache(), hit = !d.force && c.get('prices2'); if (hit) return JSON.parse(hit);
     const ss = SpreadsheetApp.openById(CFG.PRICE_ID);
     const sh = ss.getSheetByName(CFG.PRICE_TAB);
     if (!sh) throw new Error('ไม่พบแท็บ ' + CFG.PRICE_TAB + ' ในไฟล์ราคาซ่อม');
@@ -378,8 +397,10 @@ const API = {
       const r = v[i], k = mkey_(r[H['ยี่ห้อ']], r[H['รุ่น']]), sy = s_(r[H['อาการ']]);
       const p = (H['ราคาที่ใช้บ่อย'] != null && num(r[H['ราคาที่ใช้บ่อย']])) || (H['ราคาล่าสุด'] != null && num(r[H['ราคาล่าสุด']])) || (H['ราคา'] != null && num(r[H['ราคา']])) || 0;
       if (k && sy && p) (out[k] = out[k] || {})[sy] = p;
+      const co = (H['ทุนที่ใช้บ่อย'] != null && num(r[H['ทุนที่ใช้บ่อย']])) || (H['ทุนล่าสุด'] != null && num(r[H['ทุนล่าสุด']])) || (H['ทุน'] != null && num(r[H['ทุน']])) || 0;   // ทุนอะไหล่แนะนำ (ชีทสรุปซ่อมของแอปถามตอบ)
+      if (k && sy && co) { const C = out['~c'] = out['~c'] || {}; (C[k] = C[k] || {})[sy] = co; }
     }
-    try { c.put('prices', JSON.stringify(out), 21600); } catch (e) {}
+    try { c.put('prices2', JSON.stringify(out), 21600); } catch (e) {}
     return out;
   },
   symStats: d => symStats_(),
@@ -460,50 +481,51 @@ const API = {
   }),
   // ===== เครื่องปริ้นกลาง: มือถือส่งรูปแผ่นบิล (JPEG ที่วาดแล้ว) เข้าคิว → คอมที่ร้านเปิดหน้า ?station ดึงไปปริ้นเอง =====
   // แท็บ คิวปริ้น: รหัส | เวลาส่ง | ผู้ส่ง | เลขบิล | แผ่น | ไฟล์ | สถานะ (รอ/ปริ้นแล้ว/ผิดพลาด) | เวลาปริ้น | หมายเหตุ · รูปอยู่ใน Drive บิล JMB/คิวปริ้น ปริ้นแล้วย้ายลงถังขยะ
-  printQ: d => lock_(() => {
+  printQ: d => {   // ไม่ต้องล็อก: สร้างไฟล์แล้วต่อท้ายแถวเดียว (appendRow ทำทีเดียวจบ)
     const imgs = (d.imgs || []).slice(0, 8); if (!imgs.length) throw new Error('ไม่มีแผ่นที่จะปริ้น');
     const fo = sub_(root_(), 'คิวปริ้น'), id = 'Q' + Date.now().toString(36).toUpperCase(), ids = imgs.map((u, i) => fo.createFile(Utilities.newBlob(Utilities.base64Decode(String(u).split(',')[1]), 'image/jpeg', id + '_' + (i + 1) + '.jpg')).getId());
     pq_().appendRow([id, new Date(), s_(d.by), s_(d.bno), s_(d.names), ids.join(' '), 'รอ', '', '', +d.t0 || '', '', '', s_(d.lid)]);   // คอลัมน์ 13 = รหัสงานที่ลองส่งตรงไวไฟแล้ว (เครื่องกลางใช้กันปริ้นซ้ำ)
     return { id, seen: stSeen_() };
-  }),
+  },
   printSt: d => { const reg = stReg_(), now = Date.now(); return { seen: stSeen_(), st: Object.keys(reg).filter(k => now - reg[k].t < 30000).map(k => ({ n: reg[k].n, p: reg[k].p, b: !!reg[k].b, off: !!reg[k].off, lan: reg[k].lan || '', port: reg[k].port || 0, lk: reg[k].lk || '' })).sort((a, b) => a.p - b.p) }; },   // lan/port/lk = ส่งตรงผ่านไวไฟ (ต้องล็อกอินแล้วถึงเห็น)   // สถานะเครื่องปริ้นกลาง (ไอคอนบนหัวแอป)
   printStat: d => { const r = pqFind_(d.id); return r ? { st: s_(r.v[6]), note: s_(r.v[8]), seen: stSeen_(), sn: s_(r.v[11]) } : null; },
-  printImgs: d => { const r = pqFind_(d.id); if (!r) return []; return s_(r.v[5]).split(' ').filter(Boolean).map(fid => { try { return 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes()); } catch (e) { return ''; } }).filter(Boolean); },   // รูปของงานเก่า (เก็บ 3 วัน)
+  printImgs: d => { const r = pqFind_(d.id); return r ? pqImgs_(r.v[5]) : []; },   // รูปของงานเก่า (เก็บ 24 ชม.)
   printCancel: d => lock_(() => { const r = pqFind_(d.id), ok = r && (s_(r.v[6]) === 'รอ' || (d.force && s_(r.v[6]) === 'กำลังปริ้น')); if (!ok) return r ? s_(r.v[6]) : '';   // force = เครื่องกลางกดยกเลิกงานที่ค้าง กำลังปริ้น
     if (d.force) { r.sh.getRange(r.row, 7, 1, 3).setValues([['ยกเลิก', new Date(), s_(d.why) || 'ยกเลิกที่เครื่องปริ้นกลาง']]); return 'ยกเลิก'; }
     r.sh.getRange(r.row, 7, 1, 3).setValues([['ยกเลิก', new Date(), s_(d.why) || 'มือถือยกเลิก (ไม่พบเครื่องปริ้นกลาง)']]); s_(r.v[5]).split(' ').filter(Boolean).forEach(fid => { try { DriveApp.getFileById(fid).setTrashed(true); } catch (e) {} }); return 'ยกเลิก'; }),
   // หลายเครื่อง: งานไปที่เครื่องลำดับดีสุดที่ว่างอยู่ (ออนไลน์ใน 10 วิ ไม่ได้กำลังปริ้น) · เครื่องนั้นไม่ว่าง/ไม่มารับใน 6 วิ → เครื่องถัดไปรับแทน (ไม่ติดคิว)
-  printPoll: d => lock_(() => {   // ทีละ 1 งาน พร้อมรูป → ตั้งเป็น กำลังปริ้น (มือถือจะไม่ยกเลิกแล้ว)
+  // ไม่มีงานรอ = ไม่ล็อก (ไม่ให้บันทึกบิลต้องรอคิว) · มีงาน = ล็อกแค่ตอนจองงาน แล้วโหลดรูปจาก Drive นอกล็อก
+  printPoll: d => {
     const now = Date.now(), sid = s_(d.sid) || 'web', reg = stReg_(); CacheService.getScriptCache().put('st.seen', String(now), 21600);
     Object.keys(reg).forEach(k => { if (now - reg[k].t > 120000) delete reg[k]; });
     const me = reg[sid] = { n: s_(d.name) || sid, p: +d.pri || 9, t: now, b: false, lan: s_(d.lan).slice(0, 200), port: +d.port || 0, lk: s_(d.lk).slice(0, 40) };
     const live = k => now - reg[k].t < 10000 && d.take !== false, better = Object.keys(reg).some(k => k !== sid && live(k) && !reg[k].b && !reg[k].off && (reg[k].p < me.p || (reg[k].p === me.p && k < sid)));
     me.off = d.take === false;
-    const sh = pq_(), v = sh.getDataRange().getValues(), out = [], iso = x => x instanceof Date ? x.toISOString() : s_(x);
-    for (let i = 1; i < v.length; i++) if (s_(v[i][6]) === 'กำลังปริ้น' && v[i][10] instanceof Date && now - v[i][10].getTime() > 120000) {   // ค้าง กำลังปริ้น เกิน 2 นาที → ยกเลิกเอง
-      v[i][6] = 'ยกเลิก'; v[i][8] = 'ค้างเกิน 2 นาที ยกเลิกอัตโนมัติ'; sh.getRange(i + 1, 7, 1, 3).setValues([['ยกเลิก', new Date(), v[i][8]]]);
-    }
-    for (let i = 1; i < v.length && out.length < 1 && d.take !== false; i++) if (s_(v[i][6]) === 'รอ') {   // take:false = ปิดปริ้นอัตโนมัติ ไม่รับงาน
-      const age = now - (v[i][1] instanceof Date ? v[i][1].getTime() : now);
-      if (better && age < 6000) continue;   // มีเครื่องลำดับดีกว่าว่างอยู่ ให้เครื่องนั้นก่อน
-      sh.getRange(i + 1, 7).setValue('กำลังปริ้น'); sh.getRange(i + 1, 11).setValue(new Date()); sh.getRange(i + 1, 12).setValue(me.n); me.b = true;
-      const imgs = s_(v[i][5]).split(' ').filter(Boolean).map(fid => { try { return 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(fid).getBlob().getBytes()); } catch (e) { return ''; } }).filter(Boolean);
-      out.push({ id: s_(v[i][0]), at: iso(v[i][1]), t0: +v[i][9] || 0, by: s_(v[i][2]), bno: s_(v[i][3]), names: s_(v[i][4]), lid: s_(v[i][12]), imgs });
-    }
-    stReg_(reg);
+    const sh = pq_(), iso = x => x instanceof Date ? x.toISOString() : s_(x), stuck = r => s_(r[6]) === 'กำลังปริ้น' && r[10] instanceof Date && now - r[10].getTime() > 120000;
+    let v = sh.getDataRange().getValues(), job = null;
+    const want = d.take !== false && v.some((r, i) => i > 0 && s_(r[6]) === 'รอ');
+    if (want || v.some((r, i) => i > 0 && stuck(r)) || pqPruneDue_()) lock_(() => {
+      pqPrune_(sh); v = sh.getDataRange().getValues();   // อ่านใหม่ในล็อก (เครื่องอื่นอาจจองไปแล้ว)
+      for (let i = 1; i < v.length; i++) if (stuck(v[i])) {   // ค้าง กำลังปริ้น เกิน 2 นาที → ยกเลิกเอง
+        v[i][6] = 'ยกเลิก'; v[i][8] = 'ค้างเกิน 2 นาที ยกเลิกอัตโนมัติ'; sh.getRange(i + 1, 7, 1, 3).setValues([['ยกเลิก', new Date(), v[i][8]]]);
+      }
+      for (let i = 1; i < v.length && !job && want; i++) if (s_(v[i][6]) === 'รอ') {   // take:false = ปิดปริ้นอัตโนมัติ ไม่รับงาน
+        const age = now - (v[i][1] instanceof Date ? v[i][1].getTime() : now);
+        if (better && age < 6000) continue;   // มีเครื่องลำดับดีกว่าว่างอยู่ ให้เครื่องนั้นก่อน
+        sh.getRange(i + 1, 7).setValue('กำลังปริ้น'); sh.getRange(i + 1, 11).setValue(new Date()); sh.getRange(i + 1, 12).setValue(me.n); me.b = true;
+        v[i][6] = 'กำลังปริ้น'; job = v[i];
+      }
+      stReg_(reg);
+    }); else stReg_(reg);
+    const out = job ? [{ id: s_(job[0]), at: iso(job[1]), t0: +job[9] || 0, by: s_(job[2]), bno: s_(job[3]), names: s_(job[4]), lid: s_(job[12]), imgs: pqImgs_(job[5]) }] : [];
     const done = []; for (let i = v.length - 1; i > 0 && done.length < 15; i--) if (s_(v[i][6]) !== 'รอ' && !out.some(o => o.id === s_(v[i][0]))) done.push({ id: s_(v[i][0]), bno: s_(v[i][3]), by: s_(v[i][2]), names: s_(v[i][4]), st: s_(v[i][6]), at: iso(v[i][1]), t0: +v[i][9] || 0, pick: iso(v[i][10]), pat: iso(v[i][7]), note: s_(v[i][8]), sn: s_(v[i][11]) });
     const stations = Object.keys(reg).filter(k => now - reg[k].t < 30000).map(k => ({ n: reg[k].n, p: reg[k].p, b: !!reg[k].b, off: !!reg[k].off, me: k === sid })).sort((a, b) => a.p - b.p);
     return { jobs: out, done, stations };
-  }),
+  },
   printDone: d => lock_(() => {
     const reg = stReg_(); if (reg[s_(d.sid)]) { reg[s_(d.sid)].b = false; stReg_(reg); }
     const r = pqFind_(d.id); if (!r) return false;
     r.sh.getRange(r.row, 7, 1, 3).setValues([[d.ok ? 'ปริ้นแล้ว' : 'ผิดพลาด', new Date(), s_(d.err)]]);
-    // เก็บรูปไว้ 3 วัน (ให้เครื่องกลางดูตัวอย่าง/ปริ้นซ้ำได้) แล้วค่อยย้ายลงถังขยะ ทีละไม่เกิน 20 งาน
-    const v = r.sh.getDataRange().getValues(), old = Date.now() - 3 * 864e5; let n = 0;
-    for (let i = 1; i < v.length && n < 20; i++) if (s_(v[i][5]) && s_(v[i][6]) !== 'รอ' && v[i][1] instanceof Date && v[i][1].getTime() < old) {
-      s_(v[i][5]).split(' ').filter(Boolean).forEach(fid => { try { DriveApp.getFileById(fid).setTrashed(true); } catch (e) {} }); r.sh.getRange(i + 1, 6).setValue(''); n++;
-    }
     return true;
   }),
   files: d => (d.ids || []).slice(0, 12).map(id => {
@@ -639,14 +661,43 @@ const DEL_ST = 'ลบแล้ว';   // สถานะพิเศษขอ�
 function delMain_(t, b, txt) {   // บิลที่ส่งแอปหลักแล้ว → ใส่ข้อความไว้หน้าคอลัมน์ อ้างอิง (ไม่ลบแถวในแอปหลัก)
   const ref = s_(b.ref);
   if (t.sync && t.sync.to === 'stock' && STK_REF.test(ref)) { try { const sh = stkSh_(), row = stkRow_(sh, b.no); if (row < 0) throw new Error('ไม่พบเครื่องของบิลนี้ในสต็อก'); const c = sh.getRange(row, 21), old = s_(c.getValue()); if (old.indexOf('ลบ ออกบิลผิด') !== 0) c.setValue(txt + (old ? ' · ' + old : '')); return 'เขียนอ้างอิงในสต็อกเครื่อง แถว ' + row + ' แล้ว'; } catch (e) { return 'เขียนอ้างอิงสต็อกไม่ได้: ' + String(e.message || e).slice(0, 100); } } if (!t.sync || !/^[PR]-\d+$/.test(ref)) return '';
+  let why = '';
+  if (t.sync && t.sync.to === 'pawn' && /^P-\d+$/.test(ref)) { try { return delPawn_(ref, b.no); } catch (e) { why = String(e.message || e).slice(0, 120); } }   // จำนำ: ยกเลิกสัญญาในแอปหลักด้วย (ทำแบบปุ่มลบสัญญาของแอปหลัก)
   try {
     const pawn = ref[0] === 'P', sh = SpreadsheetApp.openById(pawn ? CFG.PAWN_ID : CFG.REPAIR_ID).getSheetByName(pawn ? 'สัญญา' : 'ประวัติซ่อม');
     const H = hm_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]), row = rowById_(sh, H[pawn ? 'รหัสสัญญา' : 'รหัสงาน'], ref);
     if (row < 0) throw new Error('ไม่พบ ' + ref);
     const c = sh.getRange(row, colOf_(sh, 'อ้างอิง')), old = s_(c.getValue());   // เขียนลงคอลัมน์ อ้างอิง (R32) ไม่แตะหมายเหตุ
     if (old.indexOf('ลบ ออกบิลผิด') !== 0) c.setValue(txt + (old ? ' · ' + old : ''));
-    return 'เขียนอ้างอิงในแอปหลัก ' + ref + ' แล้ว';
+    return why ? 'ไม่ได้ลบสัญญาในแอปหลัก (' + why + ') · เขียนอ้างอิง ' + ref + ' แทน' : 'เขียนอ้างอิงในแอปหลัก ' + ref + ' แล้ว';
   } catch (e) { return 'เขียนหมายเหตุแอปหลักไม่ได้ (' + ref + '): ' + String(e.message || e).slice(0, 100); }
+}
+// ลบบิลจำนำที่ออกผิด → ลบสัญญา + เหตุการณ์ในแอปหลัก (เงื่อนไขเดียวกับ deleteContract ของแอปหลัก:
+// ยังอยู่ในสัญญา และไม่มีต่อดอก/ไถ่/ปรับยอดที่ยังไม่ยกเลิก) · ข้อมูลทั้งหมดยังอยู่ในแถวบิลของแอปบิล
+function delPawn_(pid, no) {
+  const ss = SpreadsheetApp.openById(CFG.PAWN_ID), sh = ss.getSheetByName('สัญญา'), es = ss.getSheetByName('เหตุการณ์');
+  const H = hm_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]), row = rowById_(sh, H['รหัสสัญญา'], pid);
+  if (row < 0) return 'แอปหลักไม่มีสัญญา ' + pid + ' แล้ว';
+  const ref = H['อ้างอิง'] == null ? '' : s_(sh.getRange(row, H['อ้างอิง'] + 1).getValue());
+  if (no && ref && ref.indexOf('บิล ' + no) < 0) throw new Error('สัญญา ' + pid + ' ไม่ได้มาจากบิลนี้');
+  if (s_(sh.getRange(row, H['สถานะ'] + 1).getValue()) !== 'อยู่ในสัญญา') throw new Error('สัญญาไม่ได้อยู่ในสถานะ อยู่ในสัญญา');
+  const n = es.getLastRow() - 1, ev = n > 0 ? es.getRange(2, 1, n, 10).getValues() : [], rows = [];
+  ev.forEach((r, i) => { if (s_(r[1]) !== pid) return; if (r[9] !== 'Y' && s_(r[4]) !== 'รับจำนำ') throw new Error('มี' + s_(r[4]) + 'แล้ว ยกเลิกรายการนั้นในแอปหลักก่อน'); rows.push(i + 2); });
+  rows.sort((a, b) => b - a).forEach(r => es.deleteRow(r)); sh.deleteRow(row);
+  try { CacheService.getScriptCache().remove('pref2.n'); } catch (e) {}
+  return 'ลบสัญญา ' + pid + ' ในแอปหลักแล้ว (รับจำนำ ' + rows.length + ' รายการ)';
+}
+// ครั้งเดียวหลังอัปเดต: บิลจำนำที่ลบไปก่อนหน้านี้ (ตอนนั้นยังไม่ลบในแอปหลัก) → ลบสัญญาในแอปหลักตามเงื่อนไขเดียวกัน
+function delPawnOld_() {
+  const P = PropertiesService.getScriptProperties(); if (P.getProperty('mig.delpawn')) return; P.setProperty('mig.delpawn', new Date().toISOString());
+  tplAll_().filter(t => t.sync && t.sync.to === 'pawn').forEach(t => {
+    const sh = ss_().getSheetByName(billTab_(t.code)); if (!sh || sh.getLastRow() < 3) return;
+    const C = cols_(sh); sh.getRange(3, 1, sh.getLastRow() - 2, C.ids.length).getValues().forEach(r => {
+      if (!s_(r[0])) return; const b = rowToBill_(t, r, C); if (b.st !== DEL_ST || !/^P-\d+$/.test(s_(b.ref))) return;
+      let m; try { m = delPawn_(s_(b.ref), b.no); } catch (e) { m = 'ไม่ได้ลบสัญญาในแอปหลัก: ' + String(e.message || e).slice(0, 100); }
+      if (m.indexOf('ไม่มีสัญญา') < 0) logStatus_(b.no, b.st, b.st, 'ระบบ', m);
+    });
+  });
 }
 function updMain_(t, b) {
   const ref = s_(b.ref); if (t.sync && t.sync.to === 'stock' && STK_REF.test(ref)) { try { const r = updStock_(t, b); return r ? 'อัปเดตสต็อกเครื่อง: ' + r : ''; } catch (e) { return 'อัปเดตสต็อกไม่ได้: ' + String(e.message || e).slice(0, 100); } }

@@ -98,7 +98,7 @@
       D.tpls = D.tpls.filter(x => x.code !== d.tpl.code).concat([d.tpl]).sort((a, b) => a.code < b.code ? -1 : 1); put(D); return d.tpl;
     },
     tplDel: d => { if (PIN && d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); const D = db(); D.tpls = D.tpls.filter(x => x.code !== d.code); put(D); return true; },
-    prices: () => ({ APPLEIPHONE11: { 'จอ': 1500, 'แบต': 900 }, APPLEIPHONE13: { 'จอ': 2500, 'แบต': 1200, 'ตูดชาร์จ': 800 }, VIVOY36: { 'จอ': 1300 } }),
+    prices: () => ({ '~c': { APPLEIPHONE13: { 'จอ': 1400, 'แบต': 550 } }, APPLEIPHONE11: { 'จอ': 1500, 'แบต': 900 }, APPLEIPHONE13: { 'จอ': 2500, 'แบต': 1200, 'ตูดชาร์จ': 800 }, VIVOY36: { 'จอ': 1300 } }),
     custPic: d => String(d.idc) === '1103701234563' ? { cid: 'C-000123', name: 'สมชาย', sur: 'ใจดี', pic: Object.keys(db().files || {})[0] || '', bill: 'JMBB6911-014', date: '14/11/69' } : null,
     cleanIdPics: d => ({ found: 0, done: 0, kept: 0 }),
     custSave: d => ({ cid: String(d.idc) === '1103701234563' || d.cid ? (d.cid || 'C-000123') : 'C-000999', isNew: !(String(d.idc) === '1103701234563' || d.cid) }),
