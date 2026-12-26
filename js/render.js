@@ -286,6 +286,17 @@
         }
         pos += L;
       });
+    } else if (el.t === 'stamp' && el.clip && el.w && el.h) {   // แถบคาดเฉพาะในกรอบ (เช่น คาดสำเนาบัตร): เส้นคู่ + ตัวหนังสือสี แนวทแยงมุมกรอบ ไม่ทึบ
+      g.beginPath(); g.rect(x, y, w, h); g.clip();
+      const ang = el.angle == null ? -Math.atan2(h, w) : el.angle * Math.PI / 180, D = Math.hypot(w, h), lines = fill(tpl, bill, el.text).split('\n');
+      let size = (el.size || 8) * PT * k; g.font = 'bold ' + size + 'px ' + FONT;
+      const widest = () => Math.max(...lines.map(l => g.measureText(l).width)); while (widest() > D * 0.9 && size > 3 * k) { size *= 0.94; g.font = 'bold ' + size + 'px ' + FONT; }
+      const lh = size * (el.lh || 1.3), bandH = lines.length * lh + 2.4 * k, col = el.color || '#1d4ed8';
+      g.translate(x + w / 2, y + h / 2); g.rotate(ang);
+      g.fillStyle = 'rgba(255,255,255,' + (el.op == null ? 0.45 : el.op) + ')'; g.fillRect(-D / 2, -bandH / 2, D, bandH);
+      g.strokeStyle = col; g.lineWidth = 0.35 * k; [-bandH / 2, bandH / 2].forEach(yy => { g.beginPath(); g.moveTo(-D / 2, yy); g.lineTo(D / 2, yy); g.stroke(); });
+      g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle';
+      lines.forEach((ln, i) => g.fillText(ln, 0, -bandH / 2 + 1.2 * k + lh * (i + 0.5)));
     } else if (el.t === 'stamp') {
       const W = g.canvas.width, size = (el.size || 14) * PT * k, ang = (el.angle == null ? -28 : el.angle) * Math.PI / 180;
       const lines = fill(tpl, bill, el.text).split('\n');

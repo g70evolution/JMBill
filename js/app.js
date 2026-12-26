@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.108';
-  const NEED_SCRIPT = 'v0.1.108';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.109';
+  const NEED_SCRIPT = 'v0.1.109';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -173,7 +173,8 @@
   }
   let PINOK = null;
   const pinNow = () => PINOK && Date.now() - PINOK.at < 15 * 60e3 ? PINOK.pin : '';
-  const oldPawn = b => { const t = tpl(b.tpl); return !!(t && t.sync && t.sync.to === 'pawn' && Date.now() - new Date(b.at).getTime() > 864e5); };   // บิลจำนำที่ออกเกิน 24 ชม.
+  const idTpl = t => !!(t && ((t.sync && t.sync.to === 'pawn') || t.fields.some(f => f.type === 'image' && f.idcard)));   // แบบบิลที่มีรูปบัตร (จำนำ / สมาชิก)
+  const oldPawn = b => { const t = tpl(b.tpl); return idTpl(t) && Date.now() - new Date(b.at).getTime() > 864e5; };   // บิลที่มีรูปบัตร ออกเกิน 24 ชม.
   function askPin(cb, ttl, hint) {
     if (window.API.DEMO && !cfg.EDIT_PIN) { cb(''); return; }   // ใช้จริง: ต้องใส่รหัสแอดมินทุกครั้ง (ตรวจที่ Apps Script)
     if (PINOK && Date.now() - PINOK.at < 15 * 60e3) { PINOK.at = Date.now(); cb(PINOK.pin); return; }   // เพิ่งใส่รหัสถูกไม่เกิน 15 นาที ไม่ต้องถามซ้ำ (ไม่ต้องรอเช็คกับสคริปต์)
@@ -300,8 +301,8 @@
         if (inp) inp.oninput = () => { if (f.type === 'select' && inp.value) box.querySelectorAll('.chip').forEach(x => x.classList.remove('on')); readField(box, f, st); refreshReq(root, t, st, list); };
       } else if (f.type === 'image') {
         const cam = box.querySelector('.idcam');
-        if (cam) cam.onclick = e => { e.preventDefault(); e.stopPropagation(); const fi = box.querySelector('input[capture]'); cardCam(async d => { (st.img[f.id] = st.img[f.id] || []).push({ data: d }); rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); idPop(root, t, st, list, f, d, () => { const c2 = root.querySelector('[data-f="' + f.id + '"] .idcam'); if (c2) c2.click(); }, st.afterId); st.afterId = null; }, why => { const o2 = ov('<h3>เปิดกล้องในแอปไม่ได้</h3><div class="hint">' + esc(why) + '</div><button class="btn p" id="fbc" style="width:100%;margin-top:10px">📷 ใช้กล้องปกติของเครื่อง</button>'); o2.querySelector('#fbc').onclick = () => { close(o2); if (fi) fi.click(); }; }, () => { const g = box.querySelector('input[type=file]:not([capture])'); if (g) g.click(); }); };
-        box.querySelectorAll('input[type=file]').forEach(fi => fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { const d = await shrink(file); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); if (idcardOf(t, f) && files.length) readIdCard(root, t, st, list, f, st.img[f.id][st.img[f.id].length - 1].data); });
+        if (cam) cam.onclick = e => { e.preventDefault(); e.stopPropagation(); const fi = box.querySelector('input[capture]'); cardCam(async d => { if (f.idmask) d = await maskPop(d); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); idPop(root, t, st, list, f, d, () => { const c2 = root.querySelector('[data-f="' + f.id + '"] .idcam'); if (c2) c2.click(); }, st.afterId); st.afterId = null; }, why => { const o2 = ov('<h3>เปิดกล้องในแอปไม่ได้</h3><div class="hint">' + esc(why) + '</div><button class="btn p" id="fbc" style="width:100%;margin-top:10px">📷 ใช้กล้องปกติของเครื่อง</button>'); o2.querySelector('#fbc').onclick = () => { close(o2); if (fi) fi.click(); }; }, () => { const g = box.querySelector('input[type=file]:not([capture])'); if (g) g.click(); }); };
+        box.querySelectorAll('input[type=file]').forEach(fi => fi.onchange = async () => { const files = [...fi.files].slice(0, (f.max || 4) - (st.img[f.id] || []).length); for (const file of files) { let d = await shrink(file); if (f.idmask && d) d = await maskPop(d, 1); (st.img[f.id] = st.img[f.id] || []).push({ data: d }); } rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); if (idcardOf(t, f) && files.length) readIdCard(root, t, st, list, f, st.img[f.id][st.img[f.id].length - 1].data); });
         const re2 = box.querySelector('.idre2');   // ช่องรูปบัตร: ถ่ายใหม่ = ลบรูปเดิมแล้วเปิดกล้องกรอบบัตร
         if (re2) re2.onclick = e => { e.preventDefault(); st.img[f.id] = []; rerenderField(root, t, st, list, f); root.dispatchEvent(new Event('jmb-img')); const c2 = root.querySelector('[data-f="' + f.id + '"] .idcam'); if (c2) c2.click(); };
         box.querySelectorAll('.pic .x').forEach(x => x.onclick = e => { e.preventDefault(); const i = +x.parentNode.dataset.i; st.img[f.id].splice(i, 1); rerenderField(root, t, st, list, f); });
@@ -660,6 +661,24 @@
       c.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
       stop(); onShot(c.toDataURL('image/jpeg', 0.88));
     };
+  }
+  // ปิดข้อมูลศาสนาบนรูปบัตร (ข้อมูลอ่อนไหว ม.26) ก่อนเก็บ: แถบดำวางตำแหน่งศาสนาของบัตรที่ถ่ายผ่านกรอบ · แตะ/ลากย้ายได้ · ปิดแล้วเขียนลงรูปเลย
+  function maskPop(data, gal) {
+    return new Promise(done => {
+      const o = ov('<h3>ปิดข้อมูลศาสนาบนบัตร</h3><div class="hint">แถบดำต้องทับคำว่า <b>ศาสนา</b> และข้อความหลังคำนั้น' + (gal ? ' · รูปจากอัลบั้ม ตำแหน่งอาจไม่ตรง' : '') + ' · แตะหรือลากเพื่อย้ายแถบ</div><div class="mkw" style="position:relative;margin:8px 0;touch-action:none;line-height:0"><img src="' + data + '" style="width:100%;border-radius:6px"><div class="mkb" style="position:absolute;background:#000;border:1px dashed #f59e0b"></div></div>' +
+        '<div class="row"><button class="btn" id="mksz">ขยายแถบ</button><button class="btn p" id="mkok">✓ ปิดตรงนี้</button></div>');
+      o.addEventListener('click', e => { if (e.target === o) e.stopImmediatePropagation(); }, true);   // แตะนอกกรอบไม่ปิด (ต้องกดปิดก่อนเก็บรูป)
+      const w = o.querySelector('.mkw'), bar = o.querySelector('.mkb'), img = o.querySelector('img');
+      const P = { cx: 0.22, cy: 0.66, w: 0.3, h: 0.085 };   // ตำแหน่งศาสนา (สัดส่วนของบัตร) · ใต้วันเกิด ฝั่งซ้าย
+      const put = () => { Object.assign(bar.style, { left: (P.cx - P.w / 2) * 100 + '%', top: (P.cy - P.h / 2) * 100 + '%', width: P.w * 100 + '%', height: P.h * 100 + '%' }); };
+      const mv = e => { const r = w.getBoundingClientRect(); P.cx = Math.min(1 - P.w / 2, Math.max(P.w / 2, (e.clientX - r.left) / r.width)); P.cy = Math.min(1 - P.h / 2, Math.max(P.h / 2, (e.clientY - r.top) / r.height)); put(); };
+      w.onpointerdown = e => { mv(e); w.setPointerCapture(e.pointerId); w.onpointermove = mv; }; w.onpointerup = () => { w.onpointermove = null; };
+      o.querySelector('#mksz').onclick = () => { P.w = P.w > 0.45 ? 0.3 : P.w + 0.08; P.h = P.h > 0.13 ? 0.085 : P.h + 0.02; put(); };
+      put();
+      const fin = () => { const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const g = c.getContext('2d'); g.drawImage(img, 0, 0); g.fillStyle = '#000'; g.fillRect((P.cx - P.w / 2) * c.width, (P.cy - P.h / 2) * c.height, P.w * c.width, P.h * c.height); close(o); done(c.toDataURL('image/jpeg', 0.88)); };
+      o.querySelector('#mkok').onclick = () => img.complete ? fin() : (img.onload = fin);
+      const x = o.querySelector('.x'); if (x) x.remove();
+    });
   }
   function shrink(file) {
     return new Promise(res => {
@@ -1180,7 +1199,7 @@
     if (imgIds.length) loadFiles(imgIds).then(lk => { const th = o.querySelector('#th'); if (th) th.innerHTML = imgIds.map(id => FILES[id] ? '<img src="' + FILES[id] + '">' : '').join('') + (lk ? '<span class="hint">🔒 รูปบัตรเกิน 24 ชม. กดแก้ไข/ปริ้นแล้วใส่รหัสแอดมินเพื่อดู</span>' : ''); });
     // แก้ไข/ปริ้น: จำนำเกิน 24 ชม. ถามรหัสแอดมินก่อน · บิลที่เลขบัตรถูกตัดในเครื่อง ดึงบิลเต็มก่อน
     const act = fn => () => { const go2 = async pin => { let bb = S.bills.find(x => x.no === b.no) || b; if (bb._m) { try { const r = await API.call('bill', { tpl: b.tpl, no: b.no, pin: pin || undefined }); if (!r || !r.no) throw new Error('ไม่พบบิล'); upsert(r); bb = r; } catch (e) { return toast('โหลดบิลเต็มไม่ได้: ' + e.message, 3500); } } close(o); fn(bb); };
-      if (lock) askPin(go2, '🔒 บิลจำนำเกิน 24 ชม.', 'ใส่รหัสแอดมินเพื่อแก้ไข/ปริ้นบิลนี้'); else go2(); };
+      if (lock) askPin(go2, '🔒 บิลเกิน 24 ชม. (มีรูปบัตร)', 'ใส่รหัสแอดมินเพื่อแก้ไข/ปริ้นบิลนี้'); else go2(); };
     const wait = () => false;   // บิลที่ยังบันทึกไม่เสร็จก็เปลี่ยนสถานะ/แก้ได้ คิวส่งตามลำดับ
     o.querySelectorAll('[data-st]').forEach(x => x.onclick = () => { if (wait()) return; close(o); statusForm(b, x.dataset.st); });
     const bd = o.querySelector('#bdel'); if (bd) bd.onclick = () => { close(o); delPop(b, t); };

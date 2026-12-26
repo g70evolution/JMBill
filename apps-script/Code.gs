@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.108';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.109';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -281,12 +281,13 @@ const API = {
     });
     const L = logsFor_(bills.filter(b => !b.done || b.tpl).map(b => b.no));
     bills.forEach(b => b.log = L[b.no] || []);
+    memPending_();   // บิลสมาชิกที่ค้างรอส่ง (ชั่วโมงละครั้ง)
     return { tpls: tpls, bills: bills, since: new Date(since).toISOString(), sv: SCRIPT_VER };
   },
   bill: d => { // บิลเต็ม 1 ใบ (แอปเก็บบิลในเครื่องแบบตัดเลขบัตร ดึงอันนี้ก่อนแก้/ปริ้น)
     const t = tplGet_(d.tpl), sh = ss_().getSheetByName(billTab_(t.code)); if (!sh) return null; const row = findRow_(sh, s_(d.no)); if (row < 0) return null;
     const b = rowToBill_(t, sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh));
-    if (t.sync && t.sync.to === 'pawn' && Date.now() - new Date(b.at).getTime() > 864e5) { if (!d.pin) throw new Error('บิลจำนำเกิน 24 ชม. ต้องใส่รหัสแอดมิน'); editPin_(d.pin); } b.log = logsFor_([b.no])[b.no] || []; return b;
+    if (((t.sync && t.sync.to === 'pawn') || idPicField_(t)) && Date.now() - new Date(b.at).getTime() > 864e5) { if (!d.pin) throw new Error('บิลที่มีรูปบัตร เกิน 24 ชม. ต้องใส่รหัสแอดมิน'); editPin_(d.pin); } b.log = logsFor_([b.no])[b.no] || []; return b;
   },
   older: d => { // โหลดบิลเก่ากว่า before ย้อนไปอีก RECENT_DAYS วัน
     const before = new Date(d.before).getTime(), since = before - CFG.RECENT_DAYS * 864e5, bills = [];
@@ -315,6 +316,7 @@ const API = {
     if (isNew) logStatus_(b.no, '', b.st, b.by, 'ออกบิล');
     else { logStatus_(b.no, b.st, b.st, s_(d.bill.by), 'แก้ไขบิล'); const u = updMain_(t, b); if (u) logStatus_(b.no, b.st, b.st, s_(d.bill.by), u); if (b._resync && t.sync.to === 'repair' && repResFor_(t, b)) trySync_(t, sh, b); }   // บิลที่ส่งแอปหลักแล้ว: แก้แล้วอัปเดตตาม
     if (isNew && t.sync && t.sync.to !== 'none' && t.sync.when === 'issue') trySync_(t, sh, b);
+    else if (!isNew && memDue_(t, b)) { const o = s_(b.ref); memResend_(t, sh, b); if (s_(b.ref) !== o) logStatus_(b.no, b.st, b.st, s_(d.bill.by), 'ชีทสมาชิก: ' + b.ref); }
     b.log = isNew ? [{ at: b.at, from: '', to: b.st, by: b.by, note: 'ออกบิล' }] : (logsFor_([b.no])[b.no] || []);   // บิลใหม่ไม่ต้องอ่านประวัติทั้งแท็บ
     return b;
   }),
@@ -331,6 +333,7 @@ const API = {
     { const u = updMain_(t, b); if (u) logStatus_(b.no, b.st, b.st, s_(d.by), u); }
     if (from !== b.st) { const m = pawnEnd_(t, b, s_(d.by)); if (m) logStatus_(b.no, b.st, b.st, s_(d.by), m); }   // จำนำ: ไถ่/หลุด → เหตุการณ์ในแอปหลัก (+ หลุด ลงสต็อก)   // กรอกหัวข้อตอนเปลี่ยนสถานะ (เช่น ราคาจริง) → อัปเดตแอปหลักถ้าส่งไปแล้ว
     if ((!b.ref || (t.sync && t.sync.to === 'repair' && (/ผิดพลาด/.test(b.ref) || b._resync))) && t.sync && t.sync.to !== 'none' && t.sync.when === 'done' && (t.sync.to === 'repair' ? repResFor_(t, b) : b.done)) trySync_(t, sh, b);   // ซ่อม: ยังไม่มีในแอปหลัก (ไม่เคยส่ง/ส่งผิดพลาด/แถวหาย) → เพิ่มแถว   // ซ่อม: ส่งทันทีที่ถึงสถานะที่มีผลซ่อม (ผ่าน/คืน) ไม่ต้องรอลูกค้ารับ
+    if (memDue_(t, b)) { const o = s_(b.ref); memResend_(t, sh, b); if (s_(b.ref) !== o) logStatus_(b.no, b.st, b.st, s_(d.by), 'ชีทสมาชิก: ' + b.ref); }   // เซ็นแล้ว/ยกเลิก → อัปเดตในชีทสมาชิก
     b.log = logsFor_([b.no])[b.no] || [];
     return b;
   }),
@@ -341,6 +344,7 @@ const API = {
     if (b.st !== DEL_ST) {
       const from = b.st; b.st = DEL_ST; b.sat = new Date().toISOString(); b.done = true;
       writeBill_(t, sh, b, row); logStatus_(b.no, from, b.st, by, 'ออกบิลผิด: ' + why);
+      if (memDue_(t, b)) { memResend_(t, sh, b); logStatus_(b.no, b.st, b.st, by, 'ชีทสมาชิก: ' + b.ref); }
       const m = delMain_(t, b, 'ลบ ออกบิลผิด: ' + why + ' โดย ' + by + ' (แอปบิล ' + Utilities.formatDate(new Date(), TZ, 'dd/MM/yy HH:mm') + ')');
       if (m) logStatus_(b.no, b.st, b.st, by, m);
     }
@@ -349,7 +353,7 @@ const API = {
   resync: d => lock_(() => {
     const t = tplGet_(d.tpl), sh = ss_().getSheetByName(billTab_(t.code)), row = findRow_(sh, d.no);
     const b = rowToBill_(t, sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh));
-    if (b.ref && b.ref.indexOf('ผิดพลาด') < 0) return b;
+    if (b.ref && b.ref.indexOf('ผิดพลาด') < 0 && b.ref.indexOf(MEM_WAIT) < 0) return b;
     trySync_(t, sh, b, true); b.log = logsFor_([b.no])[b.no] || []; return b;
   }),
   tplSave: d => lock_(() => {
@@ -668,7 +672,7 @@ function maxNum_(sh, col, n) {
 function lastNum_(sh) { const n = sh.getLastRow(); if (n < 2) return 0; return parseInt(String(sh.getRange(n, 1).getValue()).replace(/\D/g, ''), 10) || 0; }
 function trySync_(t, sh, b, manual) {
   let ref = '';
-  try { ref = t.sync.to === 'pawn' ? syncPawn_(t, b) : t.sync.to === 'repair' ? syncRepair_(t, b) : t.sync.to === 'stock' ? syncStock_(t, b) : ''; }
+  try { ref = t.sync.to === 'pawn' ? syncPawn_(t, b) : t.sync.to === 'repair' ? syncRepair_(t, b) : t.sync.to === 'stock' ? syncStock_(t, b) : t.sync.to === 'member' ? syncMember_(t, b) : ''; }
   catch (e) { ref = 'ผิดพลาด: ' + String(e.message || e).slice(0, 120); }
   if (ref === null) return; // สถานะนี้ไม่ต้องส่ง
   b.ref = ref;
@@ -707,7 +711,8 @@ function delPawn_(pid, no) {
   return 'ลบสัญญา ' + pid + ' ในแอปหลักแล้ว (รับจำนำ ' + rows.length + ' รายการ)';
 }
 function updMain_(t, b) {
-  const ref = s_(b.ref); if (t.sync && t.sync.to === 'stock' && STK_REF.test(ref)) { try { const r = updStock_(t, b); return r ? 'อัปเดตสต็อกเครื่อง: ' + r : ''; } catch (e) { return 'อัปเดตสต็อกไม่ได้: ' + String(e.message || e).slice(0, 100); } }
+  const ref = s_(b.ref);
+  if (t.sync && t.sync.to === 'member') return '';   // บิลสมาชิก: ส่งใหม่ทั้งใบใน save/status (memResend_) if (t.sync && t.sync.to === 'stock' && STK_REF.test(ref)) { try { const r = updStock_(t, b); return r ? 'อัปเดตสต็อกเครื่อง: ' + r : ''; } catch (e) { return 'อัปเดตสต็อกไม่ได้: ' + String(e.message || e).slice(0, 100); } }
   if (!t.sync || !/^[PR]-\d+$/.test(ref)) return '';
   try {
     const r = t.sync.to === 'pawn' && ref[0] === 'P' ? updPawn_(t, b, ref) : t.sync.to === 'repair' && ref[0] === 'R' ? updRepair_(t, b, ref) : '';
@@ -943,6 +948,53 @@ function repRowByBill_(sh, H, no) {
 }
 /** ส่งบิลซ่อมย้อนหลังเข้าแอปหลัก (แท็บ ประวัติซ่อม): บิลที่ถึงสถานะผลซ่อมแล้วแต่ยังไม่ได้ส่ง/ส่งผิดพลาด
  *  กด Run ฟังก์ชันนี้ใน Apps Script ได้หลายรอบ (บิลที่ส่งแล้วมีรหัสงาน R-xxxxxx จะไม่ส่งซ้ำ) ดูผลที่ Execution log */
+
+/* ---------- ส่งบิลสมาชิกเข้าชีทสมาชิก (ตาม work/members/BILL_LINK.md) ----------
+   ต่อท้ายแถวในแท็บ "ใบสมัคร" ของไฟล์ "สมาชิก จาโมบาย" ตามชื่อหัวคอลัมน์ · ระบบสมาชิกนำเข้าเอง (จับคู่คนเดิม/เพิ่มคนใหม่)
+   หาไฟล์จาก Script Property MEMBER_SHEET_ID หรือชื่อไฟล์ใน Drive · ไม่พบ = จด "รอส่งสมาชิก" (ไม่ทำให้ออกบิลล้ม) แล้วส่งตามทีหลังอัตโนมัติ/รัน backfillMembers
+   ไม่ส่งเลขบัตรและรูปบัตร · แก้บิล = แถวใหม่เลขเดิม (ส่งเฉพาะเมื่อข้อมูลเปลี่ยน) · ยกเลิก/ลบบิล = แถวคำสั่ง ยกเลิก */
+const MEM_WAIT = 'รอส่งสมาชิก', MEM_OK = 'ชีทสมาชิก';
+function memTab_() {
+  const P = PropertiesService.getScriptProperties(); let id = s_(P.getProperty('MEMBER_SHEET_ID')), ss = null;
+  if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; } }
+  if (!ss) { const it = DriveApp.getFilesByName('สมาชิก จาโมบาย'); while (it.hasNext()) { const f = it.next(); if (f.isTrashed() || f.getMimeType() !== MimeType.GOOGLE_SHEETS) continue; ss = SpreadsheetApp.open(f); P.setProperty('MEMBER_SHEET_ID', f.getId()); break; } }
+  return ss ? ss.getSheetByName('ใบสมัคร') : null;
+}
+function memRow_(t, b, cancel) {
+  const M = t.sync.map || {}, v = k => fill_(t, b, M[k]);
+  const raw = k => { const m = /^\{([^}|]+)\}$/.exec(s_(M[k])); const f = m && t.fields.find(x => x.label === m[1]); return f ? b.v[f.id] : ''; };
+  const cons = [].concat(raw('ความยินยอม') || []).map(s_), has = re => cons.some(x => re.test(x)), d0 = s_(raw('วันที่')) || s_(b.at).slice(0, 10);
+  return { 'เลขที่ใบ': b.no, 'วันที่ยินยอม': /^\d{4}-\d{2}-\d{2}/.test(d0) ? d0.slice(0, 10) : Utilities.formatDate(new Date(b.at), TZ, 'yyyy-MM-dd'), 'คำสั่ง': cancel ? 'ยกเลิก' : '',
+    'ชื่อจริง': v('ชื่อจริง'), 'นามสกุล': v('นามสกุล'), 'ชื่อเล่น': v('ชื่อเล่น'), 'วันเกิด': s_(raw('วันเกิด')), 'เบอร์ 1': v('เบอร์ 1').replace(/\D/g, ''), 'เบอร์ 2': v('เบอร์ 2').replace(/\D/g, ''), 'ไลน์': v('ไลน์'),
+    'หมายเหตุ': 'บิล ' + b.st + (has(/ข่าว|โปร/) ? ' · รับข่าวสาร' : ''), 'ยินยอมเก็บข้อมูล': has(/เก็บข้อมูล|สมาชิก/) ? 'ใช่' : 'ไม่', 'ยินยอมใบหน้า': has(/ใบหน้า/) ? 'ใช่' : 'ไม่', 'ผู้ออกใบ': s_(b.by) };
+}
+function syncMember_(t, b) {
+  const cancel = /ยกเลิก|ลบแล้ว/.test(b.st), row = memRow_(t, b, cancel);
+  const h = String(Math.abs(JSON.stringify(row).split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7))).slice(0, 8), tag = '#' + h;
+  if (s_(b.ref).indexOf(MEM_OK) === 0 && s_(b.ref).indexOf(tag) > 0) return b.ref;   // ข้อมูลไม่เปลี่ยน ไม่ต่อแถวซ้ำ
+  if (cancel && s_(b.ref).indexOf(MEM_OK) !== 0) return 'ยกเลิกก่อนส่งสมาชิก';   // ยังไม่เคยส่ง = ไม่ต้องส่งยกเลิก
+  let sh = null; try { sh = memTab_(); } catch (e) { sh = null; }
+  if (!sh) return MEM_WAIT + ' (ยังไม่มีไฟล์ สมาชิก จาโมบาย / แท็บ ใบสมัคร)';
+  const H = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0].map(s_); if (H.indexOf('เลขที่ใบ') < 0) return MEM_WAIT + ' (แท็บ ใบสมัคร ไม่มีหัวคอลัมน์ เลขที่ใบ)';
+  const out = H.map(k => { const x = row[k] == null ? '' : s_(row[k]); return /^[=+]/.test(x) ? "'" + x : x; }), r = sh.getLastRow() + 1;
+  sh.getRange(r, 1, 1, H.length).setNumberFormat('@').setValues([out]);
+  return MEM_OK + (cancel ? ' ยกเลิกแล้ว ' : ' แถว ' + r + ' ') + tag;
+}
+const memDue_ = (t, b) => !!(t.sync && t.sync.to === 'member');
+function memResend_(t, sh, b) { if (memDue_(t, b)) trySync_(t, sh, b); return s_(b.ref); }   // บิลสมาชิก: แก้/เปลี่ยนสถานะ → ส่งแถวใหม่เมื่อข้อมูลเปลี่ยน
+/** รันเองใน Apps Script (หรือทำเองตอนมีการบันทึกบิลสมาชิก): ส่งบิลสมาชิกที่ยัง "รอส่งสมาชิก" */
+function backfillMembers() {
+  let n = 0, bad = 0;
+  tplAll_().filter(t => t.sync && t.sync.to === 'member').forEach(t => lock_(() => {
+    const sh = ss_().getSheetByName(billTab_(t.code)); if (!sh || sh.getLastRow() < 3) return; const C = cols_(sh), v = sh.getRange(3, 1, sh.getLastRow() - 2, C.ids.length).getValues();
+    v.forEach(r => { if (!s_(r[0])) return; const b = rowToBill_(t, r, C); if (s_(b.ref).indexOf(MEM_OK) === 0 || /ยกเลิก|ลบแล้ว/.test(b.st)) return; trySync_(t, sh, b); if (s_(b.ref).indexOf(MEM_OK) === 0) n++; else bad++; });
+  }));
+  Logger.log('ส่งบิลสมาชิกแล้ว ' + n + ' ใบ · ยังไม่สำเร็จ ' + bad + ' ใบ'); return { n: n, bad: bad };
+}
+function memPending_() {   // ส่งบิลที่ค้าง "รอส่งสมาชิก" อย่างมากวันละไม่กี่ครั้ง (เรียกจาก save/status ของบิลสมาชิก)
+  const c = CacheService.getScriptCache(); if (c.get('memPend')) return; c.put('memPend', '1', 3600);
+  try { backfillMembers(); } catch (e) {}
+}
 function backfillRepair() {
   const t0 = Date.now(), out = { sent: 0, skip: 0, err: 0, left: 0, list: [] };
   tplAll_().filter(t => t.sync && t.sync.to === 'repair').forEach(t => lock_(() => {

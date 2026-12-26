@@ -10,6 +10,7 @@
   const SPECIAL = ['เลขบิล', 'วันที่ออกบิล', 'เวลาออกบิล', 'ผู้ออกบิล', 'สถานะ', 'วันเวลาสถานะ', 'ผู้เปลี่ยนสถานะ', 'แบบบิล'];
   const SYNC_KEYS = {
     pawn: ['ชื่อ', 'นามสกุล', 'เลขบัตรประชาชน', 'เบอร์โทร', 'ยี่ห้อ', 'รุ่น', 'ตำหนิ', 'ยอดจำนำ', 'หมายเหตุ'],
+    member: ['ชื่อจริง', 'นามสกุล', 'ชื่อเล่น', 'วันเกิด', 'เบอร์ 1', 'เบอร์ 2', 'ไลน์', 'ความยินยอม'],
     stock: ['วันที่รับเครื่อง', 'ยี่ห้อ', 'รุ่น', 'IMEI', 'สเปค', 'ราคารับซื้อ', 'ราคาตั้งขาย', 'หมายเหตุ'],
     repair: ['วันที่', 'คนซ่อม', 'ชื่อลูกค้า', 'เบอร์โทร', 'ยี่ห้อ', 'รุ่น', 'ประเภทเครื่อง', 'อาการ', 'ทุน', 'ราคาซ่อม', 'รูปเครื่อง(ไฟล์)', 'หมายเหตุ']
   };
@@ -94,12 +95,15 @@
     const o = window.App.ov('<h3>สร้างแม่แบบบิลใหม่ <button class="x" data-close>✕</button></h3>' +
       '<div class="grid2"><div class="f"><label>ตัวอักษร (ในเลขบิล)</label><select id="nc">' + free.map(c => '<option>' + c + '</option>').join('') + '</select></div><div class="f"><label>สี</label><input type="color" id="ncol" value="' + R.PALETTE[used.length % R.PALETTE.length] + '"></div></div>' +
       '<div class="f"><label>ชื่อแบบบิล</label><input type="text" id="nn" placeholder="เช่น ขายเครื่อง"></div>' +
-      '<div class="f"><label>เริ่มจาก</label><select id="ncp"><option value="">ว่าง (มีหัวข้อพื้นฐาน)</option>' + E.list.map(t => '<option value="' + t.code + '">คัดลอกจาก ' + t.code + ' ' + esc(t.name) + '</option>').join('') + '</select></div>' +
+      '<div class="f"><label>เริ่มจาก</label><select id="ncp"><option value="">ว่าง (มีหัวข้อพื้นฐาน)</option>' + (window.BILL_DEFAULTS || []).filter(d => !E.list.some(x => x.code === d.code)).map(d => '<option value="d:' + d.code + '">แม่แบบสำเร็จรูป: ' + esc(d.name) + '</option>').join('') + E.list.map(t => '<option value="' + t.code + '">คัดลอกจาก ' + t.code + ' ' + esc(t.name) + '</option>').join('') + '</select></div>' +
       '<div class="hint">เลขบิลจะเป็น JMB<ตัวอักษร>ปีเดือน-ลำดับ</div><div class="row" style="margin-top:10px"><button class="btn" data-close>ยกเลิก</button><button class="btn p" id="nok">สร้าง</button></div>');
+    o.querySelector('#ncp').onchange = e => { const m = /^d:(.)$/.exec(e.target.value), sel = o.querySelector('#nc'); if (m && [...sel.options].some(x => x.value === m[1])) sel.value = m[1]; };
     o.querySelector('#nok').onclick = () => {
       const code = o.querySelector('#nc').value, name = o.querySelector('#nn').value.trim(), cp = o.querySelector('#ncp').value;
-      if (!name) { toast('ใส่ชื่อแบบบิล'); return; }
+      const dt = /^d:/.test(cp) && (window.BILL_DEFAULTS || []).find(d => 'd:' + d.code === cp);
+      if (!name && !dt) { toast('ใส่ชื่อแบบบิล'); return; }
       let t;
+      if (dt) { t = clone(dt); Object.assign(t, { code, name: name || dt.name, color: dt.color }); E.list.push(t); E.list.sort((a, b) => a.code < b.code ? -1 : 1); E.code = code; E.isNew[code] = 1; E.tab = 'gen'; window.App.close(o); dirty(); draw(); toast('สร้างแบบ ' + code + ' ' + t.name + ' แล้ว อย่าลืมกดบันทึกแม่แบบ'); return; }
       if (cp) { t = clone(E.list.find(x => x.code === cp)); delete t.updated; }
       else t = { fields: [{ id: uid(), label: 'วันที่', type: 'date', def: 'today', req: true, at: ['@issue'] }, { id: uid(), label: 'ชื่อลูกค้า', type: 'text', req: true, at: ['@issue'] }, { id: uid(), label: 'เบอร์โทร', type: 'phone', at: ['@issue'] }],
         statuses: [{ name: 'เปิดบิล', color: '#f59e0b' }, { name: 'ปิดบิล', color: '#16a34a', done: true }], sync: { to: 'none', when: 'issue', map: {} },
@@ -681,7 +685,7 @@
     t.sync = t.sync || { to: 'none', when: 'issue', map: {} }; const s = t.sync; s.map = s.map || {};
     const keys = SYNC_KEYS[s.to] || [], imgF = t.fields.filter(f => f.type === 'image').map(f => f.label);
     body.innerHTML = '<div class="panel" style="max-width:760px"><h4>ส่งข้อมูลไปแอปหลัก (ช่วงทดลอง บันทึกสองที่)</h4>' +
-      '<div class="f"><label>ส่งไปที่</label><div class="chips">' + [['none', 'ไม่ส่ง'], ['pawn', 'จำนำ (แท็บ สัญญา + ลูกค้า + เหตุการณ์)'], ['repair', 'ซ่อม (แท็บ ประวัติซ่อม)'], ['stock', 'สต็อกเครื่อง (บิลรับซื้อ)']].map(x => '<button class="chip sm' + (s.to === x[0] ? ' on' : '') + '" data-to="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>' +
+      '<div class="f"><label>ส่งไปที่</label><div class="chips">' + [['none', 'ไม่ส่ง'], ['pawn', 'จำนำ (แท็บ สัญญา + ลูกค้า + เหตุการณ์)'], ['repair', 'ซ่อม (แท็บ ประวัติซ่อม)'], ['stock', 'สต็อกเครื่อง (บิลรับซื้อ)'], ['member', 'ชีทสมาชิก (ไม่ส่งเลขบัตร/รูปบัตร)']].map(x => '<button class="chip sm' + (s.to === x[0] ? ' on' : '') + '" data-to="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>' +
       (s.to === 'none' ? '' : '<div class="f"><label>ส่งเมื่อ</label><div class="chips">' + [['issue', 'ตอนออกบิล'], ['done', 'ตอนบิลจบงาน']].map(x => '<button class="chip sm' + (s.when === x[0] ? ' on' : '') + '" data-when="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>' +
         (s.to === 'repair' ? '<div class="f"><label>ผลซ่อมตามสถานะ (ส่งแอปหลักทันทีที่บิลถึงสถานะนี้ ครั้งเดียวต่อบิล)</label>' + t.statuses.map(x => '<div class="optrow"><span style="flex:1">' + esc(x.name) + '</span><select data-res="' + esc(x.name) + '"><option value="">ไม่ส่ง</option>' + ['ผ่าน', 'คืน'].map(v => '<option' + ((s.result || {})[x.name] === v ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div>').join('') + '</div>' : '') +
         '<table style="width:100%;border-collapse:collapse;font-size:13px"><tr><th style="text-align:left;padding:5px">ช่องในแอปหลัก</th><th style="text-align:left;padding:5px">ค่าจากบิล (ใส่ {หัวข้อ} หรือข้อความ)</th></tr>' +
