@@ -6,7 +6,7 @@
   const uid = p => (p || 'f') + Math.random().toString(36).slice(2, 8);
   const TYPES = [['text', 'ข้อความสั้น'], ['textarea', 'ข้อความยาว'], ['number', 'ตัวเลข'], ['money', 'จำนวนเงิน'], ['phone', 'เบอร์โทร'], ['date', 'วันที่'], ['select', 'ตัวเลือกเดียว'], ['multi', 'หลายตัวเลือก'], ['image', 'รูปภาพ'], ['signature', 'ลายเซ็น'], ['imei', 'IMEI'], ['passcode', 'รหัสปลดล็อก'], ['model', 'ยี่ห้อ-รุ่น'], ['check', 'ติ้กเลือก'], ['calc', 'คำนวณ (เช่น ค้างจ่าย)']];
   const TNAME = Object.fromEntries(TYPES);
-  const FMTS = ['', 'เงิน', 'วันที่', 'วันที่ย่อ', 'ว/ด/ป', 'ปิดกลาง', '4ท้าย', '7ท้าย', 'ตัวใหญ่'];
+  const FMTS = ['', 'เงิน', 'วันที่', 'วันที่ย่อ', 'ว/ด/ป', 'ปิดกลาง', '4ท้าย', '7ท้าย', 'ตัวใหญ่', 'ย่อ'];
   const SPECIAL = ['เลขบิล', 'วันที่ออกบิล', 'เวลาออกบิล', 'ผู้ออกบิล', 'สถานะ', 'วันเวลาสถานะ', 'ผู้เปลี่ยนสถานะ', 'แบบบิล'];
   const SYNC_KEYS = {
     pawn: ['ชื่อ', 'นามสกุล', 'เลขบัตรประชาชน', 'เบอร์โทร', 'ยี่ห้อ', 'รุ่น', 'ตำหนิ', 'ยอดจำนำ', 'หมายเหตุ'],
@@ -582,7 +582,7 @@
       '<div class="f"><label>หมุนข้อความ</label><div class="chips">' + [0, 90, 180, 270].map(d => '<button class="chip sm' + ((+el.tr || 0) === d ? ' on' : '') + '" data-tr="' + d + '">' + (d ? '↻ ' + d + '°' : 'แนวปกติ') + '</button>').join('') + '</div></div>' +
       '<div class="grid2">' + col('color', 'สีตัวอักษร', '#111111') + '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div></div>' +
       '<div class="f"><label>บทบาท</label><select data-k="role"><option value="">ทั่วไป</option><option value="title"' + (el.role === 'title' ? ' selected' : '') + '>หัวเรื่อง (แผ่นที่ "เหมือนแผ่นนี้" เปลี่ยนข้อความได้)</option><option value="head"' + (el.role === 'head' ? ' selected' : '') + '>หัวบิล</option></select></div>' +
-      '<div class="chips" style="margin-bottom:8px">' + chk('hideEmpty', 'ซ่อนบรรทัดที่ข้อมูลว่าง (เช่น ไม่มีรหัส)') + '</div>';
+      '<div class="chips" style="margin-bottom:8px">' + chk('hideEmpty', 'ซ่อนบรรทัดที่ข้อมูลว่าง (เช่น ไม่มีรหัส)') + (t.fields.some(f => f.type === 'model' && String(el.text || '').indexOf('{' + f.label) >= 0) || /\{ยี่ห้อ\}\s*\{รุ่น\}/.test(el.text || '') ? chk('mshort', 'ย่อชื่อรุ่น (i13 · R.5i · S.A54 5G)') : '') + '</div>';
     if (el.t === 'image') h += '<button class="btn sm" id="rimg">เปลี่ยนรูป</button>';
     if (el.t === 'fimage') h += '<div class="f"><label>รูปจากหัวข้อ</label><select data-k="field">' + t.fields.filter(f => f.type === 'image' || f.type === 'signature').map(f => '<option' + (el.field === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('') + '</select></div>' + num('idx', 'รูปที่ (เริ่ม 0)', 1, 0, 7) +
       '<div class="grid2"><div class="f"><label>การวางรูป</label><select data-k="fit"><option value="">ทั้งรูปอยู่ในกรอบ</option><option value="cover"' + (el.fit === 'cover' ? ' selected' : '') + '>เต็มกรอบ (ตัดขอบเกิน)</option></select></div>' +

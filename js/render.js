@@ -23,6 +23,13 @@
     return Math.round(r * 100) / 100;
   }
   function splitModel(v) { v = String(v || '').trim(); const i = v.indexOf(' '); return i < 0 ? { b: '', m: v } : { b: v.slice(0, i), m: v.slice(i + 1).trim() }; }
+  // ชื่อรุ่นแบบย่อ: APPLE IPHONE 13 → i13 · APPLE IPAD AIR 5 → iPad AIR 5 · REALME 5i → R.5i · SAMSUNG A54 5G → S.A54 5G (ไม่มียี่ห้อ = รุ่นเดิม)
+  function shortModel(v) {
+    const p = splitModel(v); if (!p.b) return p.m;
+    if (/^IPHONE$/i.test(p.b)) return 'i' + p.m; if (/^IPAD$/i.test(p.b)) return 'iPad ' + p.m;   // พิมพ์รุ่นโดยไม่มียี่ห้อ APPLE
+    if (/^APPLE$/i.test(p.b)) { const m = /^IPHONE\s*(.*)$/i.exec(p.m); if (m) return 'i' + m[1].trim(); const d = /^IPAD\s*(.*)$/i.exec(p.m); if (d) return ('iPad ' + d[1]).trim(); return 'A.' + p.m; }
+    return p.b.charAt(0).toUpperCase() + '.' + p.m;
+  }
   function money(x) { const n = Number(String(x).replace(/,/g, '')); return isNaN(n) || x === '' || x == null ? String(x || '') : n.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
   function thDate(iso, short) {
     if (!iso) return ''; const d = new Date(iso.length === 10 ? iso + 'T00:00:00' : iso); if (isNaN(d)) return String(iso);
@@ -35,6 +42,7 @@
     if (f && f.type === 'check') return x ? (fmt || 'ใช่') : '';
     if (f && f.type === 'calc' && !fmt) fmt = 'เงิน';
     if (f && f.type === 'model' && (fmt === 'ยี่ห้อ' || fmt === 'รุ่น')) { const p = splitModel(x); return fmt === 'ยี่ห้อ' ? p.b : p.m; }
+    if (f && f.type === 'model' && fmt === 'ย่อ') return shortModel(x);
     if (Array.isArray(x)) x = x.join(', ');
     x = String(x);
     switch (fmt) {
@@ -83,7 +91,10 @@
   // จำนวนบรรทัดที่ออกแบบ = บรรทัดของข้อความในแม่แบบเมื่อไม่มีค่าในช่อง · กรอบที่ตั้งความสูง = เท่าที่สูงพอ
   function fitLines(g, el, tpl, bill, size, maxW, maxL) {
     const font = s => (el.bold ? 'bold ' : '') + s + 'px ' + FONT, mode = el.fit || 'auto';
-    const filled = fill(tpl, bill, el.text, el.hideEmpty).split('\n');
+    let txt = el.text;
+    if (el.mshort) { const ms = {}; tpl.fields.forEach(f => { if (f.type === 'model') ms[f.label] = 1; }); txt = String(txt || '').replace(/\{([^{}|]+)\}/g, (m, k) => ms[k.trim()] ? '{' + k + '|ย่อ}' : m);
+      txt = txt.replace(/\{ยี่ห้อ\}\s*\{รุ่น\}/g, () => { const L = l => { const f = tpl.fields.find(x => x.label === l); return f ? String((bill.v || {})[f.id] || '').trim() : ''; }, b = L('ยี่ห้อ'), m = L('รุ่น'); return m ? shortModel((b ? b + ' ' : '') + m).replace(/[{}]/g, '') : ''; }); }   // แม่แบบที่แยกช่อง {ยี่ห้อ} {รุ่น}   // ติ๊ก ย่อชื่อรุ่น = ช่องยี่ห้อ-รุ่นในกล่องนี้แสดงแบบย่อ
+    const filled = fill(tpl, bill, txt, el.hideEmpty).split('\n');
     if (mode === 'wrap') { const out = []; filled.forEach(p => wrap(g, p, maxW).forEach(t => out.push({ t, s: size }))); return out; }
     const design = String(el.text || '').split('\n'), out = [];
     filled.forEach((par, pi) => {
@@ -363,5 +374,5 @@
     const at = d.at && !isNaN(new Date(d.at)) ? new Date(d.at).toISOString() : new Date().toISOString(), s0 = (t.statuses[0] || {}).name || '';
     return { no: String(d.no || raw['เลขที่สัญญา'] || ''), tpl: t.code, at, sat: at, by: String(d.by || raw['ผู้บันทึก'] || ''), st: s0, done: false, ref: '', v, img: {}, log: [] };
   }
-  window.BillRender = { fromRaw, toIsoDate, calcVal, noColor, parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
+  window.BillRender = { shortModel, fromRaw, toIsoDate, calcVal, noColor, parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
 })();
