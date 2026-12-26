@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.106';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.107';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -279,6 +279,10 @@ const API = {
     bills.forEach(b => b.log = L[b.no] || []);
     return { tpls: tpls, bills: bills, since: new Date(since).toISOString(), sv: SCRIPT_VER };
   },
+  bill: d => { // บิลเต็ม 1 ใบ (แอปเก็บบิลในเครื่องแบบตัดเลขบัตร ดึงอันนี้ก่อนแก้/ปริ้น)
+    const t = tplGet_(d.tpl), sh = ss_().getSheetByName(billTab_(t.code)); if (!sh) return null; const row = findRow_(sh, s_(d.no)); if (row < 0) return null;
+    const b = rowToBill_(t, sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh)); b.log = logsFor_([b.no])[b.no] || []; return b;
+  },
   older: d => { // โหลดบิลเก่ากว่า before ย้อนไปอีก RECENT_DAYS วัน
     const before = new Date(d.before).getTime(), since = before - CFG.RECENT_DAYS * 864e5, bills = [];
     tplAll_().forEach(t => {
@@ -299,6 +303,7 @@ const API = {
     b.at = prev ? prev.at : (rsv && d.bill.at && !isNaN(new Date(d.bill.at)) ? new Date(d.bill.at).toISOString() : new Date().toISOString()); b.by = prev ? prev.by : b.by;
     b.st = prev ? prev.st : (t.statuses[0] || {}).name || ''; b.sat = prev ? prev.sat : b.at; b.done = prev ? prev.done : false; b.ref = prev ? prev.ref : '';
     b.img = prev ? prev.img : {};
+    if (prev) Object.keys(b.v).forEach(k => { if (/•/.test(s_(b.v[k])) && prev.v[k] != null && prev.v[k] !== '') b.v[k] = prev.v[k]; });   // กันเลขบัตรแบบตัด (•••1234) ทับเลขเต็มในชีท
     t.fields.forEach(f => { if ((f.type === 'image' || f.type === 'signature') && d.images && d.images[f.id]) saveImages_(t, b, d.images[f.id], f); });
     writeBill_(t, sh, b, row);
     modelAdd_(t, b);
@@ -430,7 +435,7 @@ const API = {
       nr[K['รหัสลูกค้า']] = cid; nr[K['เลขบัตรประชาชน']] = idc; nr[K['ชื่อ']] = name; nr[K['นามสกุล']] = sur; if (K['เบอร์โทร'] != null) nr[K['เบอร์โทร']] = tel;
       cs.appendRow(nr); const lr = cs.getLastRow(); cs.getRange(lr, K['เลขบัตรประชาชน'] + 1).setNumberFormat('@').setValue(idc); if (K['เบอร์โทร'] != null) cs.getRange(lr, K['เบอร์โทร'] + 1).setNumberFormat('@').setValue(tel);
     }
-    try { CacheService.getScriptCache().remove('pref2.n'); } catch (e) {}
+    try { CacheService.getScriptCache().remove('pref3.n'); } catch (e) {}
     return { cid, isNew };
   }),
   pawnRef: d => pawnRef_(!!d.force), // ลูกค้าจำนำ + ราคาแนะนำต่อรุ่น (แบบย่อ ให้แอปค้นชื่อ/เลขบัตรในเครื่อง)
@@ -564,14 +569,14 @@ function fill_(t, b, tmpl) { // แทน {ชื่อหัวข้อ} ด�
 // p: { คีย์รุ่น: [ราคาแนะนำ, เฉลี่ย, จำนวนครั้ง] } คิดแบบแอปหลัก: 10 ครั้งล่าสุดของรุ่นนั้น ราคาแนะนำ = ยอดที่ซ้ำบ่อยสุด (เท่ากันเอาครั้งล่าสุด)
 function pawnRef_(force) {
   const c = CacheService.getScriptCache();
-  if (!force) { const n = +c.get('pref2.n') || 0; if (n) { const parts = c.getAll(Array.from({ length: n }, (_, i) => 'pref2.' + i)), s = Array.from({ length: n }, (_, i) => parts['pref2.' + i] || '').join(''); try { if (s) return JSON.parse(s); } catch (e) {} } }
+  if (!force) { const n = +c.get('pref3.n') || 0; if (n) { const parts = c.getAll(Array.from({ length: n }, (_, i) => 'pref3.' + i)), s = Array.from({ length: n }, (_, i) => parts['pref3.' + i] || '').join(''); try { if (s) return JSON.parse(s); } catch (e) {} } }
   const ss = SpreadsheetApp.openById(CFG.PAWN_ID), cv = ss.getSheetByName('ลูกค้า').getDataRange().getValues(), K = hm_(cv[0]);
   const pv = ss.getSheetByName('สัญญา').getDataRange().getValues(), H = hm_(pv[0]);
   const ymd = x => { if (!(x instanceof Date)) return 0; const y = x.getFullYear(); return (y < 2400 ? y + 543 : y) * 10000 + (x.getMonth() + 1) * 100 + x.getDate(); };
   const cu = {}, order = [];
   for (let i = 1; i < cv.length; i++) {
     const r = cv[i], id = s_(r[K['รหัสลูกค้า']]); if (!id || cu[id]) continue;
-    cu[id] = [id, s_(r[K['ชื่อ']]), s_(r[K['นามสกุล']]), s_(r[K['เบอร์โทร']]), K['Blacklist'] != null && s_(r[K['Blacklist']]) === 'Y' ? 1 : 0, K['เหตุผล Blacklist'] != null ? s_(r[K['เหตุผล Blacklist']]) : '', 0, 0, 0, 0, 0, [], s_(r[K['เลขบัตรประชาชน']]).replace(/\D/g, '')];
+    cu[id] = [id, s_(r[K['ชื่อ']]), s_(r[K['นามสกุล']]), s_(r[K['เบอร์โทร']]), K['Blacklist'] != null && s_(r[K['Blacklist']]) === 'Y' ? 1 : 0, K['เหตุผล Blacklist'] != null ? s_(r[K['เหตุผล Blacklist']]) : '', 0, 0, 0, 0, 0, [], s_(r[K['เลขบัตรประชาชน']]).replace(/\D/g, '').slice(-4)];   // ส่งแค่ 4 หลักท้าย (เครื่องพนักงานไม่เก็บเลขเต็ม)
     order.push(id);
   }
   const rows = [];
@@ -593,7 +598,7 @@ function pawnRef_(force) {
   const p = {};
   Object.keys(pr).forEach(k => { const L = pr[k], fq = {}; L.forEach(x => fq[x] = (fq[x] || 0) + 1); const sug = L.reduce((a, x) => fq[x] > fq[a] ? x : a, L[0]); p[k] = [sug, Math.round(L.reduce((a, x) => a + x, 0) / L.length), L.length]; });
   const out = { c: order.map(id => cu[id]).filter(u => u[1] || u[2]), p: p, at: new Date().toISOString() };
-  try { const s = JSON.stringify(out), parts = {}; let n = 0; for (let i = 0; i < s.length; i += 90000) parts['pref2.' + n++] = s.slice(i, i + 90000); parts['pref2.n'] = String(n); if (n < 90) c.putAll(parts, 600); } catch (e) {}
+  try { const s = JSON.stringify(out), parts = {}; let n = 0; for (let i = 0; i < s.length; i += 90000) parts['pref3.' + n++] = s.slice(i, i + 90000); parts['pref3.n'] = String(n); if (n < 90) c.putAll(parts, 600); } catch (e) {}
   return out;
 }
 function mkey_(b, m) { return (s_(b) + s_(m)).toUpperCase().replace(/[\s\-_.()/]+/g, ''); }   // ตรงกับคีย์ค้นหาของแอปถามตอบ เช่น OPPOA15
@@ -686,7 +691,7 @@ function delPawn_(pid, no) {
   const n = es.getLastRow() - 1, ev = n > 0 ? es.getRange(2, 1, n, 10).getValues() : [], rows = [];
   ev.forEach((r, i) => { if (s_(r[1]) !== pid) return; if (r[9] !== 'Y' && s_(r[4]) !== 'รับจำนำ') throw new Error('มี' + s_(r[4]) + 'แล้ว ยกเลิกรายการนั้นในแอปหลักก่อน'); rows.push(i + 2); });
   rows.sort((a, b) => b - a).forEach(r => es.deleteRow(r)); sh.deleteRow(row);
-  try { CacheService.getScriptCache().remove('pref2.n'); } catch (e) {}
+  try { CacheService.getScriptCache().remove('pref3.n'); } catch (e) {}
   return 'ลบสัญญา ' + pid + ' ในแอปหลักแล้ว (รับจำนำ ' + rows.length + ' รายการ)';
 }
 function updMain_(t, b) {
@@ -734,7 +739,7 @@ function updPawn_(t, b, pid) {
     }
   }
   const ch = setCells_(ps, H, row, vals, ['รหัสหน้าจอ']);
-  try { CacheService.getScriptCache().remove('pref2.n'); } catch (e) {}
+  try { CacheService.getScriptCache().remove('pref3.n'); } catch (e) {}
   return [ch.join(', '), note].filter(Boolean).join(' · ');
 }
 function updRepair_(t, b, rid) {
@@ -764,7 +769,7 @@ function pawnEnd_(t, b, by) {
     const c = pawnRecompute_(ss, pid);
     let out = 'แอปหลัก ' + pid + ': ' + type + ' แล้ว';
     if (type === 'หลุด') { try { out += ' · ' + lostToStock_(who, pid, c, dt); } catch (e) { out += ' · ลงสต็อกไม่ได้: ' + String(e.message || e).slice(0, 80); } }
-    try { CacheService.getScriptCache().remove('pref2.n'); } catch (e) {}
+    try { CacheService.getScriptCache().remove('pref3.n'); } catch (e) {}
     return out;
   } catch (e) { return 'ส่ง' + type + 'เข้าแอปหลักไม่ได้ (' + pid + '): ' + String(e.message || e).slice(0, 100); }
 }
@@ -900,7 +905,7 @@ function syncPawn_(t, b) {
   const eid = 'E-' + pad_(maxNum_(es, 0) + 1, 6);
   es.appendRow([eid, pid, dt, Utilities.formatDate(new Date(), TZ, 'HH:mm:ss'), 'รับจำนำ', amt, '', '', 'แอปบิล:' + b.by, '', '', 'บิล ' + b.no]); evRef_(es);
   const er = es.getLastRow(); es.getRange(er, 3).setNumberFormat('dd/mm/yyyy'); es.getRange(er, 4).setNumberFormat('hh:mm');
-  try { CacheService.getScriptCache().remove('pref2.n'); } catch (e) {} // ให้รายชื่อลูกค้า/ราคาแนะนำในแอปเห็นสัญญานี้ทันที
+  try { CacheService.getScriptCache().remove('pref3.n'); } catch (e) {} // ให้รายชื่อลูกค้า/ราคาแนะนำในแอปเห็นสัญญานี้ทันที
   return pid;
 }
 // ผลซ่อมตามสถานะ (แม่แบบเก่าที่ยังไม่เคยตั้ง: ซ่อมเสร็จ รอรับ = ผ่าน · ซ่อมไม่ผ่าน รอคืน = คืน) ตรงกับ BILL_REPRES ในแอป

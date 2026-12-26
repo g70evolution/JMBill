@@ -1,13 +1,13 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.106';
-  const NEED_SCRIPT = 'v0.1.106';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.107';
+  const NEED_SCRIPT = 'v0.1.107';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const S = { tpls: [], bills: [], cur: localStorage.getItem('jmb.cur') || 'A', view: 'issue', user: localStorage.getItem('jmb.user') || '', since: '', loaded: false };
   let PRICE_ERR = '';
-  let PAWN = { c: [], p: {} }; try { PAWN = JSON.parse(localStorage.getItem('jmb.pawnref') || 'null') || PAWN; } catch (e) {}
+  let PAWN = { c: [], p: {} }; try { PAWN = JSON.parse(localStorage.getItem('jmb.pawnref') || 'null') || PAWN; if (PAWN.c.some(u => String(u[12] || '').length > 4)) { PAWN.c.forEach(u => { u[12] = String(u[12] || '').slice(-4); }); localStorage.setItem('jmb.pawnref', JSON.stringify(PAWN)); } } catch (e) {}   // เลขบัตรในรายชื่อเก็บแค่ 4 หลักท้าย
   let PAWN_AT = 0;
   let CU_IDX = null;
   let PRICES = {}; try { PRICES = JSON.parse(localStorage.getItem('jmb.prices') || '{}'); } catch (e) {}
@@ -47,7 +47,18 @@
   function todayISO(add) { const d = new Date(); d.setDate(d.getDate() + (add || 0)); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function defVal(f) { const m = /^today([+-]\d+)?$/.exec(f.def || ''); if (m) return todayISO(+(m[1] || 0)); return f.def || ''; }
   function stColor(t, name) { const s = t && t.statuses.find(s => s.name === name); return s && s.color || '#6b7280'; }
-  function saveCache() { try { localStorage.setItem('jmb.cache', JSON.stringify({ tpls: S.tpls, bills: S.bills.slice(-600), since: S.since })); } catch (e) {} }
+  // เลขบัตรประชาชนไม่เก็บเต็มในเครื่อง: เหลือ 4 หลักท้าย (•••••••••1234) · บิลที่ตัดเลขแล้ว (_m) ต้องดึงบิลเต็มจากเซิร์ฟเวอร์ก่อนแก้/ปริ้น
+  const maskIdc = s => { const d = String(s || '').replace(/\D/g, ''); return d.length > 4 ? '•'.repeat(d.length - 4) + d.slice(-4) : String(s || ''); };
+  function idcIds(t) {
+    const out = new Set(); if (!t) return out; const c = pawnCfg(t); if (c && c.idc) out.add(c.idc.id);
+    t.fields.forEach(f => { if (f.idcard && f.idcard.id) out.add(f.idcard.id); if (/เลขบัตร/.test(f.label) && f.type !== 'image') out.add(f.id); }); return out;
+  }
+  function maskBill(b) {
+    if (b.pending || b._m) return b; const ids = idcIds(tpl(b.tpl)); let v = null;
+    ids.forEach(id => { const x = b.v && b.v[id]; if (typeof x === 'string' || typeof x === 'number') { const d = String(x).replace(/\D/g, ''); if (d.length > 4) { v = v || Object.assign({}, b.v); v[id] = maskIdc(x); } } });
+    return v ? Object.assign({}, b, { v, _m: 1 }) : b;
+  }
+  function saveCache() { try { localStorage.setItem('jmb.cache', JSON.stringify({ tpls: S.tpls, bills: S.bills.slice(-600).map(maskBill), since: S.since })); } catch (e) {} }
   function ov(html, cls) {
     const o = document.createElement('div'); o.className = 'ov'; o.innerHTML = '<div class="pop ' + (cls || '') + '">' + html + '</div>';
     o.addEventListener('click', e => { if (e.target === o) close(o); });
@@ -89,7 +100,7 @@
   async function boot() {
     if (/[?&]station\b/.test(location.search) && window.Station) return window.Station.start();   // คอมที่ร้าน: หน้าเครื่องปริ้นกลาง
     $('ver').textContent = VERSION; if (window.API.DEMO) $('demo').hidden = false;
-    try { const c = JSON.parse(localStorage.getItem('jmb.cache') || 'null'); if (c && c.tpls) { S.tpls = c.tpls; migTpls(); S.bills = c.bills || []; S.since = c.since; S.loaded = true; } } catch (e) {}
+    try { const c = JSON.parse(localStorage.getItem('jmb.cache') || 'null'); if (c && c.tpls) { S.tpls = c.tpls; migTpls(); S.bills = c.bills || []; S.since = c.since; S.loaded = true; if (S.bills.some(b => !b._m && maskBill(b) !== b)) saveCache(); } } catch (e) {}   // เครื่องที่เคยเก็บเลขเต็ม: ตัดทันทีหลังอัปเดต
     const pm = new URLSearchParams(location.search).get('print'); if (pm) { printMode(pm.toUpperCase()); return; }
     bindChrome(); draw();
     await qLoad();
@@ -444,7 +455,7 @@
   function loadPawnRef(force) {
     if (!S.tpls.some(pawnCfg) || (!force && Date.now() - PAWN_AT < 600000)) return;
     PAWN_AT = Date.now();
-    API.call('pawnRef', {}).then(r => { if (r && Array.isArray(r.c)) { PAWN = r; CU_IDX = null; try { localStorage.setItem('jmb.pawnref', JSON.stringify(r)); } catch (e) {} } }).catch(() => { PAWN_AT = 0; });
+    API.call('pawnRef', {}).then(r => { if (r && Array.isArray(r.c)) { r.c.forEach(u => { u[12] = String(u[12] || '').slice(-4); }); PAWN = r; CU_IDX = null; try { localStorage.setItem('jmb.pawnref', JSON.stringify(r)); } catch (e) {} } }).catch(() => { PAWN_AT = 0; });
   }
   const pnorm = s => String(s || '').toLowerCase().replace(/[\s.]+/g, '').replace(/[\u0e47-\u0e4e]/g, '');   // ไม่สนช่องว่าง/วรรณยุกต์ (พิมพ์ผิดวรรณยุกต์ก็เจอ)
   function custIdx() { return CU_IDX || (CU_IDX = PAWN.c.map(u => ({ u, n: pnorm(u[1]), s: pnorm(u[2]) }))); }
@@ -455,9 +466,9 @@
     return out.sort((a, b) => b.w - a.w || b.u[10] - a.u[10]).slice(0, 5).map(x => x.u);
   }
   const outer = box => box.parentNode && box.parentNode.classList.contains('frow') ? box.parentNode : box;   // หัวข้อที่อยู่บรรทัดเดียวกัน: แทรกต่อท้ายทั้งแถว
-  function custFindIdc(q) { // เลขบัตรตรงบางส่วน (4 ตัวขึ้นไป) · ขึ้นต้นตรงมาก่อน แล้วใหม่สุดก่อน · สูงสุด 5
-    if (q.length < 4) return [];
-    return PAWN.c.filter(u => u[12] && u[12].indexOf(q) >= 0).sort((a, b) => (b[12].indexOf(q) === 0) - (a[12].indexOf(q) === 0) || b[10] - a[10]).slice(0, 5);
+  function custFindIdc(q) { // ในเครื่องมีแค่ 4 หลักท้าย: พิมพ์ 4 หลักท้าย หรือเลขเต็ม 13 หลัก → ลูกค้าที่ลงท้ายตรงกัน (ใหม่สุดก่อน สูงสุด 8) แล้วตรวจเลขเต็มตอนเลือก
+    if (q.length !== 4 && q.length !== 13) return [];
+    const k = q.slice(-4); return PAWN.c.filter(u => u[12] && String(u[12]).slice(-4) === k).sort((a, b) => b[10] - a[10]).slice(0, 8);
   }
   const custById = cid => PAWN.c.find(u => u[0] === cid);
   const pdt = d => d ? (d % 100) + '/' + (Math.floor(d / 100) % 100) + '/' + String(Math.floor(d / 10000)).slice(-2) : '';
@@ -497,7 +508,7 @@
     const byId = c.idc && inp.id === 'f_' + c.idc.id, qi = byId ? String(inp.value).replace(/\D/g, '') : '';   // พิมพ์เลขบัตร 4 ตัวขึ้นไป = ค้นจากเลขบัตร
     const qn = byId ? '' : pawnGet(st, c.name), qs = byId ? '' : pawnGet(st, c.sur), L = byId ? custFindIdc(qi) : custFind(qn, qs); if (!L.length) return;
     const d = document.createElement('div'); d.className = 'cdrop';
-    d.innerHTML = L.map(u => '<button type="button" data-cid="' + esc(u[0]) + '"><b>' + hl(u[1], qn) + ' ' + hl(u[2], qs) + '</b><small>' + [byId ? '🪪 ' + hl(u[12] || '', qi) : '', maskTel(u[3]), 'จำนำ ' + u[6] + ' ครั้ง', u[8] ? '<span class="bad">หลุด ' + u[8] + '</span>' : '', u[4] ? '<span class="bad">⚠ Blacklist</span>' : '', u[11][0] ? 'ล่าสุด ' + esc((u[11][0][0] + ' ' + u[11][0][1]).trim()) + ' (' + pdt(u[11][0][3]) + ')' : ''].filter(Boolean).join(' · ') + '</small></button>').join('');
+    d.innerHTML = (byId ? '<div class="hint" style="padding:4px 8px">เลขบัตรลงท้าย ' + esc(qi.slice(-4)) + (L.length > 1 ? ' มี ' + L.length + ' คน เลือกคนที่ใช่' : '') + ' · เลือกแล้วจะดึงเลขเต็มมาตรวจ</div>' : '') + L.map(u => '<button type="button" data-cid="' + esc(u[0]) + '"><b>' + hl(u[1], qn) + ' ' + hl(u[2], qs) + '</b><small>' + [byId ? '🪪 ' + esc(maskIdc('000000000' + u[12])) : '', maskTel(u[3]), 'จำนำ ' + u[6] + ' ครั้ง', u[8] ? '<span class="bad">หลุด ' + u[8] + '</span>' : '', u[4] ? '<span class="bad">⚠ Blacklist</span>' : '', u[11][0] ? 'ล่าสุด ' + esc((u[11][0][0] + ' ' + u[11][0][1]).trim()) + ' (' + pdt(u[11][0][3]) + ')' : ''].filter(Boolean).join(' · ') + '</small></button>').join('');
     d.onmousedown = e => e.preventDefault();   // ไม่ให้ช่องชื่อหลุดโฟกัสก่อนจิ้ม
     d.onclick = e => { const b = e.target.closest('[data-cid]'); if (b) { d.remove(); custPick(root, t, st, b.dataset.cid, true); } };
     outer(inp.closest('[data-f]')).after(d);
@@ -505,9 +516,11 @@
   // เลือกลูกค้า: fill = กรอกชื่อ/สกุล/เบอร์ทันที แล้วดึงเลขบัตรตามมา · จากบัตร (fill=false) แสดงกล่องอย่างเดียว
   async function custPick(root, t, st, cid, fill) {
     const c = pawnCfg(t), u = custById(cid); st.pc = cid; st.pcLock = 1;
-    if (fill && u) { pawnSet(root, t, st, c.name, u[1]); pawnSet(root, t, st, c.sur, u[2]); if (u[3]) pawnSet(root, t, st, c.tel, u[3]); if (u[12]) pawnSet(root, t, st, c.idc, u[12]); }
+    if (fill && u) { pawnSet(root, t, st, c.name, u[1]); pawnSet(root, t, st, c.sur, u[2]); if (u[3]) pawnSet(root, t, st, c.tel, u[3]); }
     st.pcLock = 0; pawnBox(root, t, st); refreshReq(root, t, st, t.fields);
-    if (fill && c.idc) { try { const r = await API.call('custGet', { cid }); if (r && st.pc === cid) { if (r.idc && !pawnGet(st, c.idc)) pawnSet(root, t, st, c.idc, r.idc); if (r.tel && !pawnGet(st, c.tel)) pawnSet(root, t, st, c.tel, r.tel); } } catch (e) {} }
+    if (fill && c.idc) { try { const r = await API.call('custGet', { cid }); if (r && st.pc === cid) { const cur = String(pawnGet(st, c.idc)).replace(/\D/g, ''), full = String(r.idc || '').replace(/\D/g, '');
+        if (cur.length === 13 && full.length === 13 && cur !== full) { st.pc = ''; pawnBox(root, t, st); toast('⚠ เลขบัตรที่กรอกไม่ตรงกับ ' + (u ? u[1] + ' ' + u[2] : 'ลูกค้าคนนี้') + ' (ลงท้ายเหมือนกันแต่คนละคน) · ตรวจเลขบัตรอีกครั้ง', 5000); return; }
+        if (r.idc && cur.length !== 13) pawnSet(root, t, st, c.idc, r.idc); if (r.tel && !pawnGet(st, c.tel)) pawnSet(root, t, st, c.tel, r.tel); } } catch (e) {} }
   }
   function pawnBox(root, t, st) {
     const c = pawnCfg(t), old = root.querySelector('.cbox'); if (old) old.remove();
@@ -1132,15 +1145,22 @@
     m.querySelectorAll('[data-sort]').forEach(c => c.onclick = () => { const kk = c.dataset.sort; M.sort = k === kk ? kk + (sg < 0 ? '1' : '-1') : kk + (kk === 'd' || kk === 'a' ? '-1' : '1'); drawManage(m); });
     m.querySelectorAll('.card').forEach(c => c.onclick = () => billPop(c.dataset.no));
   }
-  function billPop(no) {
-    const b = S.bills.find(x => x.no === no), t = tpl(b.tpl), s = sumOf(t, b);
+  async function billPop(no, noFull) {
+    let b = S.bills.find(x => x.no === no);
+    if (b && b._m && !noFull) {   // เปิดจากข้อมูลในเครื่อง (เลขบัตรถูกตัด): ดึงบิลเต็มก่อน
+      const w = ov('<h3>บิล ' + esc(no) + ' <button class="x" data-close>✕</button></h3><div class="loading">กำลังโหลดข้อมูลบิล…</div>');
+      try { const r = await API.call('bill', { tpl: b.tpl, no }); close(w); if (r && r.no) { const cur = S.bills.find(x => x.no === no); if (!(cur && cur.pending)) upsert(r); return billPop(no, 1); } }
+      catch (e) { close(w); toast('โหลดเลขบัตรเต็มไม่ได้ (' + e.message + ') · แก้ไข/ปริ้นได้เมื่อต่อเน็ต', 4000); }
+      return billPop(no, 2);
+    }
+    const t = tpl(b.tpl), s = sumOf(t, b), lim = b._m;   // lim = ยังเป็นเลขบัตรตัด: ซ่อนแก้ไข/ปริ้น
     const kv = t.fields.filter(f => f.type !== 'image' && f.type !== 'signature' && b.v[f.id] != null && b.v[f.id] !== '' && [].concat(b.v[f.id]).length)
       .map(f => '<b>' + esc(f.label) + '</b><span>' + esc(R.fmtVal(f, b.v[f.id])) + '</span>').join('');
     const imgIds = []; t.fields.forEach(f => (b.img[f.id] || []).forEach(id => imgIds.push(id)));
     const others = t.statuses.filter(x => x.name !== b.st);
     const refErr = b.ref && /ผิดพลาด/.test(b.ref), isDel = b.st === 'ลบแล้ว';
     const o = ov('<h3><span class="tag" style="background:' + esc(t.color) + '">' + t.code + '</span>' + esc(b.no) + '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span><button class="x" data-close>✕</button></h3>' +
-      '<div class="pact">' + (s.tel ? '<a class="btn" href="tel:' + esc(String(s.tel).replace(/[^\d+]/g, '')) + '">📞 โทร</a>' : '') + (isDel ? '' : '<button class="btn" id="bed">✏️ แก้ไข</button>') + '<button class="btn" id="bpr">🖨 ปริ้นซ้ำ</button>' + (isDel ? '' : '<button class="btn r" id="bdel">🗑 ลบบิล</button>') + '</div>' +
+      '<div class="pact">' + (s.tel ? '<a class="btn" href="tel:' + esc(String(s.tel).replace(/[^\d+]/g, '')) + '">📞 โทร</a>' : '') + (isDel || lim ? '' : '<button class="btn" id="bed">✏️ แก้ไข</button>') + '<button class="btn" id="bpr">🖨 ปริ้นซ้ำ</button>' + (isDel ? '' : '<button class="btn r" id="bdel">🗑 ลบบิล</button>') + '</div>' +
       '<div class="kv">' + kv + '</div>' + (imgIds.length ? '<div class="thumbs" id="th"></div>' : '') +
       (b.ref ? '<div class="hint">แอปหลัก: ' + esc(b.ref) + '</div>' : '') +
       '<div class="tl">' + (b.log || []).map(l => esc(R.thDateTime(l.at)) + ' · ' + esc(l.to) + (l.note ? ' (' + esc(l.note) + ')' : '') + ' · ' + esc(l.by)).join('<br>') + '</div>' +
@@ -1152,7 +1172,7 @@
     const bd = o.querySelector('#bdel'); if (bd) bd.onclick = () => { close(o); delPop(b, t); };
     if (isDel) o.querySelectorAll('[data-st],#bsync').forEach(x => x.remove());
     const be = o.querySelector('#bed'); if (be) be.onclick = () => { if (wait()) return; close(o); form = newForm(t, b); S.cur = t.code; S.view = 'issue'; draw(); window.scrollTo(0, 0); };
-    o.querySelector('#bpr').onclick = () => { close(o); const sto = t.statuses.find(x => x.name === b.st) || {}, ps = t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0 || (sto.print || []).indexOf(p.id) >= 0).map(p => p.id); preview(b, ps); };
+    o.querySelector('#bpr').onclick = () => { if (lim) return toast('ต้องต่อเน็ตเพื่อโหลดเลขบัตรเต็มก่อนปริ้น', 3500); close(o); const sto = t.statuses.find(x => x.name === b.st) || {}, ps = t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0 || (sto.print || []).indexOf(p.id) >= 0).map(p => p.id); preview(b, ps); };
     const sy = o.querySelector('#bsync'); if (sy) sy.onclick = async () => { busy(sy, 1, 'กำลังส่ง…'); try { const nb = await API.call('resync', { tpl: t.code, no: b.no }); upsert(nb); saveCache(); close(o); draw(); toast('แอปหลัก: ' + (nb.ref || '-')); } catch (e) { busy(sy, 0); toast(e.message); } };
   }
   // ลบบิลที่ออกผิด: บิลขึ้นสถานะ ลบแล้ว (ไม่หายจากประวัติ) · บิลที่ส่งแอปหลักแล้ว ระบบเขียนหมายเหตุในแอปหลักให้มินตรวจ
