@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.107';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.108';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -126,6 +126,7 @@ function tplAll_() {
 }
 function tplGet_(code) { const t = tplAll_().filter(x => x.code === code)[0]; if (!t) throw new Error('ไม่พบแม่แบบ ' + code); return t; }
 // ช่องรูปบัตรประชาชนของแม่แบบ = ช่องรูปที่ตั้งอ่านบัตร (🪪) หรือชื่อหัวข้อมีคำว่า "บัตร"
+function idAbbrs_() { const o = { ID: 1 }; try { tplAll_().forEach(t => (t.fields || []).forEach(f => { if (f.type === 'image' && f.idcard && f.abbr) o[f.abbr] = 1; })); } catch (e) {} return o; }
 function idPicField_(t) { return (t.fields || []).find(f => f.type === 'image' && (f.idcard || /บัตร/.test(f.label))) || null; }
 // คอลัมน์ "รูปบัตรล่าสุด" ในแท็บลูกค้าของชีทจำนำ (ไม่มี = เพิ่มท้ายตาราง) → เลขคอลัมน์ (เริ่ม 1)
 // หาคอลัมน์จากชื่อหัว (ไม่มี = เพิ่มท้ายตาราง) → เลขคอลัมน์ (เริ่ม 1) · ใช้ร่วมกับแอปหลัก ห้ามอิงตำแหน่ง
@@ -230,7 +231,10 @@ function saveImages_(t, b, incoming, f) {
   const list = [], k = be_(), stamp = String(k.y).slice(-2) + k.m + k.d;
   let folder = null;
   (incoming || []).slice(0, Math.max(1, Number(f.max) || 4)).forEach(x => {
-    if (x && x.id) { list.push(x.id); return; }
+    if (x && x.id) {   // รูปเดิม · รูปบัตรเก่าของลูกค้า (ใช้รูปเก่า) ในบิลจำนำ = ทำสำเนาเป็นไฟล์ของบิลนี้ (นับ 24 ชม. ใหม่ตามบิลนี้)
+      if (f.idcard && t.sync && t.sync.to === 'pawn') { try { const src = DriveApp.getFileById(x.id); if (src.getName().indexOf(b.no + '_') !== 0) { if (!folder) folder = sub_(sub_(sub_(root_(), 'รูป'), t.code + '-' + t.name), k.y + '-' + k.m); list.push(src.makeCopy(b.no + '_' + (f.abbr || 'ID') + (list.length + 1) + '_' + stamp + '.' + (/png$/i.test(src.getName()) ? 'png' : 'jpg'), folder).getId()); return; } } catch (e) {} }
+      list.push(x.id); return;
+    }
     if (!x || !x.data) return;
     const m = String(x.data).match(/^data:([^;]+);base64,(.*)$/); if (!m) return;
     const bytes = Utilities.base64Decode(m[2]);
@@ -281,7 +285,8 @@ const API = {
   },
   bill: d => { // บิลเต็ม 1 ใบ (แอปเก็บบิลในเครื่องแบบตัดเลขบัตร ดึงอันนี้ก่อนแก้/ปริ้น)
     const t = tplGet_(d.tpl), sh = ss_().getSheetByName(billTab_(t.code)); if (!sh) return null; const row = findRow_(sh, s_(d.no)); if (row < 0) return null;
-    const b = rowToBill_(t, sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh)); b.log = logsFor_([b.no])[b.no] || []; return b;
+    const b = rowToBill_(t, sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh));
+    if (t.sync && t.sync.to === 'pawn' && Date.now() - new Date(b.at).getTime() > 864e5) { if (!d.pin) throw new Error('บิลจำนำเกิน 24 ชม. ต้องใส่รหัสแอดมิน'); editPin_(d.pin); } b.log = logsFor_([b.no])[b.no] || []; return b;
   },
   older: d => { // โหลดบิลเก่ากว่า before ย้อนไปอีก RECENT_DAYS วัน
     const before = new Date(d.before).getTime(), since = before - CFG.RECENT_DAYS * 864e5, bills = [];
@@ -453,7 +458,8 @@ const API = {
       if (!hit) continue;
       const id = pc >= 0 ? fileIds_(r[pc])[0] : ''; let fn = ''; if (id) { try { const f = DriveApp.getFileById(id); if (f.isTrashed()) return { cid: s_(r[K['รหัสลูกค้า']]), pic: '' }; fn = f.getName(); } catch (e) { return { cid: s_(r[K['รหัสลูกค้า']]), pic: '' }; } }
       const m = /^(\S+?)_[A-Z]+\d*_(\d{2})(\d{2})(\d{2})/.exec(fn) || [];   // ชื่อไฟล์ เลขบิล_ID1_ปปดดวว
-      return { cid: s_(r[K['รหัสลูกค้า']]), name: s_(r[K['ชื่อ']]), sur: s_(r[K['นามสกุล']]), pic: id || '', bill: m[1] || '', date: m[2] ? (+m[4]) + '/' + (+m[3]) + '/' + m[2] : '' };
+      if (id && d.pin) editPin_(d.pin);   // ใช้รูปบัตรเก่า ต้องใส่รหัสแอดมิน: ไม่มีรหัส = บอกแค่ว่ามีรูป (ไม่ส่งรหัสไฟล์)
+      return { cid: s_(r[K['รหัสลูกค้า']]), name: s_(r[K['ชื่อ']]), sur: s_(r[K['นามสกุล']]), has: !!id, pic: id && d.pin ? id : '', bill: m[1] || '', date: m[2] ? (+m[4]) + '/' + (+m[3]) + '/' + m[2] : '' };
     }
     return null;
   },
@@ -535,10 +541,16 @@ const API = {
     r.sh.getRange(r.row, 7, 1, 3).setValues([[d.ok ? 'ปริ้นแล้ว' : 'ผิดพลาด', new Date(), s_(d.err)]]);
     return true;
   }),
-  files: d => (d.ids || []).slice(0, 12).map(id => {
-    try { const b = DriveApp.getFileById(id).getBlob(); return { id: id, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) }; }
-    catch (e) { return { id: id, error: String(e) }; }
-  })
+  files: d => { // รูปบัตร (ชื่อไฟล์ เลขบิล_ID1_…) ที่เก่ากว่า 24 ชม. ต้องใส่รหัสแอดมิน (d.pin) · ไม่มีรหัส = ไม่ส่งรูปนั้น (lock)
+    const ab = idAbbrs_(); let pinOk = false;
+    return (d.ids || []).slice(0, 12).map(id => {
+      try {
+        const f = DriveApp.getFileById(id), nm = f.getName(), mm = /^\S+?_([A-Z]+)\d+_\d{6}/.exec(nm);
+        if (mm && ab[mm[1]] && Date.now() - f.getDateCreated().getTime() > 864e5) { if (!d.pin) return { id: id, lock: 1 }; if (!pinOk) { editPin_(d.pin); pinOk = true; } }
+        const b = f.getBlob(); return { id: id, data: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) };
+      } catch (e) { if (/รหัส/.test(String(e.message))) throw e; return { id: id, error: String(e) }; }
+    });
+  }
 };
 function syncColsIfNeeded_(t) {
   const c = CacheService.getScriptCache(), k = 'cols_' + t.code;

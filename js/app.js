@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.107';
-  const NEED_SCRIPT = 'v0.1.107';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.108';
+  const NEED_SCRIPT = 'v0.1.108';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -172,10 +172,12 @@
     o.querySelector('#unok').onclick = ok; i.onkeydown = e => { if (e.key === 'Enter') ok(); };
   }
   let PINOK = null;
-  function askPin(cb) {
+  const pinNow = () => PINOK && Date.now() - PINOK.at < 15 * 60e3 ? PINOK.pin : '';
+  const oldPawn = b => { const t = tpl(b.tpl); return !!(t && t.sync && t.sync.to === 'pawn' && Date.now() - new Date(b.at).getTime() > 864e5); };   // บิลจำนำที่ออกเกิน 24 ชม.
+  function askPin(cb, ttl, hint) {
     if (window.API.DEMO && !cfg.EDIT_PIN) { cb(''); return; }   // ใช้จริง: ต้องใส่รหัสแอดมินทุกครั้ง (ตรวจที่ Apps Script)
     if (PINOK && Date.now() - PINOK.at < 15 * 60e3) { PINOK.at = Date.now(); cb(PINOK.pin); return; }   // เพิ่งใส่รหัสถูกไม่เกิน 15 นาที ไม่ต้องถามซ้ำ (ไม่ต้องรอเช็คกับสคริปต์)
-    const o = ov('<h3>⚙ แก้แม่แบบ <button class="x" data-close>✕</button></h3><div class="hint">ใส่รหัสแอดมินเพื่อเข้าปรับแม่แบบ</div><div class="f" style="margin-top:8px"><input type="tel" id="pin" inputmode="numeric" autocomplete="off" style="letter-spacing:8px;text-align:center;font-size:22px"></div><div class="row"><button class="btn" data-close>ยกเลิก</button><button class="btn p" id="pinok">เข้า</button></div>');
+    const o = ov('<h3>' + esc(ttl || '⚙ แก้แม่แบบ') + ' <button class="x" data-close>✕</button></h3><div class="hint">' + esc(hint || 'ใส่รหัสแอดมินเพื่อเข้าปรับแม่แบบ') + '</div><div class="f" style="margin-top:8px"><input type="tel" id="pin" inputmode="numeric" autocomplete="off" style="letter-spacing:8px;text-align:center;font-size:22px"></div><div class="row"><button class="btn" data-close>ยกเลิก</button><button class="btn p" id="pinok">เข้า</button></div>');
     const i = o.querySelector('#pin'); setTimeout(() => i.focus(), 50);
     const ok = async () => { const b = o.querySelector('#pinok'); busy(b, 1, 'ตรวจ…'); try { await API.call('checkPin', { pin: i.value.trim() }); PINOK = { pin: i.value.trim(), at: Date.now() }; close(o); cb(i.value.trim()); } catch (e) { busy(b, 0); toast(e.message); i.select(); } };
     o.querySelector('#pinok').onclick = ok; i.onkeydown = e => { if (e.key === 'Enter') ok(); };
@@ -432,13 +434,21 @@
     const q = s => o.querySelector(s), why = ' · แผ่นสำเนาบัตร (แผ่นที่ 3) ต้องมีรูปบัตรจึงจะปริ้น';
     q('#iano').onclick = () => { close(o); st.idAsked = 1; resave(); };
     q('#iacam').onclick = () => { close(o); st.idAsked = 1; st.afterId = resave; const c = root.querySelector('[data-f="' + f.id + '"] .idcam'); if (c) c.click(); else { const fi = root.querySelector('[data-f="' + f.id + '"] input[type=file]'); if (fi) fi.click(); } };
-    let c = null; try { c = (val('id') || val('name')) ? await API.call('custPic', { idc: val('id'), name: val('name'), sur: val('sur') }) : null; } catch (e) {}
+    const ask = { idc: val('id'), name: val('name'), sur: val('sur') };
+    let c = null; try { c = (val('id') || val('name')) ? await API.call('custPic', ask) : null; } catch (e) {}
     if (!o.parentNode) return;
-    if (c && c.pic) {
+    if (c && (c.has || c.pic)) {   // ใช้รูปเก่า ต้องใส่รหัสแอดมิน (ไม่มีรหัส เซิร์ฟเวอร์ไม่ส่งรหัสไฟล์มา)
       q('.ia-t').textContent = 'ลูกค้าเดิม ' + (c.cid || '') + ' ' + (c.name || '') + ' ' + (c.sur || '') + ' มีรูปบัตรล่าสุด' + (c.bill ? 'จากบิล ' + c.bill : '') + (c.date ? ' (' + c.date + ')' : '') + why;
-      q('#iaold').hidden = false; q('.ia-img').innerHTML = '<div class="hint" style="text-align:center">กำลังโหลดรูป…</div>';
-      loadFiles([c.pic]).then(() => { if (o.parentNode) q('.ia-img').innerHTML = FILES[c.pic] ? '<img class="idpimg" src="' + FILES[c.pic] + '" style="width:70%">' : ''; });
-      q('#iaold').onclick = () => { close(o); st.idAsked = 1; st.img[f.id] = [{ id: c.pic }]; rerenderField(root, t, st, list, f); resave(); };
+      const ob = q('#iaold'); ob.hidden = false; ob.textContent = '🔒 ใช้รูปเก่า (ใส่รหัสแอดมิน)';
+      const use = pic => { close(o); st.idAsked = 1; st.img[f.id] = [{ id: pic }]; rerenderField(root, t, st, list, f); resave(); };
+      ob.onclick = () => askPin(async pin => {
+        busy(ob, 1, 'กำลังโหลดรูป…');
+        try { const r = c.pic ? c : await API.call('custPic', Object.assign({ pin: pin || undefined }, ask)); if (!r || !r.pic) throw new Error('ไม่พบรูป'); c.pic = r.pic; await loadFiles([r.pic]); }
+        catch (e) { busy(ob, 0); return toast('ดึงรูปเก่าไม่ได้: ' + e.message, 3500); }
+        if (!o.parentNode) return; busy(ob, 0);
+        q('.ia-img').innerHTML = FILES[c.pic] ? '<img class="idpimg" src="' + FILES[c.pic] + '" style="width:70%">' : '';
+        ob.textContent = '✓ ใช้รูปนี้ (ปริ้นแผ่นสำเนาบัตรด้วยรูปนี้)'; ob.onclick = () => use(c.pic);
+      }, '🔒 ใช้รูปบัตรเก่า', 'ใส่รหัสแอดมินเพื่อดึงรูปบัตรเก่าของลูกค้า');
     } else q('.ia-t').textContent = (c ? 'ลูกค้าเดิม ' + (c.cid || '') + ' ยังไม่มีรูปบัตรในระบบ' : 'ลูกค้าใหม่ ยังไม่เคยมีรูปบัตร') + why;
   }
   // ===== ลูกค้าจำนำเดิม + ราคาแนะนำ (แม่แบบที่ส่งไปแอปจำนำ) =====
@@ -1060,7 +1070,8 @@
   function upsert(b) { const i = S.bills.findIndex(x => x.no === b.no); if (i >= 0) S.bills[i] = b; else S.bills.push(b); }
   async function loadFiles(ids) {
     const need = ids.filter(id => !FILES[id]); if (!need.length) return;
-    for (let i = 0; i < need.length; i += 6) { try { (await API.call('files', { ids: need.slice(i, i + 6) })).forEach(x => { if (x.data) FILES[x.id] = x.data; }); } catch (e) { toast('โหลดรูปไม่สำเร็จ'); } }
+    let lk = 0; for (let i = 0; i < need.length; i += 6) { try { (await API.call('files', { ids: need.slice(i, i + 6), pin: pinNow() || undefined })).forEach(x => { if (x.data) FILES[x.id] = x.data; if (x.lock) lk++; }); } catch (e) { toast('โหลดรูปไม่สำเร็จ' + (/รหัส/.test(e.message) ? ': ' + e.message : '')); } }
+    return lk;   // จำนวนรูปบัตรที่ล็อก (เกิน 24 ชม. ยังไม่ใส่รหัส)
   }
 
   // ---------- โหมดปริ้นอย่างเดียว (เปิดจากแอปหลัก) ----------
@@ -1147,32 +1158,35 @@
   }
   async function billPop(no, noFull) {
     let b = S.bills.find(x => x.no === no);
-    if (b && b._m && !noFull) {   // เปิดจากข้อมูลในเครื่อง (เลขบัตรถูกตัด): ดึงบิลเต็มก่อน
+    if (b && b._m && !noFull && !(oldPawn(b) && !pinNow())) {   // เปิดจากข้อมูลในเครื่อง (เลขบัตรถูกตัด): ดึงบิลเต็มก่อน · จำนำเกิน 24 ชม. ดึงตอนกดแก้/ปริ้น (ใส่รหัส)
       const w = ov('<h3>บิล ' + esc(no) + ' <button class="x" data-close>✕</button></h3><div class="loading">กำลังโหลดข้อมูลบิล…</div>');
-      try { const r = await API.call('bill', { tpl: b.tpl, no }); close(w); if (r && r.no) { const cur = S.bills.find(x => x.no === no); if (!(cur && cur.pending)) upsert(r); return billPop(no, 1); } }
+      try { const r = await API.call('bill', { tpl: b.tpl, no, pin: pinNow() || undefined }); close(w); if (r && r.no) { const cur = S.bills.find(x => x.no === no); if (!(cur && cur.pending)) upsert(r); return billPop(no, 1); } }
       catch (e) { close(w); toast('โหลดเลขบัตรเต็มไม่ได้ (' + e.message + ') · แก้ไข/ปริ้นได้เมื่อต่อเน็ต', 4000); }
       return billPop(no, 2);
     }
-    const t = tpl(b.tpl), s = sumOf(t, b), lim = b._m;   // lim = ยังเป็นเลขบัตรตัด: ซ่อนแก้ไข/ปริ้น
+    const t = tpl(b.tpl), s = sumOf(t, b), lock = oldPawn(b);   // lock = จำนำเกิน 24 ชม.: แก้ไข/ปริ้น/ดูรูปบัตร ต้องใส่รหัสแอดมิน (เปลี่ยนสถานะได้ปกติ)
     const kv = t.fields.filter(f => f.type !== 'image' && f.type !== 'signature' && b.v[f.id] != null && b.v[f.id] !== '' && [].concat(b.v[f.id]).length)
       .map(f => '<b>' + esc(f.label) + '</b><span>' + esc(R.fmtVal(f, b.v[f.id])) + '</span>').join('');
     const imgIds = []; t.fields.forEach(f => (b.img[f.id] || []).forEach(id => imgIds.push(id)));
     const others = t.statuses.filter(x => x.name !== b.st);
     const refErr = b.ref && /ผิดพลาด/.test(b.ref), isDel = b.st === 'ลบแล้ว';
     const o = ov('<h3><span class="tag" style="background:' + esc(t.color) + '">' + t.code + '</span>' + esc(b.no) + '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span><button class="x" data-close>✕</button></h3>' +
-      '<div class="pact">' + (s.tel ? '<a class="btn" href="tel:' + esc(String(s.tel).replace(/[^\d+]/g, '')) + '">📞 โทร</a>' : '') + (isDel || lim ? '' : '<button class="btn" id="bed">✏️ แก้ไข</button>') + '<button class="btn" id="bpr">🖨 ปริ้นซ้ำ</button>' + (isDel ? '' : '<button class="btn r" id="bdel">🗑 ลบบิล</button>') + '</div>' +
+      '<div class="pact">' + (s.tel ? '<a class="btn" href="tel:' + esc(String(s.tel).replace(/[^\d+]/g, '')) + '">📞 โทร</a>' : '') + (isDel ? '' : '<button class="btn" id="bed">' + (lock ? '🔒 ' : '✏️ ') + 'แก้ไข</button>') + '<button class="btn" id="bpr">' + (lock ? '🔒' : '🖨') + ' ปริ้นซ้ำ</button>' + (isDel ? '' : '<button class="btn r" id="bdel">🗑 ลบบิล</button>') + '</div>' +
       '<div class="kv">' + kv + '</div>' + (imgIds.length ? '<div class="thumbs" id="th"></div>' : '') +
       (b.ref ? '<div class="hint">แอปหลัก: ' + esc(b.ref) + '</div>' : '') +
       '<div class="tl">' + (b.log || []).map(l => esc(R.thDateTime(l.at)) + ' · ' + esc(l.to) + (l.note ? ' (' + esc(l.note) + ')' : '') + ' · ' + esc(l.by)).join('<br>') + '</div>' +
       (b.done ? '' : '<div class="hint">เปลี่ยนสถานะเป็น</div>') + '<div class="stbtns">' + others.map((x, i) => '<button class="btn" data-st="' + esc(x.name) + '"><span class="dot" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + esc(x.color) + '"></span>' + esc(x.name) + (x.done ? ' (จบงาน)' : '') + '</button>').join('') + '</div>' +
       (refErr || (t.sync && t.sync.to !== 'none' && !b.ref && (t.sync.when === 'issue' || b.done)) ? '<button class="btn sm" id="bsync" style="margin-top:8px">ส่งไปแอปหลักอีกครั้ง</button>' : ''));
-    if (imgIds.length) loadFiles(imgIds).then(() => { const th = o.querySelector('#th'); if (th) th.innerHTML = imgIds.map(id => FILES[id] ? '<img src="' + FILES[id] + '">' : '').join(''); });
+    if (imgIds.length) loadFiles(imgIds).then(lk => { const th = o.querySelector('#th'); if (th) th.innerHTML = imgIds.map(id => FILES[id] ? '<img src="' + FILES[id] + '">' : '').join('') + (lk ? '<span class="hint">🔒 รูปบัตรเกิน 24 ชม. กดแก้ไข/ปริ้นแล้วใส่รหัสแอดมินเพื่อดู</span>' : ''); });
+    // แก้ไข/ปริ้น: จำนำเกิน 24 ชม. ถามรหัสแอดมินก่อน · บิลที่เลขบัตรถูกตัดในเครื่อง ดึงบิลเต็มก่อน
+    const act = fn => () => { const go2 = async pin => { let bb = S.bills.find(x => x.no === b.no) || b; if (bb._m) { try { const r = await API.call('bill', { tpl: b.tpl, no: b.no, pin: pin || undefined }); if (!r || !r.no) throw new Error('ไม่พบบิล'); upsert(r); bb = r; } catch (e) { return toast('โหลดบิลเต็มไม่ได้: ' + e.message, 3500); } } close(o); fn(bb); };
+      if (lock) askPin(go2, '🔒 บิลจำนำเกิน 24 ชม.', 'ใส่รหัสแอดมินเพื่อแก้ไข/ปริ้นบิลนี้'); else go2(); };
     const wait = () => false;   // บิลที่ยังบันทึกไม่เสร็จก็เปลี่ยนสถานะ/แก้ได้ คิวส่งตามลำดับ
     o.querySelectorAll('[data-st]').forEach(x => x.onclick = () => { if (wait()) return; close(o); statusForm(b, x.dataset.st); });
     const bd = o.querySelector('#bdel'); if (bd) bd.onclick = () => { close(o); delPop(b, t); };
     if (isDel) o.querySelectorAll('[data-st],#bsync').forEach(x => x.remove());
-    const be = o.querySelector('#bed'); if (be) be.onclick = () => { if (wait()) return; close(o); form = newForm(t, b); S.cur = t.code; S.view = 'issue'; draw(); window.scrollTo(0, 0); };
-    o.querySelector('#bpr').onclick = () => { if (lim) return toast('ต้องต่อเน็ตเพื่อโหลดเลขบัตรเต็มก่อนปริ้น', 3500); close(o); const sto = t.statuses.find(x => x.name === b.st) || {}, ps = t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0 || (sto.print || []).indexOf(p.id) >= 0).map(p => p.id); preview(b, ps); };
+    const be = o.querySelector('#bed'); if (be) be.onclick = act(b => { if (wait()) return; form = newForm(t, b); S.cur = t.code; S.view = 'issue'; draw(); window.scrollTo(0, 0); });
+    o.querySelector('#bpr').onclick = act(b => { const sto = t.statuses.find(x => x.name === b.st) || {}, ps = t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0 || (sto.print || []).indexOf(p.id) >= 0).map(p => p.id); preview(b, ps); });
     const sy = o.querySelector('#bsync'); if (sy) sy.onclick = async () => { busy(sy, 1, 'กำลังส่ง…'); try { const nb = await API.call('resync', { tpl: t.code, no: b.no }); upsert(nb); saveCache(); close(o); draw(); toast('แอปหลัก: ' + (nb.ref || '-')); } catch (e) { busy(sy, 0); toast(e.message); } };
   }
   // ลบบิลที่ออกผิด: บิลขึ้นสถานะ ลบแล้ว (ไม่หายจากประวัติ) · บิลที่ส่งแอปหลักแล้ว ระบบเขียนหมายเหตุในแอปหลักให้มินตรวจ
