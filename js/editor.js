@@ -571,6 +571,7 @@
     });
     if (!el) { box.innerHTML = '<h4>คุณสมบัติ</h4><div class="hint">แตะชิ้นบนบิล หรือเลือกจาก "ชิ้นในแผ่น" ทางซ้ายเพื่อแก้</div>' + (p.same ? '' : '<div class="hint" style="margin-top:8px">แตะข้อมูลด้านล่าง = เพิ่มข้อความใหม่</div>' + phChips) + '<div class="hint" style="margin-top:10px">รูปแบบข้อมูลในข้อความ: {หัวข้อ|รูปแบบ}<br>' + FMTS.filter(Boolean).map(f => '<span class="mono">|' + f + '</span>').join(' ') + '<br>เช่น {เบอร์โทร|ปิดกลาง} → 081-xxx-5678</div>'; bindPh(); return; }
     const num = (k, label, step, min, max) => '<div class="f"><label>' + label + '</label><input type="number" data-k="' + k + '" step="' + (step || 0.5) + '"' + (min != null ? ' min="' + min + '"' : '') + (max != null ? ' max="' + max + '"' : '') + ' value="' + (el[k] == null ? '' : el[k]) + '"></div>';
+    const trChips = lb => '<div class="f"><label>' + lb + '</label><div class="chips">' + [0, 90, 180, 270].map(d => '<button class="chip sm' + ((+el.tr || 0) === d ? ' on' : '') + '" data-tr="' + d + '">' + (d ? '↻ ' + d + '°' : 'แนวปกติ') + '</button>').join('') + '</div></div>';
     const chk = (k, label, def) => '<label class="chip sm"><input type="checkbox" data-c="' + k + '"' + ((el[k] == null ? def : el[k]) ? ' checked' : '') + '> ' + label + '</label>';
     const col = (k, label, def) => '<div class="f"><label>' + label + '</label><input type="color" data-k="' + k + '" value="' + esc(el[k] || def) + '"></div>';
     const rng = (k, label, min, max, step, def, unit) => '<div class="f"><label>' + label + ' <b id="rv_' + k + '">' + (el[k] == null ? def : el[k]) + (unit || '') + '</b></label><input type="range" data-r="' + k + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + (el[k] == null ? def : el[k]) + '"></div>';
@@ -579,7 +580,7 @@
     if (el.t === 'text') h += '<div class="f"><label>ข้อความ (Enter = ขึ้นบรรทัด)</label><textarea data-k="text" rows="4">' + esc(el.text) + '</textarea></div>' + phChips + '<div class="grid2">' + num('size', 'ขนาดอักษร (pt)', 0.5, 4, 40) + '<div></div></div>' + rng('lh', 'ระยะห่างระหว่างบรรทัด', 0.9, 2.5, 0.05, 1.35, ' เท่า') +
       '<div class="f"><label>ถ้าข้อความยาวเกิน</label><select data-k="fit"><option value="">ย่อตัวอักษรให้พอดีบรรทัด (แนะนำ)</option><option value="wrap"' + (el.fit === 'wrap' ? ' selected' : '') + '>ขึ้นบรรทัดใหม่ (ดันลงล่าง)</option><option value="cut"' + (el.fit === 'cut' ? ' selected' : '') + '>ตัดท้ายเป็น …</option></select></div>' +
       '<div class="f"><label>ตัวอักษรในกล่อง</label><div class="chips">' + chk('bold', 'ตัวหนา') + chk('border', 'กรอบ') + ['l', 'c', 'r'].map(a => '<button class="chip sm' + ((el.align || 'l') === a ? ' on' : '') + '" data-al="' + a + '">' + { l: '⫷ ซ้าย', c: '☰ กลาง', r: '⫸ ขวา' }[a] + '</button>').join('') + '</div></div>' +
-      '<div class="f"><label>หมุนข้อความ</label><div class="chips">' + [0, 90, 180, 270].map(d => '<button class="chip sm' + ((+el.tr || 0) === d ? ' on' : '') + '" data-tr="' + d + '">' + (d ? '↻ ' + d + '°' : 'แนวปกติ') + '</button>').join('') + '</div></div>' +
+      trChips('หมุนข้อความ') +
       '<div class="grid2">' + col('color', 'สีตัวอักษร', '#111111') + '<div class="f"><label>สีพื้น</label><input type="color" data-k="bg" value="' + esc(el.bg || '#ffffff') + '"> <button class="btn sm" data-nobg="1">ไม่มี</button></div></div>' +
       '<div class="f"><label>บทบาท</label><select data-k="role"><option value="">ทั่วไป</option><option value="title"' + (el.role === 'title' ? ' selected' : '') + '>หัวเรื่อง (แผ่นที่ "เหมือนแผ่นนี้" เปลี่ยนข้อความได้)</option><option value="head"' + (el.role === 'head' ? ' selected' : '') + '>หัวบิล</option></select></div>' +
       '<div class="chips" style="margin-bottom:8px">' + chk('hideEmpty', 'ซ่อนบรรทัดที่ข้อมูลว่าง (เช่น ไม่มีรหัส)') + (t.fields.some(f => f.type === 'model' && String(el.text || '').indexOf('{' + f.label) >= 0) || /\{ยี่ห้อ\}\s*\{รุ่น\}/.test(el.text || '') ? chk('mshort', 'ย่อชื่อรุ่น (i13 · R.5i · S.A54 5G)') : '') + '</div>';
@@ -621,6 +622,7 @@
     if (el.t !== 'stamp' && el.t !== 'stripe') h += rng('op', 'ความเข้ม-ใส', 0.1, 1, 0.05, 1);
     const dest = t.pages.filter(q => q !== p && !q.same);
     if (dest.length) h += '<div class="f" style="margin-top:8px"><label>คัดลอกชิ้นนี้ไปแผ่นอื่น (ตำแหน่ง/รูปแบบเดียวกัน)</label><div class="chips">' + dest.map(q => '<button class="chip sm" data-cpto="' + q.id + '">→ ' + esc(q.name) + '</button>').join('') + (dest.length > 1 ? '<button class="chip sm" data-cpto="*">→ ทุกแผ่น</button>' : '') + '</div></div>';
+    if (['box', 'table', 'duetbl', 'fpattern', 'image', 'fimage'].indexOf(el.t) >= 0) h += trChips('หมุน');   // ข้อความมีปุ่มหมุนในส่วนตัวอักษรแล้ว
     h += '<div class="row" style="margin-top:8px"><button class="btn sm" id="edup">ทำซ้ำ</button><button class="btn sm" id="eup">ไว้ข้างหน้า</button><button class="btn sm r" id="edel">ลบชิ้นนี้</button></div>';
     box.innerHTML = h;
     const upd = () => { dirty(); paint(); };

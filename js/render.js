@@ -166,13 +166,14 @@
     if (page.same) { const p = tpl.pages.find(p => p.id === page.same); if (p && p !== page) return (p.els || []).map(e => page.title && e.role === 'title' ? Object.assign({}, e, { text: page.title }) : e); }
     return page.els || [];
   }
+  const ROT_T = { text: 1, box: 1, table: 1, duetbl: 1, fpattern: 1, image: 1, fimage: 1 };
   function drawEl(g, el, tpl, bill, imgs, cache, k) {
     if (!showFor(el, bill, tpl)) return null;
     const x = el.x * k, y = el.y * k, w = (el.w || 10) * k, h = (el.h || 10) * k;
     let bnd = { x: el.x, y: el.y, w: el.w || 10, h: el.h || 10 };
     g.save();
     g.globalAlpha = el.t === 'stamp' ? 1 : (el.op == null ? 1 : el.op);
-    if (el.t === 'text' && +el.tr && el.h) {   // หมุนข้อความ 90/180/270° (กรอบบนกระดาษคงเดิม · 90/270 = กว้าง↔สูง สลับตอนจัดบรรทัด)
+    if (+el.tr && el.h && ROT_T[el.t]) {   // หมุนชิ้น 90/180/270° (ข้อความ รหัส ตาราง รูป กล่อง · กรอบบนกระดาษคงเดิม · 90/270 = กว้าง↔สูง สลับตอนวาด)
       const tr = +el.tr, side = tr % 180 !== 0;
       g.translate(x + w / 2, y + h / 2); g.rotate(tr * Math.PI / 180);
       const e2 = Object.assign({}, el, { tr: 0, x: -(side ? el.h : el.w || 10) / 2, y: -(side ? el.w || 10 : el.h) / 2, w: side ? el.h : el.w, h: side ? el.w || 10 : el.h });
