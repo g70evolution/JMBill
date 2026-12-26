@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v3.11'
+$VER = 'v3.12'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -96,10 +96,12 @@ function Make-Icon {
 $ICON = Make-Icon
 # เก็บรูปที่ได้รับไว้ในเครื่อง: เอกสาร\JMBill-Print\วันที่\เลขบิล_รหัสงาน_แผ่น.jpg (ดูย้อนหลัง/ปริ้นซ้ำได้แม้รูปในระบบหมดอายุ)
 $HIST_DIR = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'JMBill-Print'
-function Save-Local([string]$id, [string]$bno, $urls) {
+function Save-Local([string]$id, [string]$bno, $urls, $po) {
   try { $d = Join-Path $HIST_DIR (Get-Date -Format 'yyyy-MM-dd'); if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d | Out-Null }
+    if ($po) { [IO.File]::WriteAllText((Join-Path $d ("{0}_{1}_po.json" -f ($bno -replace '[\\/:*?""<>|]', '-'), $id)), $JSON.Serialize($po)) }   # ค่าปริ้นของงานไฟล์ (ปริ้นซ้ำหลังปิดเปิดโปรแกรมยังใช้ค่าเดิม)
     $n = 0; foreach ($u in @($urls)) { if ($u) { $n++; [IO.File]::WriteAllBytes((Join-Path $d ("{0}_{1}_{2}.jpg" -f ($bno -replace '[\\/:*?""<>|]', '-'), $id, $n)), [Convert]::FromBase64String(([string]$u -split ',', 2)[1])) } } } catch {}
 }
+function Load-Po([string]$id) { if (-not (Test-Path $HIST_DIR)) { return $null }; $pf = @(Get-ChildItem -Path $HIST_DIR -Recurse -Filter "*_$($id)_po.json" -ErrorAction SilentlyContinue | Select-Object -First 1); if (-not $pf.Count) { return $null }; try { return $JSON.DeserializeObject([IO.File]::ReadAllText($pf[0].FullName)) } catch { return $null } }
 function Load-Local([string]$id) {
   if (-not (Test-Path $HIST_DIR)) { return @() }
   $fs = @(Get-ChildItem -Path $HIST_DIR -Recurse -Filter "*_$($id)_*.jpg" -ErrorAction SilentlyContinue | Sort-Object Name)
@@ -277,19 +279,30 @@ $btF.add_Click({ Load-Printers; Fill-Papers })
 foreach ($c in @($cbZ, $cbQ, $cbO, $cbS)) { $c.add_SelectedIndexChanged($save) }; $chC.add_CheckedChanged($save); $chA.add_CheckedChanged($save); $nuM.add_ValueChanged($save); $rbG.add_CheckedChanged($save)
 
 # ---------- เอกสารปริ้น (ทุกแผ่นใช้ค่าตั้งเดียวกัน) ----------
-function New-Doc($imgs, [string]$name, [string]$prn) {
+# $po = ค่าปริ้นจากเมนูปริ้นไฟล์ในแอป (z กระดาษ, m ประเภทกระดาษ, q คุณภาพ, c สี, or แนว P/L/auto, fit fit/100, dpi) → ใช้แทนค่าตั้งของบิล
+function New-Doc($imgs, [string]$name, [string]$prn, $po) {
   if (-not $prn) { $prn = [string]@(Prn-List)[0] }
   if (-not $prn) { throw 'ยังไม่ได้ติ๊กเครื่องปริ้นที่ใช้' }
   $doc = New-Object Drawing.Printing.PrintDocument; $doc.DocumentName = $name
   $doc.PrinterSettings.PrinterName = $prn
-  $doc.PrinterSettings.Copies = 1; $doc.PrinterSettings.Collate = $false   # บางไดรเวอร์ (Epson) จำจำนวนชุดค้างไว้ → บังคับ 1 ชุด
   if (-not $doc.PrinterSettings.IsValid) { throw "ไม่พบเครื่องปริ้น $prn" }
+  if ($po -and [string]$po['m']) { try { Set-Media $doc $prn ([string]$po['m']) } catch { PLog "ตั้งประเภทกระดาษ $($po['m']) ไม่ได้: $($_.Exception.Message)" } }   # ต้องทำก่อนตั้งค่าอื่น (ตั้งทั้งชุดจากไดรเวอร์)
+  $doc.PrinterSettings.Copies = 1; $doc.PrinterSettings.Collate = $false   # บางไดรเวอร์ (Epson) จำจำนวนชุดค้างไว้ → บังคับ 1 ชุด
   $pg = $doc.DefaultPageSettings
+  if ($po) {
+    foreach ($z in $doc.PrinterSettings.PaperSizes) { if ($z.PaperName -eq [string]$po['z']) { $pg.PaperSize = $z; break } }
+    $pg.Landscape = ([string]$po['or'] -eq 'L'); if ($doc.PrinterSettings.SupportsColor) { $pg.Color = [bool]$po['c'] }; $pg.Margins = New-Object Drawing.Printing.Margins(0, 0, 0, 0)
+    foreach ($r in $doc.PrinterSettings.PrinterResolutions) { if ([string]$r.Kind -eq [string]$po['q']) { $pg.PrinterResolution = $r; break } }
+    $doc | Add-Member -NotePropertyName O -NotePropertyValue $po
+    if ([string]$po['or'] -eq 'auto') { $doc.add_QueryPageSettings({ param($src, $e) $i = $src.St.i; if ($i -lt $src.St.imgs.Count) { $im = $src.St.imgs[$i]; $e.PageSettings.Landscape = ($im.Width -gt $im.Height) } }) }   # แนวตามไฟล์: หน้ากว้าง = แนวนอน
+  }
+  if (-not $po) {
   $pz = $null; foreach ($z in $doc.PrinterSettings.PaperSizes) { if ($z.PaperName -eq $S.paper) { $pz = $z; break } }
   if (-not $pz) { foreach ($z in $doc.PrinterSettings.PaperSizes) { if ($z.PaperName -match '^A6\b') { $pz = $z; break } } }   # เครื่องที่ 2 ชื่อกระดาษอาจต่างกัน
   if ($pz) { $pg.PaperSize = $pz }
   $pg.Landscape = ($S.orient -eq 'L'); $pg.Color = [bool]$S.color; $pg.Margins = New-Object Drawing.Printing.Margins(0, 0, 0, 0)
   foreach ($r in $doc.PrinterSettings.PrinterResolutions) { if ([string]$r.Kind -eq $S.quality) { $pg.PrinterResolution = $r; break } }
+  }
   $st = @{ i = 0; n = 0; imgs = @($imgs) }
   $doc | Add-Member -NotePropertyName St -NotePropertyValue $st
   $doc.add_BeginPrint({ param($src, $e) if ($src.PrintController.IsPreview) { $src.St.i = 0; return }; $src.St.n++; if ($src.St.n -gt 1) { $e.Cancel = $true; PLog "$($src.DocumentName) $($src.PrinterSettings.PrinterName): เริ่มซ้ำครั้งที่ $($src.St.n) ยกเลิก"; return }; $src.St.i = 0; PLog "$($src.DocumentName) $($src.PrinterSettings.PrinterName): เริ่ม $($src.St.imgs.Count) แผ่น" })   # 1 เอกสาร = ปริ้นรอบเดียว   # ห้ามตั้งชื่อ $s (PowerShell ไม่แยกตัวพิมพ์ จะทับ $S ค่าตั้ง)
@@ -297,6 +310,13 @@ function New-Doc($imgs, [string]$name, [string]$prn) {
     param($src, $e)
     if ($src.St.i -ge $src.St.imgs.Count) { $e.HasMorePages = $false; $e.Cancel = $true; PLog "$($src.DocumentName): ขอแผ่นเกิน ยกเลิก"; return }   # กันวนปริ้นซ้ำ
     $im = $src.St.imgs[$src.St.i]
+    if ($src.O) {   # งานปริ้นไฟล์: พอดีพื้นที่ปริ้นได้ (ไม่ตัดขอบ) หรือขนาดจริง 100% ตาม dpi ที่แอปแปลง
+      $vb = $e.Graphics.VisibleClipBounds; [double]$dp = 0; try { $dp = [double]$src.O['dpi'] } catch {}
+      if ([string]$src.O['fit'] -eq '100' -and $dp -gt 0) { [single]$w = $im.Width / $dp * 100; [single]$h = $im.Height / $dp * 100 }
+      else { [double]$rt = [Math]::Min($vb.Width / $im.Width, $vb.Height / $im.Height); [single]$w = $im.Width * $rt; [single]$h = $im.Height * $rt }
+      $e.Graphics.DrawImage($im, [single]($vb.X + ($vb.Width - $w) / 2), [single]($vb.Y + ($vb.Height - $h) / 2), $w, $h)
+      $src.St.i++; $e.HasMorePages = $src.St.i -lt $src.St.imgs.Count; return
+    }
     if ($S.orient -eq 'L') { $im = $im.Clone(); $im.RotateFlip([Drawing.RotateFlipType]::Rotate90FlipNone) }   # แนวนอน: หมุนแผ่นบิลให้พอดีกระดาษ
     # ย่อขนาด % = ย่อทั้งแผ่นบิลเข้าหากึ่งกลางกระดาษ (เช่น 99.5 = เหลือ 99.5% ของขนาดเดิม)
     [single]$k = [double]$S.pct / 100
@@ -309,6 +329,41 @@ function New-Doc($imgs, [string]$name, [string]$prn) {
     $src.St.i++; $e.HasMorePages = $src.St.i -lt $src.St.imgs.Count
   })
   return $doc
+}
+# ประเภทกระดาษ (ธรรมดา/ภาพมัน ฯลฯ): ตั้งผ่าน PrintTicket ของ Windows แล้วแปลงเป็นค่าไดรเวอร์ (DEVMODE)
+function Set-Media($doc, [string]$prn, [string]$mt) {
+  Add-Type -AssemblyName System.Printing, ReachFramework
+  $cv = New-Object System.Printing.Interop.PrintTicketConverter($prn, 1)
+  try {
+    $pt = New-Object System.Printing.PrintTicket; $pt.PageMediaType = [System.Printing.PageMediaType]$mt
+    $dm = $cv.ConvertPrintTicketToDevMode($pt, [System.Printing.Interop.BaseDevModeType]::UserDefault)
+    $hg = [Runtime.InteropServices.Marshal]::AllocHGlobal($dm.Length); [Runtime.InteropServices.Marshal]::Copy($dm, 0, $hg, $dm.Length)
+    try { $doc.PrinterSettings.SetHdevmode($hg); $doc.DefaultPageSettings.SetHdevmode($hg) } finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($hg) }
+  } finally { $cv.Dispose() }
+}
+# รายชื่อเครื่องปริ้นที่ติ๊ก + กระดาษ/ประเภทกระดาษ/สีที่ไดรเวอร์รองรับ → ส่งให้แอปแสดงในเมนูปริ้นไฟล์ (อ่านใหม่ทุก 10 นาที หรือเมื่อเปลี่ยนเครื่อง)
+$script:caps = @(); $script:capsKey = ''; $script:capsAt = 0; $script:capsSent = 0
+function Get-Caps {
+  $key = (@(Prn-List) -join '|'); if ($key -eq $script:capsKey -and [Math]::Abs([Environment]::TickCount - $script:capsAt) -lt 600000) { return }
+  $qs = @{}; try { Add-Type -AssemblyName System.Printing, ReachFramework -ErrorAction Stop; $lps = New-Object System.Printing.LocalPrintServer; foreach ($q in $lps.GetPrintQueues(@([System.Printing.EnumeratedPrintQueueTypes]::Local, [System.Printing.EnumeratedPrintQueueTypes]::Connections))) { $qs[[string]$q.FullName] = $q } } catch {}
+  $out = @()
+  foreach ($pn in @(Prn-List)) {
+    $ps = New-Object Drawing.Printing.PrinterSettings; $ps.PrinterName = $pn; if (-not $ps.IsValid) { continue }
+    $zz = [string[]]@($ps.PaperSizes | ForEach-Object { [string]$_.PaperName } | Select-Object -Unique | Select-Object -First 40)
+    $mm = [string[]]@(); $q = $qs[$pn]; if ($q) { try { $mm = [string[]]@($q.GetPrintCapabilities().PageMediaTypeCapability | ForEach-Object { [string]$_ } | Where-Object { @('None', 'Unknown', 'AutoSelect') -notcontains $_ }) } catch {} }
+    $out += @{ p = $pn; z = $zz; m = $mm; c = [bool]$ps.SupportsColor }
+  }
+  $script:caps = $out; $script:capsKey = $key; $script:capsAt = [Environment]::TickCount; $script:capsSent = 0
+}
+function Po($x) { if (-not $x) { return $null }; if ($x -is [string]) { try { return $JSON.DeserializeObject($x) } catch { return $null } }; return $x }   # ค่าปริ้นของงาน (JSON จากแอป)
+function Print-File($c) {   # งานจากเมนูปริ้นไฟล์: เครื่องที่เลือกในแอป (ไม่มีในคอมนี้ = เครื่องลำดับ 1) · จำนวนชุดเรียงชุด
+  $o = $c.po; $all = @([Drawing.Printing.PrinterSettings]::InstalledPrinters | ForEach-Object { [string]$_ })
+  $pn = [string]$o['prn']; if (-not $pn -or $all -notcontains $pn) { $pn = [string]@(Prn-List)[0] }
+  [int]$n = 1; try { $n = [Math]::Max(1, [Math]::Min(20, [int]$o['n'])) } catch {}
+  $ims = @(); for ($k = 0; $k -lt $n; $k++) { $ims += @($c.imgs) }
+  $big.Text = "🖨 กำลังปริ้นไฟล์ $($c.bno) ($($c.imgs.Count) หน้า$(if ($n -gt 1) { " × $n ชุด" }))"; [Windows.Forms.Application]::DoEvents()
+  $doc = New-Doc $ims ("JMBill " + $c.bno) $pn $o; $doc.PrintController = New-Object Drawing.Printing.StandardPrintController; try { $doc.Print() } finally { $doc.Dispose() }
+  Refresh-Prn; return "$(Short-Prn $pn)$(if ($n -gt 1) { " ×$n ชุด" })"
 }
 $script:rr = 0
 function Short-Prn([string]$n) { return (($n -replace '^\\\\[^\\]+\\', '') -replace '^(Brother|Canon|EPSON|Epson|HP)\s+', '') }
@@ -351,7 +406,7 @@ function Show-Inline([string]$msg) {
   try {
     $old = $pv.Document; $c = Sel-Cache
     if ($msg) { $pvl.Text = $msg; $pv.Document = $null }
-    elseif ($c -and $c.imgs.Count) { $pvl.Text = "ตัวอย่าง: $($c.bno) ($($c.imgs.Count) แผ่น)"; $pv.Columns = [Math]::Min(3, $c.imgs.Count); $pv.Document = New-Doc $c.imgs ("JMBill " + $c.bno) }
+    elseif ($c -and $c.imgs.Count) { $pvl.Text = "ตัวอย่าง: $($c.bno) ($($c.imgs.Count) แผ่น)"; $pv.Columns = [Math]::Min(3, $c.imgs.Count); $pv.Document = New-Doc $c.imgs ("JMBill " + $c.bno) $(if ($c.po) { [string]$c.po['prn'] } else { '' }) $c.po }
     elseif ($c) { $pvl.Text = "ตัวอย่าง: $($c.bno) · ไม่มีรูปแล้ว (เก็บไว้ 3 วัน)"; $pv.Document = $null }
     else { $pvl.Text = 'ตัวอย่าง: แผ่นทดสอบ'; $pv.Columns = 1; $pv.Document = New-Doc @(Test-Page) 'JMBill ทดสอบ' }
     $pv.StartPage = 0; $pv.InvalidatePreview()
@@ -367,6 +422,7 @@ $script:busy = $false; $script:printed = 0; $script:hist = @{}; $script:tms = @{
 function Set-Idle { if (-not $script:busy) { $big.Text = if ($chA.Checked) { '✓ พร้อม · รองานจากมือถือ' } else { '⏸ หยุดปริ้นอัตโนมัติอยู่' }; $big.BackColor = if ($chA.Checked) { [Drawing.Color]::FromArgb(240, 253, 244) } else { [Drawing.Color]::FromArgb(254, 243, 199) } } }
 function Ms([object]$v) { if (-not $v) { return 0 }; if ($v -is [double] -or $v -is [int] -or $v -is [long] -or $v -is [decimal]) { return [double]$v }; try { return ([DateTimeOffset][DateTime]::Parse([string]$v)).ToUnixTimeMilliseconds() } catch { return 0 } }
 function Sec([double]$a, [double]$b) { if ($a -le 0 -or $b -le 0) { return '' }; return ('+{0:0.0} วิ' -f (($b - $a) / 1000)) }
+function Po-Text($o) { if (-not $o) { return '' }; return (@([string]$o['z'], [string]$o['mt'], [string]$o['ql'], $(if ($o['c']) { 'สี' } else { 'ขาวดำ' }), "$([int]$o['n']) ชุด") | Where-Object { $_ }) -join ' · ' }
 function Set-Row($j, [string]$st, [double]$pick, [double]$pat) {
   if ($null -eq $j) { return }
   $id = [string]$j['id']; $script:jobs[$id] = $j; $t0 = Ms $j['t0']; if (-not $t0) { $t0 = Ms $j['at'] }
@@ -374,6 +430,7 @@ function Set-Row($j, [string]$st, [double]$pick, [double]$pat) {
     $t = if ($t0) { [DateTimeOffset]::FromUnixTimeMilliseconds([long]$t0).LocalDateTime.ToString('HH:mm:ss') } else { '' }
     $it = New-Object Windows.Forms.ListViewItem($t); $it.Tag = $id
     foreach ($v in @([string]$j['bno'], [string]$j['names'], [string]$j['by'], '', '', '', '', '', $(if ($j['via']) { [string]$j['via'] } else { 'เซิร์ฟเวอร์' }))) { [void]$it.SubItems.Add([string]$v) }
+    if ($j['po']) { $it.BackColor = [Drawing.Color]::FromArgb(239, 246, 255); $it.ToolTipText = 'งานปริ้นไฟล์จาก ' + [string]$j['by'] + ' · ' + (Po-Text (Po $j['po'])) }
     if ([string]$j['bno'] -eq 'ทดลองปริ้น') { $it.BackColor = [Drawing.Color]::FromArgb(255, 247, 237); $it.ToolTipText = 'คำสั่งทดลองปริ้น จาก ' + [string]$j['by'] + ' · ' + [string]$j['names'] }
     $script:tms[$id] = [double]$t0; $at = 0; while ($at -lt $lv.Items.Count -and [double]$script:tms[[string]$lv.Items[$at].Tag] -gt [double]$t0) { $at++ }   # ล่าสุดอยู่บน (ประวัติจากเซิร์ฟเวอร์มาจากใหม่ไปเก่า)
     [void]$lv.Items.Insert($at, $it); $script:hist[$id] = $it
@@ -390,7 +447,7 @@ $lv.add_SelectedIndexChanged({
   $btX.Enabled = $has -and ($lv.SelectedItems[0].SubItems[7].Text -in @('รอ', 'กำลังปริ้น', 'รอกดปริ้น'))
   if (-not $has) { Show-Inline; return }
   $id = [string]$lv.SelectedItems[0].Tag
-  if (-not $script:cache.ContainsKey($id)) { $loc = @(Load-Local $id); if ($loc.Count) { $j0 = $script:jobs[$id]; if ($null -eq $j0) { $j0 = @{ id = $id; bno = [string]$lv.SelectedItems[0].SubItems[1].Text } }; $script:cache[$id] = @{ id = $id; bno = [string]$j0['bno']; imgs = $loc; j = $j0 } } }
+  if (-not $script:cache.ContainsKey($id)) { $loc = @(Load-Local $id); if ($loc.Count) { $j0 = $script:jobs[$id]; if ($null -eq $j0) { $j0 = @{ id = $id; bno = [string]$lv.SelectedItems[0].SubItems[1].Text } }; $script:cache[$id] = @{ id = $id; bno = [string]$j0['bno']; imgs = $loc; j = $j0; po = (Load-Po $id) } } }
   if ($script:cache.ContainsKey($id)) { $btR.Enabled = [bool]$script:cache[$id].imgs.Count; Show-Inline; return }
   Show-Inline 'กำลังโหลดรูปบิล…'
   $script:want = $id
@@ -409,7 +466,7 @@ function Do-Print($c) {   # ปริ้นงานจากที่เก็�
   if ($null -eq $c) { return $false }; if ($null -eq $c.j) { $c.j = @{ id = $c.id; bno = $c.bno } }; if ($null -eq $c.imgs) { $c.imgs = @() }
   $big.Text = "🖨 กำลังปริ้น $($c.bno) ($($c.imgs.Count) แผ่น)"; $big.BackColor = [Drawing.Color]::FromArgb(255, 237, 213); [Windows.Forms.Application]::DoEvents()
   $ok = $true; $why = ''; $c.j['err'] = ''
-  try { if (-not $c.imgs.Count) { throw 'ไม่มีรูปแผ่นบิล' }; $c.j['prn'] = Print-Images $c.imgs ("JMBill " + $c.bno) } catch { $ok = $false; $why = $_.Exception.Message }
+  try { if (-not $c.imgs.Count) { throw 'ไม่มีรูปแผ่นบิล' }; $c.j['prn'] = $(if ($c.po) { Print-File $c } else { Print-Images $c.imgs ("JMBill " + $c.bno) }) } catch { $ok = $false; $why = $_.Exception.Message }
   $pat = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
   $c.j['sn'] = $S.name
   if (-not $c.re -and -not $c.lan) { try { [void](Call-ApiSync 'printDone' @{ id = $c.id; ok = $ok; err = $why; sid = $S.sid }) } catch {} }
@@ -460,7 +517,8 @@ function Run-Reprint {
   $now = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); $nid = "$id-r$now"
   $pnm = [string](@($ix | ForEach-Object { if ($_ -lt $nm0.Count -and $nm0[$_]) { $nm0[$_] } else { "แผ่น $($_ + 1)" } }) -join ', ')
   $j = @{ id = $nid; bno = $c0.bno; names = $pnm; by = 'เครื่องปริ้นกลาง'; t0 = $now; via = 'ปริ้นซ้ำ' }
-  $c = @{ id = $nid; bno = $c0.bno; imgs = @($ix | ForEach-Object { $c0.imgs[$_] }); j = $j; re = $true }; $script:cache[$nid] = $c
+  if ($c0.po) { $j.po = $c0.po }
+  $c = @{ id = $nid; bno = $c0.bno; imgs = @($ix | ForEach-Object { $c0.imgs[$_] }); j = $j; re = $true; po = $c0.po }; $script:cache[$nid] = $c
   $script:busy = $true
   try { Set-Row $c.j 'กำลังปริ้น' 0 0
     if (Do-Print $c) { $tray.ShowBalloonTip(2500, 'JMBill', "ปริ้นซ้ำ $($c.bno) แล้ว", 'Info') }
@@ -550,7 +608,7 @@ function Lan-Handle($cl) {
   $key = $(if ($o) { [string]$o['k'] } else { [string]$q['k'] })
   if (-not $key -or $key -cne [string]$S.lk) { Lan-Reply $ns 403 @{ ok = $false; error = 'รหัสเครื่องไม่ถูก' }; return }
   switch ($path) {
-    '/ping' { Lan-Reply $ns 200 @{ ok = $true; n = [string]$S.name; v = $VER; auto = [bool]$chA.Checked; q = [int]$script:lq.Count } }
+    '/ping' { Lan-Reply $ns 200 @{ ok = $true; n = [string]$S.name; v = $VER; auto = [bool]$chA.Checked; q = [int]$script:lq.Count; sid = [string]$S.sid } }
     '/stat' { $x = $script:lst[[string]$q['id']]; Lan-Reply $ns 200 @{ ok = $true; st = [string]$(if ($x) { $x.st }); err = [string]$(if ($x) { $x.err }); sn = [string]$S.name } }
     '/print' {
       $id = [string]$o['id']; if (-not $id) { Lan-Reply $ns 400 @{ ok = $false; error = 'ไม่มีรหัสงาน' }; return }
@@ -558,10 +616,12 @@ function Lan-Handle($cl) {
       if (-not $chA.Checked) { Lan-Reply $ns 200 @{ ok = $false; error = 'เครื่องกลางหยุดปริ้นอัตโนมัติอยู่' }; return }
       $urls = @($o['imgs']); $ims = @(); foreach ($u in $urls) { if ($u) { try { $ims += To-Image ([string]$u) } catch {} } }
       if (-not $ims.Count) { Lan-Reply $ns 400 @{ ok = $false; error = 'ไม่มีรูปแผ่นบิล' }; return }
+      if (Po $o['po']) { $wp = [string](Po $o['po'])['prn']; if ($wp -and @([Drawing.Printing.PrinterSettings]::InstalledPrinters | ForEach-Object { [string]$_ }) -notcontains $wp) { Lan-Reply $ns 200 @{ ok = $false; error = "คอมนี้ไม่มีเครื่องปริ้น $wp" }; return } }
       $script:doneIds[$id] = 1; $script:lst[$id] = @{ st = 'รอ'; err = '' }
       $now = [DateTimeOffset]::Now.ToUnixTimeMilliseconds(); $t0 = 0; try { $t0 = [double]$o['t0'] } catch {}
-      $j = @{ id = $id; bno = [string]$o['bno']; names = [string]$o['names']; by = [string]$o['by']; via = 'ไวไฟ'; t0 = $(if ($t0) { $t0 } else { $now }) }
-      $c = @{ id = $id; bno = $j.bno; imgs = $ims; j = $j; lan = $true; pick = $now }; $script:cache[$id] = $c; Save-Local $id $j.bno $urls
+      $po = Po $o['po']
+      $j = @{ id = $id; bno = [string]$o['bno']; names = [string]$o['names']; by = [string]$o['by']; via = 'ไวไฟ'; t0 = $(if ($t0) { $t0 } else { $now }); po = $po }
+      $c = @{ id = $id; bno = $j.bno; imgs = $ims; j = $j; lan = $true; pick = $now; po = $po }; $script:cache[$id] = $c; Save-Local $id $j.bno $urls $po
       $script:lq.Enqueue($c); PLog "รับงานไวไฟ $id $($j.bno) $($ims.Count) แผ่น"
       Lan-Reply $ns 200 @{ ok = $true }
     }
@@ -629,7 +689,9 @@ function Poll {
   }
   if ($script:busy) { return }
   $script:busy = $true; $script:polling = $true; $script:pollT = [Environment]::TickCount
-  Call-Api 'printPoll' @{ take = $chA.Checked; sid = $S.sid; name = $S.name; pri = $S.pri; lan = $(if ($script:lsn) { (Lan-IPs) -join ',' } else { '' }); port = $LAN_PORT; lk = $(if ($script:lsn) { [string]$S.lk } else { '' }) } {
+  $pb = @{ take = $chA.Checked; sid = $S.sid; name = $S.name; pri = $S.pri; lan = $(if ($script:lsn) { (Lan-IPs) -join ',' } else { '' }); port = $LAN_PORT; lk = $(if ($script:lsn) { [string]$S.lk } else { '' }) }
+  try { Get-Caps; if (-not $script:capsSent -or [Math]::Abs([Environment]::TickCount - $script:capsSent) -gt 60000) { $pb.caps = [object[]]@($script:caps); $script:capsSent = [Environment]::TickCount } } catch { PLog "อ่านค่าเครื่องปริ้นไม่ได้: $($_.Exception.Message)" }   # ส่งรายชื่อเครื่องปริ้น+กระดาษทุก 1 นาที
+  Call-Api 'printPoll' $pb {
     param($r, $err)
     $script:polling = $false
     if ($err) {
@@ -646,8 +708,8 @@ function Poll {
     $jobs = @(@($r['jobs']) | Where-Object { $_ })
     foreach ($j in $jobs) {   # รับงานแล้ว (ชีทเปลี่ยนเป็น กำลังปริ้น) → เก็บรูปไว้ในเครื่องเผื่อปริ้นซ้ำ
       $ims = @(); foreach ($u in @($j['imgs'])) { try { $ims += To-Image $u } catch {} }
-      $script:cache[[string]$j['id']] = @{ id = [string]$j['id']; bno = [string]$j['bno']; imgs = $ims; j = $j }
-      Save-Local ([string]$j['id']) ([string]$j['bno']) $j['imgs']
+      $po = Po $j['po']; $script:cache[[string]$j['id']] = @{ id = [string]$j['id']; bno = [string]$j['bno']; imgs = $ims; j = $j; po = $po }
+      Save-Local ([string]$j['id']) ([string]$j['bno']) $j['imgs'] $po
       Set-Row $j 'กำลังปริ้น' $now 0
     }
     if (-not $chA.Checked) { foreach ($j in $jobs) { Set-Row $j 'รอกดปริ้น' 0 0 }; $script:busy = $false; Set-Idle; return }

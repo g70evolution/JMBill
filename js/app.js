@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.105';
-  const NEED_SCRIPT = 'v0.1.101';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.106';
+  const NEED_SCRIPT = 'v0.1.106';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -854,17 +854,17 @@
     try { const r = await fetch(url, Object.assign({ signal: ac.signal, cache: 'no-store', targetAddressSpace: 'local' }, opt || {})); return await r.json(); } finally { clearTimeout(tm); }
   }
   let lanWhy = '';
-  async function lanSend(b, imgs, names, t0, lid, B, force) {
+  async function lanSend(b, imgs, names, t0, lid, B, force, po) {
     lanWhy = IOS ? 'iPhone ส่งไวไฟไม่ได้เมื่อเปิดแอปจากเว็บปกติ · ให้เปิดแอปที่ http://IP-เครื่องกลาง:8787 แทน' : 'ปิดส่งตรงไวไฟไว้'; if (IOS || (!force && !lanOn())) return null;
     if (force || !stLast || Date.now() - (stLast.at || 0) > 45000) await stCheck(true);
-    const sts = ((stLast && stLast.st) || []).filter(x => !x.off && x.lan && x.lk && x.port);
+    const sts = ((stLast && stLast.st) || []).filter(x => !x.off && x.lan && x.lk && x.port && (!po || !po.sid || !x.sid || x.sid === po.sid));   // ปริ้นไฟล์: ส่งตรงไปคอมที่มีเครื่องปริ้นที่เลือก
     lanWhy = sts.length ? '' : 'เครื่องกลางไม่ได้เปิดรับงานไวไฟ (ต้องเป็นโปรแกรม v3.0 ขึ้นไป + Code.gs v0.1.90)';
     for (const st of sts) for (const ip of String(st.lan).split(',').filter(Boolean)) {
       const base = 'http://' + ip + ':' + st.port, k = encodeURIComponent(st.lk);
       let p; try { p = await lanFetch(base + '/ping?k=' + k, null, 1500); } catch (e) { lanWhy = 'ต่อ ' + ip + ':' + st.port + ' ไม่ได้ (คนละวงไวไฟ / Firewall / ยังไม่กดอนุญาตใน Chrome)'; continue; }
       if (!p || !p.ok || !p.auto) { lanWhy = (p && p.error) || 'เครื่องกลางหยุดปริ้นอัตโนมัติอยู่'; continue; }
       B.spin('กำลังส่งตรงทางไวไฟ ' + b.no);
-      try { const r = await lanFetch(base + '/print', { method: 'POST', body: JSON.stringify({ k: st.lk, id: lid, bno: b.no, by: S.user || '', names: names.join(', '), t0, imgs }) }, 20000); if (r && r.ok) return { base, k, sn: p.n || st.n }; lanWhy = (r && r.error) || 'เครื่องกลางไม่รับงาน'; }
+      try { const r = await lanFetch(base + '/print', { method: 'POST', body: JSON.stringify({ k: st.lk, id: lid, bno: b.no, by: S.user || '', names: names.join(', '), t0, imgs, po }) }, po ? 60000 : 20000); if (r && r.ok) return { base, k, sn: p.n || st.n }; lanWhy = (r && r.error) || 'เครื่องกลางไม่รับงาน'; }
       catch (e) { return null; }   // ส่งไปแล้วแต่ไม่รู้ผล → ส่งผ่านเซิร์ฟเวอร์ต่อ (เครื่องกลางเช็ครหัสงานเดียวกัน ไม่ปริ้นซ้ำ)
     }
     return null;
@@ -887,14 +887,15 @@
     B.spin('กำลังส่งปริ้น ' + b.no);
     const imgsOf = via => (opt.draw ? opt.draw(via) : canvases).map(c => c.toDataURL('image/jpeg', 0.85)), lid = 'L' + t0.toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6);
     if (mode !== 'srv' && !IOS && (mode === 'lan' || lanOn())) {
-      const L = await lanSend(b, imgsOf('ไวไฟ (ส่งตรง)'), names, t0, lid, B, mode === 'lan').catch(e => { lanWhy = e.message; return null; });
+      const L = await lanSend(b, imgsOf('ไวไฟ (ส่งตรง)'), names, t0, lid, B, mode === 'lan', opt.po).catch(e => { lanWhy = e.message; return null; });
       if (L) return lanWatch(b, L, lid, t0, B);
       if (mode === 'lan') return B.bad('ส่งทางไวไฟไม่ได้', lanWhy || 'ไม่พบเครื่องกลางในวงไวไฟ');
     } else if (mode === 'lan') { return B.bad('ส่งทางไวไฟไม่ได้', IOS ? 'iPhone ส่งไวไฟไม่ได้เมื่อเปิดแอปจากเว็บปกติ · ให้เปิดแอปที่ http://IP-เครื่องกลาง:8787 แทน' : 'ปิดส่งตรงไวไฟไว้');
     }
     B.spin('กำลังส่งปริ้นผ่านเซิร์ฟเวอร์ ' + b.no);
     const imgs = imgsOf('เซิร์ฟเวอร์');
-    let r; try { r = await API.call('printQ', { bno: b.no, by: S.user || '', names: names.join(', '), t0, lid, imgs }); }
+    if (opt.po && imgs.length > 20) return B.bad('ส่งผ่านเซิร์ฟเวอร์ได้ไม่เกิน 20 หน้า', 'ไฟล์นี้ ' + imgs.length + ' หน้า ส่งผ่านเซิร์ฟเวอร์ได้ครั้งละไม่เกิน 20 หน้า · เลือกหน้าน้อยลง หรือส่งทางไวไฟ' + (lanWhy ? ' (ไวไฟ: ' + lanWhy + ')' : ''));
+    let r; try { r = await API.call('printQ', { bno: b.no, by: S.user || '', names: names.join(', '), t0, lid, imgs, po: opt.po }); }
     catch (e) { B.bad('ส่งปริ้นไม่สำเร็จ', 'ส่งปริ้นไม่สำเร็จ: ' + e.message + ' · ลองกดปริ้นซ้ำ หรือเอาติ๊ก "ส่งไปเครื่องปริ้นกลาง" ออกเพื่อปริ้นจากเครื่องนี้'); return; }
     const cancel = async why => { let st = ''; try { st = await API.call('printCancel', { id: r.id, why }); } catch (e) {} if (st && st !== 'ยกเลิก') return false; B.bad('ไม่พบเครื่องปริ้นกลาง · ยกเลิกแล้ว', 'ยกเลิกงานปริ้น ' + b.no + ' แล้ว: ' + why + ' · ตรวจว่าเปิดโปรแกรมเครื่องปริ้นกลางที่คอมไว้ แล้วกดปริ้นซ้ำ หรือเอาติ๊ก "ส่งไปเครื่องปริ้นกลาง" ออกเพื่อปริ้นจากเครื่องนี้'); return true; };
     if (r.seen < 0 || r.seen > 30) { if (await cancel('เครื่องกลางไม่ได้ออนไลน์' + (r.seen > 0 ? ' (ล่าสุด ' + Math.round(r.seen / 60) + ' นาทีก่อน)' : ''))) return; }
@@ -939,11 +940,12 @@
     return c;
   }
   async function testPrint() {
-    const o = ov('<h3>🖨 ทดลองปริ้น <button class="x" data-close>✕</button></h3><div id="tpst" class="hint">กำลังเช็กเครื่องปริ้นกลาง…</div>' +
+    const o = ov('<h3>🖨 เครื่องปริ้นกลาง <button class="x" data-close>✕</button></h3><div class="tabs2"><button class="on" data-t2="t">ทดลองปริ้น</button><button data-t2="f">📄 ปริ้นไฟล์</button></div><div id="tpT"><div id="tpst" class="hint">กำลังเช็กเครื่องปริ้นกลาง…</div>' +
       '<div class="hint" style="margin:8px 0">เครื่องนี้: ' + esc(devName()) + ' · ส่งแผ่นทดสอบกรอบส้มไปเครื่องปริ้นกลาง ในแผ่นจะบอกวันเวลา ผู้สั่ง และทางที่ส่ง</div>' +
       '<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn p" data-m="auto">ทดลองปริ้น (ไวไฟก่อน)</button>' + (IOS ? '' : '<button class="btn" data-m="lan">📶 เฉพาะไวไฟ</button>') + '<button class="btn" data-m="srv">☁ เฉพาะเซิร์ฟเวอร์</button></div>' +
-      '<div id="tpres" class="hint" style="margin-top:10px"></div>');
+      '<div id="tpres" class="hint" style="margin-top:10px"></div></div><div id="tpF" hidden></div>');
     const st = o.querySelector('#tpst'), res = o.querySelector('#tpres');
+    o.querySelectorAll('[data-t2]').forEach(b => b.onclick = () => { o.querySelectorAll('[data-t2]').forEach(x => x.classList.toggle('on', x === b)); o.querySelector('#tpT').hidden = b.dataset.t2 !== 't'; o.querySelector('#tpF').hidden = b.dataset.t2 !== 'f'; if (b.dataset.t2 === 'f' && !o._pf) { o._pf = 1; printFile(o.querySelector('#tpF')); } });
     await stCheck(true); const r = stLast || { st: [] }, sv = showVer.sv, svOld = !window.API.DEMO && vnum(sv) < vnum('v0.1.90');
     st.innerHTML = (svOld ? '<b style="color:#dc2626">⚠ Code.gs ยังเป็น ' + esc(sv || 'รุ่นเก่า') + ' ต้องอัปเดตเป็น v0.1.90 ขึ้นไป ถึงจะส่งไวไฟได้</b><br>' : '') + (r.on ? 'เครื่องปริ้นกลางออนไลน์: ' + r.st.map(x => esc(x.p + '. ' + x.n) + (x.off ? ' (หยุดอยู่)' : x.b ? ' (กำลังปริ้น)' : '') + (x.lan ? ' · 📶 รับไวไฟที่ ' + esc(String(x.lan).split(',').map(ip => ip + ':' + x.port).join(', ')) : ' · ไม่ได้เปิดรับไวไฟ')).join('<br>') : 'เครื่องปริ้นกลางไม่ได้เปิด' + (r.seen > 0 ? ' (ออนไลน์ล่าสุด ' + (r.seen < 3600 ? Math.round(r.seen / 60) + ' นาที' : Math.round(r.seen / 3600) + ' ชม.') + 'ก่อน)' : ''));
     if (IOS) { const s0 = (r.st || []).find(x => x.lan && x.port); st.innerHTML += '<div style="margin-top:8px;padding:8px;background:#fff7ed;border-radius:8px">📶 iPhone ปริ้นทางไวไฟได้ ต้องเปิดแอปผ่านเครื่องปริ้นกลาง (ต่อไวไฟร้าน)' + (s0 ? ': <a href="http://' + esc(String(s0.lan).split(',')[0]) + ':' + s0.port + '/" target="_blank">http://' + esc(String(s0.lan).split(',')[0]) + ':' + s0.port + '</a> แล้วกด แชร์ → เพิ่มไปยังหน้าจอโฮม · ล็อกอินใหม่ 1 ครั้ง' : ' (เครื่องกลางยังไม่เปิดรับไวไฟ)') + '</div>'; }
@@ -951,6 +953,86 @@
       const m = bt.dataset.m; res.style.color = ''; res.textContent = 'กำลังส่ง…';
       stationSend({ no: 'ทดลองปริ้น' }, null, ['ทดลอง · ' + devName()], { mode: m, draw: via => [testPage(via)], on: (t, k) => { res.textContent = t; res.style.color = k > 0 ? '#16a34a' : k < 0 ? '#dc2626' : ''; } });
     });
+  }
+  // ---------- ปริ้นไฟล์ (PDF / JPG / PNG) ไปเครื่องปริ้นกลาง ด้วยค่าปริ้นที่เลือกในแอป ----------
+  const MEDIA_TH = { Plain: 'กระดาษธรรมดา', Photographic: 'กระดาษภาพ', PhotographicGlossy: 'ภาพมัน', PhotographicHighGloss: 'ภาพมันพิเศษ', PhotographicSemiGloss: 'ภาพกึ่งมัน', PhotographicSatin: 'ภาพซาติน', PhotographicMatte: 'ภาพด้าน', PhotographicFilm: 'ฟิล์มภาพ', CardStock: 'กระดาษการ์ด', Bond: 'กระดาษปอนด์', Label: 'สติกเกอร์/ฉลาก', EnvelopePlain: 'ซองจดหมาย', EnvelopeWindow: 'ซองมีช่อง', Transparency: 'แผ่นใส', Stationery: 'กระดาษหัวจดหมาย', Archival: 'กระดาษเก็บถาวร', HighResolution: 'กระดาษความละเอียดสูง', TShirtTransfer: 'กระดาษรีดเสื้อ', Fabric: 'ผ้า', Continuous: 'กระดาษต่อเนื่อง', BackPrintFilm: 'ฟิล์มปริ้นหลัง' };
+  const QUAL = [['Draft', 'ร่าง', 100], ['Medium', 'ปกติ', 150], ['High', 'สูง', 200]];
+  function loadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return loadPdfJs.p = loadPdfJs.p || new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'lib/pdfjs/pdf.min.js'; sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdfjs/pdf.worker.min.js'; ok(window.pdfjsLib); }; sc.onerror = () => { loadPdfJs.p = null; no(new Error('โหลดตัวอ่าน PDF ไม่สำเร็จ')); }; document.head.appendChild(sc); });
+  }
+  async function printFile(box) {
+    const P = { pages: [], sel: [], name: '', kind: '', pdf: null, q: 'Medium', c: true, or: 'auto', fit: 'fit', n: 1, z: '', m: '', key: '' };
+    let prns = [];
+    box.innerHTML = '<label class="pfbox"><input type="file" id="pffile" accept="application/pdf,image/jpeg,image/png" hidden><span class="pfi">📄</span><span id="pfname"><b>เลือกไฟล์ PDF หรือรูป (JPG/PNG)</b><br><span class="hint">แตะเพื่อเลือกไฟล์จากเครื่อง</span></span><span class="pfch">เลือกไฟล์</span></label>' +
+      '<div id="pfpg"></div><div id="pfopt" class="hint" style="margin-top:8px">กำลังดูเครื่องปริ้นที่เปิดอยู่…</div><div id="pfres" class="hint" style="margin-top:8px"></div>';
+    const $b = q => box.querySelector(q), res = $b('#pfres');
+    const chips = (k, list, cur) => '<div class="chips">' + list.map(x => '<button type="button" class="chip sm' + (String(cur) === String(x[0]) ? ' on' : '') + '" data-pk="' + k + '" data-pv="' + esc(x[0]) + '">' + esc(x[1]) + '</button>').join('') + '</div>';
+    const cur = () => prns.find(x => x.key === P.key) || prns[0];
+    function drawOpts() {
+      const el = $b('#pfopt'); if (!prns.length) { el.innerHTML = '⚠ ไม่พบเครื่องปริ้นกลางที่ส่งรายชื่อเครื่องปริ้นมา (ต้องเปิดโปรแกรมเครื่องปริ้นกลาง v3.12 ขึ้นไป + Code.gs v0.1.106)'; return; }
+      const p = cur(); P.key = p.key; if (p.z.indexOf(P.z) < 0) P.z = (p.z.find(z => /^A4\b/i.test(z)) || p.z[0] || ''); if (p.m.indexOf(P.m) < 0) P.m = p.m.indexOf('Plain') >= 0 ? 'Plain' : (p.m[0] || ''); if (!p.c) P.c = false;
+      const n = P.sel.length;
+      el.className = ''; el.innerHTML =
+        '<div class="f"><label>เครื่องปริ้น</label><select id="pfprn">' + prns.map(x => '<option value="' + esc(x.key) + '"' + (x.key === P.key ? ' selected' : '') + '>' + esc(x.p + ' · ' + x.sn) + '</option>').join('') + '</select></div>' +
+        '<div class="f"><label>ขนาดกระดาษ</label><select id="pfz">' + p.z.map(z => '<option' + (z === P.z ? ' selected' : '') + '>' + esc(z) + '</option>').join('') + '</select></div>' +
+        (p.m.length ? '<div class="f"><label>ประเภทกระดาษ</label>' + chips('m', p.m.map(m => [m, MEDIA_TH[m] || m]), P.m) + '</div>' : '') +
+        '<div class="f"><label>คุณภาพ</label>' + chips('q', QUAL.map(x => [x[0], x[1]]), P.q) + '</div>' +
+        '<div class="grid2"><div class="f"><label>สี</label>' + (p.c ? chips('c', [[1, 'สี'], [0, 'ขาวดำ']], P.c ? 1 : 0) : '<div class="hint">เครื่องนี้ปริ้นขาวดำ</div>') + '</div><div class="f"><label>แนวกระดาษ</label>' + chips('or', [['auto', 'ตามไฟล์'], ['P', 'ตั้ง'], ['L', 'นอน']], P.or) + '</div></div>' +
+        '<div class="grid2"><div class="f"><label>ขนาดบนกระดาษ</label>' + chips('fit', P.kind === 'img' ? [['fit', 'พอดีกระดาษ']] : [['fit', 'พอดีกระดาษ'], ['100', '100%']], P.fit) + '</div><div class="f"><label>จำนวนชุด</label><div class="pfn"><button type="button" class="pm" data-n="-1">−</button><b>' + P.n + '</b><button type="button" class="pm" data-n="1">+</button></div></div></div>' +
+        '<button class="btn p" id="pfgo" style="width:100%;margin-top:6px"' + (n ? '' : ' disabled') + '>🖨 ' + (n ? 'ปริ้น ' + n + ' หน้า' + (P.n > 1 ? ' × ' + P.n + ' ชุด' : '') : 'เลือกไฟล์ก่อน') + '</button>' +
+        '<div class="hint" style="margin-top:6px;color:#9a3412">ตัวเลือกกระดาษ/ประเภท ดึงจากไดรเวอร์ของเครื่องปริ้นที่เลือก · ค่าเหล่านี้ใช้กับงานนี้งานเดียว ไม่เปลี่ยนค่าตั้งของบิล · ส่งผ่านเซิร์ฟเวอร์ได้ไม่เกิน 20 หน้า</div>';
+      $b('#pfprn').onchange = e => { P.key = e.target.value; drawOpts(); };
+      $b('#pfz').onchange = e => { P.z = e.target.value; };
+      el.querySelectorAll('[data-pk]').forEach(c => c.onclick = () => { const k = c.dataset.pk, v = c.dataset.pv; P[k] = k === 'c' ? v === '1' : v; drawOpts(); });
+      el.querySelectorAll('[data-n]').forEach(c => c.onclick = () => { P.n = Math.max(1, Math.min(20, P.n + +c.dataset.n)); drawOpts(); });
+      $b('#pfgo').onclick = go;
+    }
+    function drawPages() {
+      const el = $b('#pfpg'); if (!P.pages.length) { el.innerHTML = ''; return; }
+      el.innerHTML = '<div class="hint" style="margin:8px 0 4px">หน้าที่จะปริ้น (แตะเพื่อติ๊ก/เอาออก) · เลือกแล้ว ' + P.sel.length + '/' + P.pages.length + ' <button type="button" class="btn sm" id="pfall">' + (P.sel.length === P.pages.length ? 'เอาออกทั้งหมด' : 'ติ๊กทั้งหมด') + '</button></div><div class="pfpgs"></div>';
+      const g = el.querySelector('.pfpgs');
+      P.pages.forEach((th, i) => { const d = document.createElement('div'); d.className = 'pfpg' + (P.sel.indexOf(i) >= 0 ? '' : ' off'); d.appendChild(th); const t = document.createElement('i'); t.textContent = P.sel.indexOf(i) >= 0 ? '✓' : (i + 1); d.appendChild(t); d.onclick = () => { const k = P.sel.indexOf(i); if (k >= 0) P.sel.splice(k, 1); else { P.sel.push(i); P.sel.sort((a, b) => a - b); } drawPages(); drawOpts(); }; g.appendChild(d); });
+      el.querySelector('#pfall').onclick = () => { P.sel = P.sel.length === P.pages.length ? [] : P.pages.map((x, i) => i); drawPages(); drawOpts(); };
+    }
+    const thumb = (src, w, h) => { const c = document.createElement('canvas'), k = 120 / Math.max(w, h); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c; };
+    $b('#pffile').onchange = async e => {
+      const f = e.target.files && e.target.files[0]; if (!f) return; res.textContent = ''; P.pages = []; P.sel = []; P.pdf = null; P.img = null; P.name = f.name;
+      $b('#pfname').innerHTML = '<b>' + esc(f.name) + '</b><br><span class="hint">กำลังอ่านไฟล์…</span>';
+      try {
+        if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) {
+          P.kind = 'pdf'; const lib = await loadPdfJs(); P.pdf = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+          const N = P.pdf.numPages;
+          for (let i = 1; i <= Math.min(N, 60); i++) { const pg = await P.pdf.getPage(i), vp = pg.getViewport({ scale: 1 }), k = 120 / Math.max(vp.width, vp.height), v2 = pg.getViewport({ scale: k }), c = document.createElement('canvas'); c.width = Math.ceil(v2.width); c.height = Math.ceil(v2.height); await pg.render({ canvasContext: c.getContext('2d'), viewport: v2 }).promise; P.pages.push(c); }
+          if (N > 60) toast('ไฟล์มี ' + N + ' หน้า แสดงได้ 60 หน้าแรก', 4000);
+        } else {
+          P.kind = 'img'; P.fit = 'fit'; const url = URL.createObjectURL(f); P.img = await new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => no(new Error('เปิดรูปไม่ได้')); im.src = url; });
+          P.pages = [thumb(P.img, P.img.naturalWidth, P.img.naturalHeight)];
+        }
+        P.sel = P.pages.map((x, i) => i);
+        $b('#pfname').innerHTML = '<b>' + esc(f.name) + '</b><br><span class="hint">' + (P.kind === 'pdf' ? P.pdf.numPages + ' หน้า · ' : 'รูป · ') + Math.round(f.size / 1024) + ' KB</span>';
+      } catch (er) { $b('#pfname').innerHTML = '<b>' + esc(f.name) + '</b><br><span style="color:#dc2626">อ่านไฟล์ไม่ได้: ' + esc(er.message) + '</span>'; P.pages = []; P.sel = []; }
+      drawPages(); drawOpts(); e.target.value = '';
+    };
+    async function render(i) {   // แปลงหน้าเป็นรูปตาม dpi ของคุณภาพ (ด้านยาวไม่เกิน 3500 px)
+      const dpi = (QUAL.find(x => x[0] === P.q) || QUAL[1])[2];
+      if (P.kind === 'img') { const im = P.img, k = Math.min(1, 3000 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); return { c, dpi: 0 }; }
+      const pg = await P.pdf.getPage(i + 1), v1 = pg.getViewport({ scale: 1 }); let sc = dpi / 72; if (Math.max(v1.width, v1.height) * sc > 3500) sc = 3500 / Math.max(v1.width, v1.height);
+      const vp = pg.getViewport({ scale: sc }), c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      await pg.render({ canvasContext: g, viewport: vp }).promise; return { c, dpi: sc * 72 };
+    }
+    async function go() {
+      const p = cur(); if (!p || !P.sel.length) return; const bt = $b('#pfgo'); bt.disabled = true; res.style.color = ''; res.textContent = 'กำลังเตรียมหน้า…';
+      try {
+        const cs = []; let dpi = 0; for (const i of P.sel) { res.textContent = 'กำลังเตรียมหน้า ' + (cs.length + 1) + '/' + P.sel.length + '…'; const r = await render(i); cs.push(r.c); dpi = r.dpi; }
+        const ql = (QUAL.find(x => x[0] === P.q) || [])[1], po = { sid: p.sid, prn: p.p, z: P.z, m: P.m, mt: MEDIA_TH[P.m] || P.m, q: P.q, ql, c: !!P.c, or: P.or, fit: P.fit, dpi: Math.round(dpi), n: P.n, file: P.name };
+        const names = P.sel.map(i => 'หน้า ' + (i + 1));
+        stationSend({ no: '📄 ' + P.name.slice(0, 60) }, cs, [names.length > 6 ? P.sel.length + ' หน้า' : names.join(', ')], { mode: 'auto', po, on: (t, k) => { res.textContent = t; res.style.color = k > 0 ? '#16a34a' : k < 0 ? '#dc2626' : ''; if (k) bt.disabled = false; } });
+      } catch (er) { res.style.color = '#dc2626'; res.textContent = 'เตรียมไฟล์ไม่สำเร็จ: ' + er.message; bt.disabled = false; }
+    }
+    try { const r = await API.call('printSt', { caps: 1 }); (r.st || []).filter(x => !x.off).forEach(x => (x.caps || []).forEach(c => prns.push({ key: (x.sid || x.n) + '|' + c.p, sid: x.sid || '', sn: x.n, p: c.p, z: c.z || [], m: c.m || [], c: !!c.c }))); }
+    catch (e) { $b('#pfopt').textContent = 'เช็กเครื่องปริ้นกลางไม่ได้: ' + e.message; return; }
+    drawOpts();
   }
   function qBadge() {
     const el = $('qb'); if (!el) return;
