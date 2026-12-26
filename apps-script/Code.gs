@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.109';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.110';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -963,13 +963,15 @@ function memTab_() {
 function memRow_(t, b, cancel) {
   const M = t.sync.map || {}, v = k => fill_(t, b, M[k]);
   const raw = k => { const m = /^\{([^}|]+)\}$/.exec(s_(M[k])); const f = m && t.fields.find(x => x.label === m[1]); return f ? b.v[f.id] : ''; };
-  const cons = [].concat(raw('ความยินยอม') || []).map(s_), has = re => cons.some(x => re.test(x)), d0 = s_(raw('วันที่')) || s_(b.at).slice(0, 10);
-  return { 'เลขที่ใบ': b.no, 'วันที่ยินยอม': /^\d{4}-\d{2}-\d{2}/.test(d0) ? d0.slice(0, 10) : Utilities.formatDate(new Date(b.at), TZ, 'yyyy-MM-dd'), 'คำสั่ง': cancel ? 'ยกเลิก' : '',
+  const cons = [].concat(raw('ความยินยอม') || []).map(s_), has = re => cons.some(x => re.test(x));
+  return { 'เลขที่ใบ': b.no, 'วันที่ยินยอม': Utilities.formatDate(new Date(b.sat || b.at), TZ, 'yyyy-MM-dd'), 'คำสั่ง': cancel ? 'ยกเลิก' : '',   // วันที่ยินยอม = วันที่กด เซ็นแล้ว
     'ชื่อจริง': v('ชื่อจริง'), 'นามสกุล': v('นามสกุล'), 'ชื่อเล่น': v('ชื่อเล่น'), 'วันเกิด': s_(raw('วันเกิด')), 'เบอร์ 1': v('เบอร์ 1').replace(/\D/g, ''), 'เบอร์ 2': v('เบอร์ 2').replace(/\D/g, ''), 'ไลน์': v('ไลน์'),
-    'หมายเหตุ': 'บิล ' + b.st + (has(/ข่าว|โปร/) ? ' · รับข่าวสาร' : ''), 'ยินยอมเก็บข้อมูล': has(/เก็บข้อมูล|สมาชิก/) ? 'ใช่' : 'ไม่', 'ยินยอมใบหน้า': has(/ใบหน้า/) ? 'ใช่' : 'ไม่', 'ผู้ออกใบ': s_(b.by) };
+    'สถานะใบ': b.st, 'ยินยอมรับข่าวสาร': has(/ข่าว|โปร/) ? 'ใช่' : 'ไม่', 'ยินยอมเก็บข้อมูล': has(/เก็บข้อมูล|สมาชิก/) ? 'ใช่' : 'ไม่', 'ยินยอมใบหน้า': has(/ใบหน้า/) ? 'ใช่' : 'ไม่', 'ผู้ออกใบ': s_(b.by) };
 }
 function syncMember_(t, b) {
-  const cancel = /ยกเลิก|ลบแล้ว/.test(b.st), row = memRow_(t, b, cancel);
+  const cancel = /ยกเลิก|ลบแล้ว/.test(b.st);
+  if (!cancel && !b.done) return 'รอเซ็น · ส่งชีทสมาชิกเมื่อกด เซ็นแล้ว';   // ความยินยอม (รวมใบหน้า) นับเมื่อลูกค้าเซ็นกระดาษแล้วเท่านั้น
+  const row = memRow_(t, b, cancel);
   const h = String(Math.abs(JSON.stringify(row).split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7))).slice(0, 8), tag = '#' + h;
   if (s_(b.ref).indexOf(MEM_OK) === 0 && s_(b.ref).indexOf(tag) > 0) return b.ref;   // ข้อมูลไม่เปลี่ยน ไม่ต่อแถวซ้ำ
   if (cancel && s_(b.ref).indexOf(MEM_OK) !== 0) return 'ยกเลิกก่อนส่งสมาชิก';   // ยังไม่เคยส่ง = ไม่ต้องส่งยกเลิก
@@ -987,7 +989,7 @@ function backfillMembers() {
   let n = 0, bad = 0;
   tplAll_().filter(t => t.sync && t.sync.to === 'member').forEach(t => lock_(() => {
     const sh = ss_().getSheetByName(billTab_(t.code)); if (!sh || sh.getLastRow() < 3) return; const C = cols_(sh), v = sh.getRange(3, 1, sh.getLastRow() - 2, C.ids.length).getValues();
-    v.forEach(r => { if (!s_(r[0])) return; const b = rowToBill_(t, r, C); if (s_(b.ref).indexOf(MEM_OK) === 0 || /ยกเลิก|ลบแล้ว/.test(b.st)) return; trySync_(t, sh, b); if (s_(b.ref).indexOf(MEM_OK) === 0) n++; else bad++; });
+    v.forEach(r => { if (!s_(r[0])) return; const b = rowToBill_(t, r, C); if (s_(b.ref).indexOf(MEM_OK) === 0 || /ยกเลิก|ลบแล้ว/.test(b.st) || !b.done) return; trySync_(t, sh, b); if (s_(b.ref).indexOf(MEM_OK) === 0) n++; else bad++; });
   }));
   Logger.log('ส่งบิลสมาชิกแล้ว ' + n + ' ใบ · ยังไม่สำเร็จ ' + bad + ' ใบ'); return { n: n, bad: bad };
 }
