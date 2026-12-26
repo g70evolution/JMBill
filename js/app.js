@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.101';
+  const VERSION = 'v0.1.102';
   const NEED_SCRIPT = 'v0.1.101';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -319,7 +319,10 @@
         inp.oninput = () => { readField(box, f, st); refreshCalc(root, t, st); };
         if (f.type === 'date') inp.oninput = inp.onchange = inp.onblur = () => { readField(box, f, st); const d = box.querySelector('.dshow'); if (d) d.innerHTML = dShow(inp.value); refreshCalc(root, t, st); };
         if (f.type === 'money' || f.type === 'number') box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const n = Math.max(0, Math.round(((+inp.value.replace(/,/g, '') || 0) + +b.dataset.step) * 100) / 100); inp.value = f.type === 'money' ? R.money(n) : String(n); readField(box, f, st); (st.man = st.man || {})[f.id] = 1; priceSug(root, t, st, list); refreshCalc(root, t, st); });
-        if (f.type === 'money' && f.sug) inp.addEventListener('input', () => { (st.man = st.man || {})[f.id] = inp.value.trim() !== ''; priceSug(root, t, st, list); });
+        if (f.type === 'money' && f.sug) {   // พิมพ์เองแล้ว = ไม่เติมค่าแนะนำทับอีก (ลบจนว่างก็ไม่เด้งกลับ · กดปุ่ม ใช้…แนะนำ ถ้าต้องการ)
+          inp.addEventListener('input', () => { (st.man = st.man || {})[f.id] = 1; priceSug(root, t, st, list); });
+          if (f.sug.k === 'c') inp.addEventListener('focus', () => { if (!(st.man && st.man[f.id]) && inp.value) { inp.value = ''; (st.man = st.man || {})[f.id] = 1; readField(box, f, st); priceSug(root, t, st, list); } });   // กดแก้ทุนที่ระบบเติมให้ = ล้างช่องให้กรอกใหม่
+        }
         else if (f.type === 'money' && list.some(x => x.sug && x.sug.k === 'c')) inp.addEventListener('input', () => { readField(box, f, st); priceSug(root, t, st, list); });   // ราคาจริงเปลี่ยน → ทุน 50% ตาม
         if (f.type === 'money') inp.onblur = () => { if (inp.value.trim() !== '' && !isNaN(+inp.value.replace(/,/g, ''))) inp.value = R.money(inp.value.replace(/,/g, '')); };
         if (f.type === 'phone') inp.onblur = () => { const d = inp.value.replace(/\D/g, ''); if (d.length === 10) inp.value = d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6); readField(box, f, st); };
@@ -1090,6 +1093,8 @@
     const t = tpl(b.tpl), st = t.statuses.find(s => s.name === stName), list = fieldsFor(t, stName);
     const fs = newForm(t, b);
     list.forEach(f => { if (f.copyFrom && (fs.v[f.id] == null || fs.v[f.id] === '')) fs.v[f.id] = b.v[f.copyFrom] || ''; if (f.def && (fs.v[f.id] == null || fs.v[f.id] === '')) fs.v[f.id] = defVal(f); });
+    // บิลซ่อม สถานะคืนเครื่อง (ซ่อมไม่ผ่าน รอคืน / คืนเครื่องแล้ว): ราคาจริง และทุน เริ่มที่ 0 (แก้ได้)
+    if (t.sync && t.sync.to === 'repair' && (window.BILL_REPRES(t)[stName] === 'คืน' || /^คืน/.test(stName))) list.forEach(f => { if (f.type === 'money' && (f.label === 'ราคาจริง' || /ทุน/.test(f.label))) { fs.v[f.id] = '0'; (fs.man = fs.man || {})[f.id] = 1; } });
     const s = sumOf(t, b);
     const o = ov('<h3>' + esc(stName) + ' · ' + esc(b.no) + '<button class="x" data-close>✕</button></h3><div class="kv">' + esc([s.name, s.tel].filter(Boolean).join(' · ')) + '<br>' + esc([s.item, s.sym].filter(Boolean).join(' · ')) + (s.amt ? ' · ' + esc(s.amtL) + ' ' + esc(s.amt) : '') + '</div>' +
       '<form id="sf">' + rowsHtml(t, list, fs) + '<div class="f"><label>หมายเหตุการเปลี่ยนสถานะ</label><input type="text" id="snote"></div></form>' +
