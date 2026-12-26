@@ -161,7 +161,12 @@
     let bnd = { x: el.x, y: el.y, w: el.w || 10, h: el.h || 10 };
     g.save();
     g.globalAlpha = el.t === 'stamp' ? 1 : (el.op == null ? 1 : el.op);
-    if (el.t === 'text') {
+    if (el.t === 'text' && +el.tr && el.h) {   // หมุนข้อความ 90/180/270° (กรอบบนกระดาษคงเดิม · 90/270 = กว้าง↔สูง สลับตอนจัดบรรทัด)
+      const tr = +el.tr, side = tr % 180 !== 0;
+      g.translate(x + w / 2, y + h / 2); g.rotate(tr * Math.PI / 180);
+      const e2 = Object.assign({}, el, { tr: 0, x: -(side ? el.h : el.w || 10) / 2, y: -(side ? el.w || 10 : el.h) / 2, w: side ? el.h : el.w, h: side ? el.w || 10 : el.h });
+      drawEl(g, e2, tpl, bill, imgs, cache, k);
+    } else if (el.t === 'text') {
       const size = (el.size || 9) * PT * k, lh = size * (el.lh || 1.35), pad = el.border || el.bg ? 1 * k : 0;
       g.font = (el.bold ? 'bold ' : '') + size + 'px ' + FONT; g.textBaseline = 'top';
       const lines = fitLines(g, el, tpl, bill, size, w - pad * 2, el.h ? Math.max(1, Math.floor((h - pad * 2) / lh + 0.01)) : 0);
