@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v3.12'
+$VER = 'v3.13'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -25,7 +25,18 @@ $JSON = New-Object System.Web.Script.Serialization.JavaScriptSerializer; $JSON.M
 # ---------- ค่าที่บันทึกไว้ ----------
 $S = @{ tok = ''; api = ''; key = ''; printer = ''; paper = 'A6'; color = $true; quality = 'Draft'; auto = $true }
 if (Test-Path $CFG_FILE) { try { $o = $JSON.DeserializeObject([IO.File]::ReadAllText($CFG_FILE, [Text.Encoding]::UTF8)); foreach ($k in @($o.Keys)) { $S[$k] = $o[$k] } } catch {} }
-function Save-Cfg { [IO.File]::WriteAllText($CFG_FILE, $JSON.Serialize($S), [Text.Encoding]::UTF8) }
+# แปลงค่าให้เป็นชนิด .NET ธรรมดาก่อนแปลงเป็น JSON (ข้อความที่ผ่าน Select-Object ถูกห่อเป็น PSObject → JavaScriptSerializer วนไม่จบ "circular reference" · บั๊ก v3.12)
+function Plain($px) {
+  if ($null -eq $px) { return $null }
+  if ($px.psobject.BaseObject -is [Management.Automation.PSCustomObject]) { $pd = New-Object 'System.Collections.Generic.Dictionary[string,object]'; foreach ($pp in $px.psobject.Properties) { $pd[[string]$pp.Name] = Plain $pp.Value }; return ,$pd }
+  $px = $px.psobject.BaseObject
+  if ($px -is [string] -or $px -is [ValueType]) { return $px }
+  if ($px -is [Collections.IDictionary]) { $pd = New-Object 'System.Collections.Generic.Dictionary[string,object]'; foreach ($pk in @($px.Keys)) { $pd[[string]$pk] = Plain $px[$pk] }; return ,$pd }
+  if ($px -is [Collections.IEnumerable]) { $pa = New-Object 'System.Collections.Generic.List[object]'; foreach ($pi in $px) { $pa.Add((Plain $pi)) }; return ,$pa.ToArray() }
+  return [string]$px
+}
+function ToJson($v) { return $JSON.Serialize((Plain $v)) }
+function Save-Cfg { [IO.File]::WriteAllText($CFG_FILE, (ToJson $S), [Text.Encoding]::UTF8) }
 
 # ลิงก์ Apps Script + รหัสแอป อ่านจาก config.js ของหน้าแอป (เปลี่ยนลิงก์ที่แอปแล้วโปรแกรมตามเอง)
 try {
@@ -49,12 +60,12 @@ function Call-Api([string]$a, [hashtable]$d, [scriptblock]$done) {
     if ($ev.Error) { $err = $ev.Error.Message } else { try { $j = $JSON.DeserializeObject($ev.Result); if ($j['ok']) { $res = $j['r'] } else { $err = [string]$j['error'] } } catch { $err = 'อ่านผลไม่ได้' } }
     & $sender.Done $res $err
   })
-  $script:lastWc = $wc; if ($a -eq 'printPoll') { $script:pwc = $wc }; $wc.UploadStringAsync([Uri]$S.api, 'POST', $JSON.Serialize($body))
+  $script:lastWc = $wc; if ($a -eq 'printPoll') { $script:pwc = $wc }; $wc.UploadStringAsync([Uri]$S.api, 'POST', (ToJson $body))
 }
 function Call-ApiSync([string]$a, [hashtable]$d) {
   $body = @{ a = $a; key = $S.key; tok = $S.tok; ses = '' }; if ($d) { foreach ($k in $d.Keys) { $body[$k] = $d[$k] } }
   $wc = New-Object Net.WebClient; $wc.Encoding = [Text.Encoding]::UTF8; $wc.Headers.Add('Content-Type', 'text/plain;charset=utf-8')
-  $j = $JSON.DeserializeObject($wc.UploadString($S.api, 'POST', $JSON.Serialize($body)))
+  $j = $JSON.DeserializeObject($wc.UploadString($S.api, 'POST', (ToJson $body)))
   if (-not $j['ok']) { throw [string]$j['error'] }
   return $j['r']
 }
@@ -98,7 +109,7 @@ $ICON = Make-Icon
 $HIST_DIR = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'JMBill-Print'
 function Save-Local([string]$id, [string]$bno, $urls, $po) {
   try { $d = Join-Path $HIST_DIR (Get-Date -Format 'yyyy-MM-dd'); if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d | Out-Null }
-    if ($po) { [IO.File]::WriteAllText((Join-Path $d ("{0}_{1}_po.json" -f ($bno -replace '[\\/:*?""<>|]', '-'), $id)), $JSON.Serialize($po)) }   # ค่าปริ้นของงานไฟล์ (ปริ้นซ้ำหลังปิดเปิดโปรแกรมยังใช้ค่าเดิม)
+    if ($po) { [IO.File]::WriteAllText((Join-Path $d ("{0}_{1}_po.json" -f ($bno -replace '[\\/:*?""<>|]', '-'), $id)), (ToJson $po)) }   # ค่าปริ้นของงานไฟล์ (ปริ้นซ้ำหลังปิดเปิดโปรแกรมยังใช้ค่าเดิม)
     $n = 0; foreach ($u in @($urls)) { if ($u) { $n++; [IO.File]::WriteAllBytes((Join-Path $d ("{0}_{1}_{2}.jpg" -f ($bno -replace '[\\/:*?""<>|]', '-'), $id, $n)), [Convert]::FromBase64String(([string]$u -split ',', 2)[1])) } } } catch {}
 }
 function Load-Po([string]$id) { if (-not (Test-Path $HIST_DIR)) { return $null }; $pf = @(Get-ChildItem -Path $HIST_DIR -Recurse -Filter "*_$($id)_po.json" -ErrorAction SilentlyContinue | Select-Object -First 1); if (-not $pf.Count) { return $null }; try { return $JSON.DeserializeObject([IO.File]::ReadAllText($pf[0].FullName)) } catch { return $null } }
@@ -351,7 +362,7 @@ function Get-Caps {
     $ps = New-Object Drawing.Printing.PrinterSettings; $ps.PrinterName = $pn; if (-not $ps.IsValid) { continue }
     $zz = [string[]]@($ps.PaperSizes | ForEach-Object { [string]$_.PaperName } | Select-Object -Unique | Select-Object -First 40)
     $mm = [string[]]@(); $q = $qs[$pn]; if ($q) { try { $mm = [string[]]@($q.GetPrintCapabilities().PageMediaTypeCapability | ForEach-Object { [string]$_ } | Where-Object { @('None', 'Unknown', 'AutoSelect') -notcontains $_ }) } catch {} }
-    $out += @{ p = $pn; z = $zz; m = $mm; c = [bool]$ps.SupportsColor }
+    $out += @{ p = [string]$pn; z = $zz; m = $mm; c = [bool]$ps.SupportsColor }
   }
   $script:caps = $out; $script:capsKey = $key; $script:capsAt = [Environment]::TickCount; $script:capsSent = 0
 }
@@ -559,7 +570,7 @@ function Lan-Label { if ($lSsid) { $lSsid.Text = Ssid-Text } $lLan.Text = $(if (
 function Lan-Start { if ($script:lsn) { return }; try { $script:lsn = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Any, $LAN_PORT); $script:lsn.Start(); PLog "เปิดรับงานไวไฟ พอร์ต $LAN_PORT" } catch { $script:lsn = $null; PLog "เปิดรับงานไวไฟไม่ได้: $($_.Exception.Message)" } }
 function Lan-Stop { try { if ($script:lsn) { $script:lsn.Stop() } } catch {}; $script:lsn = $null }
 function Lan-Reply($ns, [int]$code, $obj) {
-  $b = [Text.Encoding]::UTF8.GetBytes($(if ($null -ne $obj) { $JSON.Serialize($obj) } else { '' }))
+  $b = [Text.Encoding]::UTF8.GetBytes($(if ($null -ne $obj) { (ToJson $obj) } else { '' }))
   $h = "HTTP/1.1 $code $(@{ 200 = 'OK'; 204 = 'No Content'; 403 = 'Forbidden'; 404 = 'Not Found'; 400 = 'Bad Request' }[$code])`r`nContent-Type: application/json; charset=utf-8`r`nContent-Length: $($b.Length)`r`nAccess-Control-Allow-Origin: *`r`nAccess-Control-Allow-Methods: GET, POST, OPTIONS`r`nAccess-Control-Allow-Headers: Content-Type`r`nAccess-Control-Allow-Private-Network: true`r`nAccess-Control-Max-Age: 600`r`nCache-Control: no-store`r`nConnection: close`r`n`r`n"
   $hb = [Text.Encoding]::ASCII.GetBytes($h); $ns.Write($hb, 0, $hb.Length); if ($b.Length) { $ns.Write($b, 0, $b.Length) }; $ns.Flush()
 }
