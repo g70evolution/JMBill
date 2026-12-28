@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v3.13'
+$VER = 'v3.14'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -55,6 +55,7 @@ function Call-Api([string]$a, [hashtable]$d, [scriptblock]$done) {
   $wc | Add-Member -NotePropertyName Done -NotePropertyValue $done; $wc | Add-Member -NotePropertyName Dead -NotePropertyValue $false
   $wc.add_UploadStringCompleted({
     param($sender, $ev)
+    try { $sender.Dispose() } catch {}   # คืนหน่วยความจำ/การเชื่อมต่อทุกครั้ง (เดิมสะสมทุก 3 วิ)
     if ($sender.Dead -or $ev.Cancelled) { return }   # ถูกยกเลิกเพราะค้าง (ดึงรอบใหม่ไปแล้ว)
     $res = $null; $err = ''
     if ($ev.Error) { $err = $ev.Error.Message } else { try { $j = $JSON.DeserializeObject($ev.Result); if ($j['ok']) { $res = $j['r'] } else { $err = [string]$j['error'] } } catch { $err = 'อ่านผลไม่ได้' } }
@@ -112,10 +113,11 @@ function Save-Local([string]$id, [string]$bno, $urls, $po) {
     if ($po) { [IO.File]::WriteAllText((Join-Path $d ("{0}_{1}_po.json" -f ($bno -replace '[\\/:*?""<>|]', '-'), $id)), (ToJson $po)) }   # ค่าปริ้นของงานไฟล์ (ปริ้นซ้ำหลังปิดเปิดโปรแกรมยังใช้ค่าเดิม)
     $n = 0; foreach ($u in @($urls)) { if ($u) { $n++; [IO.File]::WriteAllBytes((Join-Path $d ("{0}_{1}_{2}.jpg" -f ($bno -replace '[\\/:*?""<>|]', '-'), $id, $n)), [Convert]::FromBase64String(([string]$u -split ',', 2)[1])) } } } catch {}
 }
-function Load-Po([string]$id) { if (-not (Test-Path $HIST_DIR)) { return $null }; $pf = @(Get-ChildItem -Path $HIST_DIR -Recurse -Filter "*_$($id)_po.json" -ErrorAction SilentlyContinue | Select-Object -First 1); if (-not $pf.Count) { return $null }; try { return $JSON.DeserializeObject([IO.File]::ReadAllText($pf[0].FullName)) } catch { return $null } }
+# ค้นรูปเก่าเฉพาะโฟลเดอร์ 10 วันล่าสุด (เดิมค้นทุกโฟลเดอร์ ยิ่งใช้นานยิ่งช้า → คลิกรายการแล้วค้าง)
+function Hist-Dirs { if (-not (Test-Path $HIST_DIR)) { return @() }; return @(Get-ChildItem -Path $HIST_DIR -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{4}-\d\d-\d\d$' } | Sort-Object Name -Descending | Select-Object -First 10 | ForEach-Object { $_.FullName }) }
+function Load-Po([string]$id) { $pf = @(foreach ($hd in @(Hist-Dirs)) { Get-ChildItem -Path $hd -Filter "*_$($id)_po.json" -ErrorAction SilentlyContinue }) | Select-Object -First 1; $pf = @($pf | Where-Object { $_ }); if (-not $pf.Count) { return $null }; try { return $JSON.DeserializeObject([IO.File]::ReadAllText($pf[0].FullName)) } catch { return $null } }
 function Load-Local([string]$id) {
-  if (-not (Test-Path $HIST_DIR)) { return @() }
-  $fs = @(Get-ChildItem -Path $HIST_DIR -Recurse -Filter "*_$($id)_*.jpg" -ErrorAction SilentlyContinue | Sort-Object Name)
+  $fs = @(); foreach ($hd in @(Hist-Dirs)) { $fs = @(Get-ChildItem -Path $hd -Filter "*_$($id)_*.jpg" -ErrorAction SilentlyContinue | Sort-Object Name); if ($fs.Count) { break } }
   return @($fs | ForEach-Object { $b = [IO.File]::ReadAllBytes($_.FullName); [Drawing.Image]::FromStream((New-Object IO.MemoryStream(, $b))) })
 }
 
@@ -202,6 +204,7 @@ function Ver-Num([string]$v) { try { return [version](($v -replace '^v', '') + '
 function Check-Update {   # อ่านเลขเวอร์ชันล่าสุดจากไฟล์ใน GitHub (ไม่ค้างหน้าจอ)
   $wcU = New-Object Net.WebClient; $wcU.Encoding = [Text.Encoding]::UTF8
   $wcU.add_DownloadStringCompleted({ param($src, $ev)
+    try { $src.Dispose() } catch {}
     if ($ev.Error) { return }
     if ($ev.Result -match "\`$VER = '([^']+)'") { $nv = $Matches[1]
       if ((Ver-Num $nv) -gt (Ver-Num $VER)) { $script:newVer = $nv; $btUp.Text = "⬆ อัปเดตเป็น $nv"; $btUp.Enabled = $true; $tray.ShowBalloonTip(4000, 'JMBill', "มีโปรแกรมเวอร์ชันใหม่ $nv กดปุ่มอัปเดตที่หัวโปรแกรม", 'Info') }
@@ -241,13 +244,18 @@ if ($null -eq $S.printers) {
 }
 function Prn-List { return @(@($S.printers) | Where-Object { $_ } | ForEach-Object { [string]$_ } | Select-Object -Unique) }   # กันชื่อซ้ำ
 $script:lps = $null; try { Add-Type -AssemblyName System.Printing; $script:lps = New-Object System.Printing.LocalPrintServer } catch {}
+$script:qSlow = @{}
 function Q-Info([string]$n) {   # สถานะคิวของเครื่องปริ้น (Windows spooler) อ่านไม่ได้ = ถือว่าว่าง
   $r = @{ n = 0; st = 'ว่าง' }
+  # เครื่องที่ตอบช้า (ออฟไลน์/เครื่องในเครือข่าย) ถามแล้วหน้าจอค้างหลายวิ → พักถาม 2 นาที
+  if ($script:qSlow.ContainsKey($n) -and [Math]::Abs([Environment]::TickCount - $script:qSlow[$n]) -lt 120000) { return @{ n = 0; st = 'ไม่ตอบ (ช้า)' } }
+  $t0 = [Environment]::TickCount
   try {
     $q = $script:lps.GetPrintQueue($n); $q.Refresh(); $r.n = [int]$q.NumberOfJobs
     if ($q.IsOffline -or $q.IsNotAvailable) { $r.st = 'ออฟไลน์' } elseif ($q.IsInError -or $q.IsPaperJammed -or $q.IsOutOfPaper -or $q.IsPaperProblem) { $r.st = 'มีปัญหา' } elseif ($q.IsPrinting -or $r.n -gt 0) { $r.st = 'กำลังปริ้น' }
     $q.Dispose()
   } catch { $r.st = '-' }
+  if ([Math]::Abs([Environment]::TickCount - $t0) -gt 1500) { $script:qSlow[$n] = [Environment]::TickCount; PLog "เครื่องปริ้น $n ตอบสถานะช้า $([Math]::Abs([Environment]::TickCount - $t0)) ms พักถาม 2 นาที" } else { $script:qSlow.Remove($n) }
   return $r
 }
 function Refresh-Prn {
@@ -355,7 +363,7 @@ function Set-Media($doc, [string]$prn, [string]$mt) {
 # รายชื่อเครื่องปริ้นที่ติ๊ก + กระดาษ/ประเภทกระดาษ/สีที่ไดรเวอร์รองรับ → ส่งให้แอปแสดงในเมนูปริ้นไฟล์ (อ่านใหม่ทุก 10 นาที หรือเมื่อเปลี่ยนเครื่อง)
 $script:caps = @(); $script:capsKey = ''; $script:capsAt = 0; $script:capsSent = 0
 function Get-Caps {
-  $key = (@(Prn-List) -join '|'); if ($key -eq $script:capsKey -and [Math]::Abs([Environment]::TickCount - $script:capsAt) -lt 600000) { return }
+  $key = (@(Prn-List) -join '|'); if ($key -eq $script:capsKey -and [Math]::Abs([Environment]::TickCount - $script:capsAt) -lt 3600000) { return }   # อ่านความสามารถเครื่องปริ้นช้ามาก (หลายวิ) อ่านใหม่ชั่วโมงละครั้ง/เมื่อเปลี่ยนเครื่อง
   $qs = @{}; try { Add-Type -AssemblyName System.Printing, ReachFramework -ErrorAction Stop; $lps = New-Object System.Printing.LocalPrintServer; foreach ($q in $lps.GetPrintQueues(@([System.Printing.EnumeratedPrintQueueTypes]::Local, [System.Printing.EnumeratedPrintQueueTypes]::Connections))) { $qs[[string]$q.FullName] = $q } } catch {}
   $out = @()
   foreach ($pn in @(Prn-List)) {
@@ -434,6 +442,19 @@ function Set-Idle { if (-not $script:busy) { $big.Text = if ($chA.Checked) { '�
 function Ms([object]$v) { if (-not $v) { return 0 }; if ($v -is [double] -or $v -is [int] -or $v -is [long] -or $v -is [decimal]) { return [double]$v }; try { return ([DateTimeOffset][DateTime]::Parse([string]$v)).ToUnixTimeMilliseconds() } catch { return 0 } }
 function Sec([double]$a, [double]$b) { if ($a -le 0 -or $b -le 0) { return '' }; return ('+{0:0.0} วิ' -f (($b - $a) / 1000)) }
 function Po-Text($o) { if (-not $o) { return '' }; return (@([string]$o['z'], [string]$o['mt'], [string]$o['ql'], $(if ($o['c']) { 'สี' } else { 'ขาวดำ' }), "$([int]$o['n']) ชุด") | Where-Object { $_ }) -join ' · ' }
+function Drop-Cache([string]$id) {   # ทิ้งรูปในหน่วยความจำ (ยังอยู่ในโฟลเดอร์ประวัติ คลิกดูโหลดใหม่ได้)
+  $c = $script:cache[$id]; if ($null -eq $c) { return }
+  $script:cache.Remove($id)
+  $used = New-Object Collections.Generic.HashSet[object]   # รูปที่งานอื่นยังใช้อยู่ (ปริ้นซ้ำ/คิวไวไฟ ใช้รูปชุดเดียวกัน) ห้ามทิ้ง
+  foreach ($o in @(@($script:cache.Values) + @($(if ($script:lq) { $script:lq.ToArray() })))) { if ($o) { foreach ($im in @($o.imgs)) { if ($im) { [void]$used.Add($im) } } } }
+  foreach ($im in @($c.imgs)) { if ($im -and -not $used.Contains($im)) { try { $im.Dispose() } catch {} } }
+}
+function House-Keep {   # ทุก 5 นาที: เก็บรูปในหน่วยความจำแค่ 8 งานล่าสุด + คืนหน่วยความจำ (เปิดทิ้งไว้ทั้งวันแล้วไม่อืด)
+  $selId = $(if ($lv.SelectedItems.Count) { [string]$lv.SelectedItems[0].Tag } else { '' })
+  $keep = @($script:cache.Keys | Sort-Object { [double]$script:tms[[string]$_] } -Descending | Select-Object -First 8)
+  foreach ($id in @($script:cache.Keys)) { if ($keep -notcontains $id -and $id -ne $selId -and $id -ne $script:rp) { Drop-Cache $id } }
+  [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+}
 function Set-Row($j, [string]$st, [double]$pick, [double]$pat) {
   if ($null -eq $j) { return }
   $id = [string]$j['id']; $script:jobs[$id] = $j; $t0 = Ms $j['t0']; if (-not $t0) { $t0 = Ms $j['at'] }
@@ -445,7 +466,7 @@ function Set-Row($j, [string]$st, [double]$pick, [double]$pat) {
     if ([string]$j['bno'] -eq 'ทดลองปริ้น') { $it.BackColor = [Drawing.Color]::FromArgb(255, 247, 237); $it.ToolTipText = 'คำสั่งทดลองปริ้น จาก ' + [string]$j['by'] + ' · ' + [string]$j['names'] }
     $script:tms[$id] = [double]$t0; $at = 0; while ($at -lt $lv.Items.Count -and [double]$script:tms[[string]$lv.Items[$at].Tag] -gt [double]$t0) { $at++ }   # ล่าสุดอยู่บน (ประวัติจากเซิร์ฟเวอร์มาจากใหม่ไปเก่า)
     [void]$lv.Items.Insert($at, $it); $script:hist[$id] = $it
-    while ($lv.Items.Count -gt 60) { $old = $lv.Items[60]; $script:hist.Remove([string]$old.Tag); $script:cache.Remove([string]$old.Tag); $lv.Items.RemoveAt(60) }
+    while ($lv.Items.Count -gt 60) { $old = $lv.Items[60]; $script:hist.Remove([string]$old.Tag); Drop-Cache ([string]$old.Tag); $lv.Items.RemoveAt(60) }
   }
   $it = $script:hist[$id]
   if ($pick) { $it.SubItems[4].Text = Sec $t0 $pick }
@@ -560,7 +581,7 @@ function Lan-IPs {
 # ชื่อไวไฟที่คอมนี้ต่ออยู่ (มือถือต้องต่อวงเดียวกัน) · เช็คทุก 60 วิ
 $script:ssT = 0; $script:ssid = ''
 function Get-Ssid {
-  if ($script:ssT -and [Math]::Abs([Environment]::TickCount - $script:ssT) -lt 60000) { return $script:ssid }
+  if ($script:ssT -and [Math]::Abs([Environment]::TickCount - $script:ssT) -lt 300000) { return $script:ssid }
   $script:ssT = [Environment]::TickCount; $script:ssid = ''
   try { foreach ($l in @(netsh wlan show interfaces 2>$null)) { if ([string]$l -match '^\s*SSID\s*:\s*(.+?)\s*$') { $script:ssid = $Matches[1]; break } } } catch {}
   return $script:ssid
@@ -594,7 +615,7 @@ function App-File([string]$pth) {
   return $e
 }
 function Lan-Handle($cl) {
-  $cl.ReceiveTimeout = 10000; $cl.SendTimeout = 10000; $ns = $cl.GetStream()
+  $cl.ReceiveTimeout = 4000; $cl.SendTimeout = 8000; $ns = $cl.GetStream()
   $ms = New-Object IO.MemoryStream; $buf = New-Object byte[] 65536; $he = -1
   while ($he -lt 0) { $n = $ns.Read($buf, 0, $buf.Length); if ($n -le 0) { return }; $ms.Write($buf, 0, $n); $he = [Text.Encoding]::ASCII.GetString($ms.GetBuffer(), 0, [int]$ms.Length).IndexOf("`r`n`r`n"); if ($he -lt 0 -and $ms.Length -gt 32768) { return } }
   $head = [Text.Encoding]::ASCII.GetString($ms.GetBuffer(), 0, $he); $lines = $head -split "`r`n"; $rq = $lines[0] -split ' '
@@ -712,7 +733,7 @@ function Poll {
     }
     if ($null -eq $r) { $r = @{} }   # สคริปต์ตอบว่างกลับมา → ถือว่าไม่มีงาน
     $now = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
-    $on.Text = "● ออนไลน์ · ดึงคิวล่าสุด $((Get-Date).ToString('HH:mm:ss'))"; $on.ForeColor = [Drawing.Color]::SeaGreen; Refresh-Prn
+    $on.Text = "● ออนไลน์ · ดึงคิวล่าสุด $((Get-Date).ToString('HH:mm:ss'))"; $on.ForeColor = [Drawing.Color]::SeaGreen; if ($F.Visible -and $F.WindowState -ne 'Minimized' -and $tabs.SelectedTab -eq $tpS -and [Math]::Abs([Environment]::TickCount - $script:prnT) -gt 10000) { $script:prnT = [Environment]::TickCount; Refresh-Prn }   # สถานะเครื่องปริ้นอ่านเฉพาะตอนเปิดหน้าตั้งค่า (เดิมอ่านทุก 3 วิ ทำให้หน้าจอหน่วง)
     $sts = @(@($r['stations']) | Where-Object { $_ } | ForEach-Object { "$($_['p']). $($_['n'])$(if ($_['me']) { ' (เครื่องนี้)' })$(if ($_['off']) { ' ⏸' } elseif ($_['b']) { ' 🖨' })" })
     $lSt.Text = 'เครื่องที่เปิดอยู่: ' + $(if ($sts.Count) { $sts -join ' · ' } else { '-' })
     foreach ($d in @($r['done'])) { if ($d) { $id = [string]$d['id']; if ($script:hist.ContainsKey($id) -and $script:cache.ContainsKey($id) -and [string]$d['st'] -eq 'กำลังปริ้น') { continue }; Set-Row $d ([string]$d['st']) (Ms $d['pick']) (Ms $d['pat']) } }
@@ -730,7 +751,17 @@ function Poll {
     $script:busy = $false; Set-Idle
   }
 }
-$tm = New-Object Windows.Forms.Timer; $tm.Interval = 3000; $tm.add_Tick({ Run-Reprint; Poll; if ($tabs.SelectedTab -eq $tpS) { Lan-Label } })
+$script:prnT = 0; $script:hkT = [Environment]::TickCount
+$tm = New-Object Windows.Forms.Timer; $tm.Interval = 3000; $tm.add_Tick({
+  $sw = [Diagnostics.Stopwatch]::StartNew(); $part = ''
+  try {
+    $part = 'ปริ้นซ้ำ'; Run-Reprint; $part = 'ดึงคิว'; Poll
+    if ($tabs.SelectedTab -eq $tpS -and $F.Visible) { $part = 'ป้ายไวไฟ'; Lan-Label }
+    if (-not $script:busy -and [Math]::Abs([Environment]::TickCount - $script:hkT) -gt 300000) { $part = 'เก็บกวาด'; $script:hkT = [Environment]::TickCount; House-Keep }
+  } catch { PLog "รอบตั้งเวลาพัง ($part): $($_.Exception.Message)" }
+  if ($sw.ElapsedMilliseconds -gt 1500) { PLog "หน้าจอหน่วง $($sw.ElapsedMilliseconds) ms ที่ $part" }   # ไว้ดูใน print.log ว่าค้างตรงไหน
+})
+$tabs.add_SelectedIndexChanged({ $script:prnT = 0 })   # เปิดหน้าตั้งค่า → แสดงทันที แล้วอ่านสถานะเครื่องปริ้นในรอบถัดไป (ไม่ให้หน้าค้างตอนกด)
 $tmL = New-Object Windows.Forms.Timer; $tmL.Interval = 200; $tmL.add_Tick({ Lan-Tick })
 $F.add_Shown({ Set-Idle; Show-Inline; if ($S.lan) { Lan-Start }; Lan-Label; $tmL.Start(); Poll; $tm.Start(); Check-Update; $tmU.Start() })
 [Windows.Forms.Application]::Run($F)
