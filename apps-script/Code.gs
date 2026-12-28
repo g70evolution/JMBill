@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.112';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.118';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -159,7 +159,7 @@ function syncCols_(t) {
     sh.getRange(1, 1, 2, FIX.length).setValues([FIX.map(x => x[1]), FIX.map(x => x[0])]);
     sh.setFrozenRows(2); sh.hideRows(2); sh.getRange(1, 1, 1, FIX.length).setFontWeight('bold');
   }
-  const want = FIX.map(x => x[0]).concat(t.fields.map(f => f.id));
+  const want = FIX.map(x => x[0]).concat(t.fields.map(f => f.id), ['_q']);   // คิวประจำวัน ต่อท้าย (ไม่เลื่อนคอลัมน์เดิม)
   let ids = sh.getRange(2, 1, 1, sh.getLastColumn()).getValues()[0].map(s_);
   want.forEach(id => { if (ids.indexOf(id) < 0) { const c = sh.getLastColumn() + 1; sh.getRange(2, c).setValue(id); ids.push(id); } });
   // เรียงคอลัมน์ตามลำดับที่ต้องการ (คอลัมน์เลิกใช้ไปอยู่ท้าย)
@@ -168,7 +168,7 @@ function syncCols_(t) {
     const cur = ids.indexOf(order[i]);
     if (cur !== i) { sh.moveColumns(sh.getRange(1, cur + 1, 1, 1), i + 1); ids.splice(cur, 1); ids.splice(i, 0, order[i]); }
   }
-  const lab = {}; FIX.forEach(x => lab[x[0]] = x[1]); t.fields.forEach(f => lab[f.id] = f.label);
+  const lab = { _q: 'คิววันนั้น' }; FIX.forEach(x => lab[x[0]] = x[1]); t.fields.forEach(f => lab[f.id] = f.label);
   const old = sh.getRange(1, 1, 1, ids.length).getValues()[0];
   const head = ids.map((id, i) => lab[id] != null ? lab[id] : (String(old[i]).indexOf('(เลิกใช้) ') === 0 ? old[i] : '(เลิกใช้) ' + old[i]));
   sh.getRange(1, 1, 1, ids.length).setValues([head]).setFontWeight('bold');
@@ -184,7 +184,7 @@ function rowToBill_(t, r, C) {
   const g = id => C.m[id] == null ? '' : r[C.m[id]];
   const at = g('_at'), sat = g('_sat');
   const b = { no: s_(g('_no')), tpl: t.code, at: at instanceof Date ? at.toISOString() : s_(at), by: s_(g('_by')), st: s_(g('_st')),
-    sat: sat instanceof Date ? sat.toISOString() : s_(sat), done: s_(g('_done')) === 'จบ', ref: s_(g('_ref')), v: {}, img: {} };
+    sat: sat instanceof Date ? sat.toISOString() : s_(sat), done: s_(g('_done')) === 'จบ', ref: s_(g('_ref')), q: +g('_q') || 0, v: {}, img: {} };
   t.fields.forEach(f => {
     const x = g(f.id);
     if (f.type === 'image' || f.type === 'signature') { const ids = fileIds_(x); if (ids.length) b.img[f.id] = ids; }
@@ -203,7 +203,7 @@ function writeBill_(t, sh, b, row) {
   const C = cols_(sh), r = row > 0 ? sh.getRange(row, 1, 1, C.ids.length).getValues()[0] : C.ids.map(() => '');
   const set = (id, val) => { if (C.m[id] != null) r[C.m[id]] = val; };
   set('_no', b.no); set('_at', new Date(b.at)); set('_by', b.by); set('_st', b.st); set('_sat', b.sat ? new Date(b.sat) : '');
-  set('_done', b.done ? 'จบ' : ''); set('_ref', b.ref || '');
+  set('_done', b.done ? 'จบ' : ''); set('_ref', b.ref || ''); set('_q', b.q || '');
   t.fields.forEach(f => {
     if (f.type === 'image' || f.type === 'signature') { set(f.id, (b.img[f.id] || []).map(fileUrl_).join('\n')); return; }
     const x = b.v[f.id];
@@ -217,6 +217,14 @@ function writeBill_(t, sh, b, row) {
   sh.getRange(row, C.m._at + 1).setNumberFormat('dd/mm/yyyy hh:mm');
   if (C.m._sat != null) sh.getRange(row, C.m._sat + 1).setNumberFormat('dd/mm/yyyy hh:mm');
   return row;
+}
+// เลขคิวประจำวัน แยกตามแบบบิล (เริ่ม 1 ใหม่ทุกวัน) · แท็บเลขบิล แถว ['Q'+รหัสแบบ, เลขล่าสุด, ปปดดวว]
+function qDay_() { const k = be_(); return String(k.y).slice(-2) + k.m + k.d; }
+function nextQ_(code) {
+  const sh = sh_(TAB.num), key = 'Q' + code, day = qDay_(), v = sh.getDataRange().getValues();
+  for (let i = 1; i < v.length; i++) if (s_(v[i][0]) === key) { const n = s_(v[i][2]) === day ? (Number(v[i][1]) || 0) + 1 : 1; sh.getRange(i + 1, 2, 1, 2).setValues([[n, day]]); return { q: n, qd: day }; }
+  sh.appendRow([key, 1, day]); sh.getRange(sh.getLastRow(), 1, 1, 3).setNumberFormat('@');
+  return { q: 1, qd: day };
 }
 function nextNo_(code) {
   const sh = sh_(TAB.num), k = be_(), key = code + String(k.y).slice(-2) + k.m, v = sh.getDataRange().getValues();
@@ -307,7 +315,8 @@ const API = {
     const L = logsFor_(bills.map(b => b.no)); bills.forEach(b => b.log = L[b.no] || []);
     return { bills: bills, since: new Date(since).toISOString() };
   },
-  reserve: d => lock_(() => ({ no: nextNo_(tplGet_(d.tpl).code) })), // จองเลขบิลไว้ก่อน (แอปปริ้นได้ทันที แล้วค่อยส่ง save เบื้องหลัง)
+  reserve: d => lock_(() => { const c = tplGet_(d.tpl).code; return Object.assign({ no: nextNo_(c) }, nextQ_(c)); }),
+  qnext: d => lock_(() => nextQ_(tplGet_(d.tpl).code)),   // วันใหม่แต่คิวที่จองไว้เป็นของเมื่อวาน → ขอเลขคิวใหม่ // จองเลขบิลไว้ก่อน (แอปปริ้นได้ทันที แล้วค่อยส่ง save เบื้องหลัง)
   save: d => lock_(() => { // ออกบิลใหม่ หรือแก้ไขบิล · d.bill.rsv = เลขที่จองไว้ (บิลใหม่)
     const t = tplGet_(d.bill.tpl), sh = syncColsIfNeeded_(t), rsv = !!(d.bill.rsv && d.bill.no), isNew = !d.bill.no || rsv;
     if (rsv) { const r0 = findRow_(sh, d.bill.no); if (r0 > 0) { const ex = rowToBill_(t, sh.getRange(r0, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh)); ex.log = logsFor_([ex.no])[ex.no] || []; return ex; } } // ส่งซ้ำ (เน็ตหลุดตอนรอผล) = คืนบิลเดิม ไม่เพิ่มแถว
@@ -317,6 +326,7 @@ const API = {
     b.at = prev ? prev.at : (rsv && d.bill.at && !isNaN(new Date(d.bill.at)) ? new Date(d.bill.at).toISOString() : new Date().toISOString()); b.by = prev ? prev.by : b.by;
     b.st = prev ? prev.st : (t.statuses[0] || {}).name || ''; b.sat = prev ? prev.sat : b.at; b.done = prev ? prev.done : false; b.ref = prev ? prev.ref : '';
     b.img = prev ? prev.img : {};
+    b.q = prev ? prev.q : (+d.bill.q && s_(d.bill.qd) === qDay_() ? +d.bill.q : nextQ_(t.code).q);   // คิวที่ปริ้นไปแล้ว (จองไว้) ใช้ต่อ · ไม่มี/ข้ามวัน = แจกใหม่
     if (prev) Object.keys(b.v).forEach(k => { if (/•/.test(s_(b.v[k])) && prev.v[k] != null && prev.v[k] !== '') b.v[k] = prev.v[k]; });   // กันเลขบัตรแบบตัด (•••1234) ทับเลขเต็มในชีท
     t.fields.forEach(f => { if ((f.type === 'image' || f.type === 'signature') && d.images && d.images[f.id]) saveImages_(t, b, d.images[f.id], f); });
     writeBill_(t, sh, b, row);
@@ -569,7 +579,7 @@ const API = {
   }
 };
 function syncColsIfNeeded_(t) {
-  const c = CacheService.getScriptCache(), k = 'cols_' + t.code;
+  const c = CacheService.getScriptCache(), k = 'cols2_' + t.code;   // cols2 = มีคอลัมน์คิว
   if (c.get(k) === t.updated && ss_().getSheetByName(billTab_(t.code))) return ss_().getSheetByName(billTab_(t.code));
   const sh = syncCols_(t); c.put(k, t.updated || '1', 21600); return sh;
 }

@@ -12,7 +12,9 @@
   function optColor(f, val) { const o = (f && f.opts || []).find(o => String(o.v).toUpperCase() === String(val).toUpperCase()); return o && o.c ? o.c : (f && f.type === 'model' && BRAND_C[String(val).toUpperCase()]) || hashColor(String(val).toUpperCase()); }
   // สีตามเลขบิล: ลำดับติดกันได้สีต่างกันชัดเจน (หมุนเฉดสีทีละมุมทองคำ + สลับความสว่าง)
   function seqOf(no) { const m = /-(\d+)$/.exec(String(no || '')); return m ? +m[1] : 0; }
-  function noColor(no) { const n = seqOf(no); if (!n) return '#9ca3af'; return 'hsl(' + Math.round((n * 137.508) % 360) + ',' + (62 + (n % 3) * 10) + '%,' + [40, 30, 50][n % 3] + '%)'; }
+  function noColor(no) { return numColor(seqOf(no)); }
+  function qColor(q) { return numColor(+q || 0); }   // สีแถบเลขคิว (สูตรเดียวกับเลขบิล)
+  function numColor(n) { if (!n) return '#9ca3af'; return 'hsl(' + Math.round((n * 137.508) % 360) + ',' + (62 + (n % 3) * 10) + '%,' + [40, 30, 50][n % 3] + '%)'; }
   // ช่องคำนวณ เช่น ค้างจ่าย = (ราคาจริง หรือ ราคาประเมิน) - มัดจำ · f.calc = { base: [id ที่ใช้ค่าแรกที่มี], minus: [id ที่หักออก] }
   // c.pct = คิดเป็น % ของยอดหลัก (เช่น ค่าต่อสัญญา 10%) · c.plus = บวกเพิ่ม · ช่องที่อ้างเป็นช่องคำนวณก็ได้
   function calcVal(t, f, v, depth) {
@@ -72,6 +74,7 @@
     return String(text || '').replace(/\{([^{}|]+)(?:\|([^{}]*))?\}/g, (m, k, fmt) => {
       k = k.trim();
       if (k === 'เลขบิล') return bill.no || 'JMB' + tpl.code + '????-???';
+      if (k === 'คิว') return bill.q ? String(bill.q) : (bill.no ? '' : '#');
       if (k === 'วันที่ออกบิล') return thDate(bill.at || new Date().toISOString(), fmt === 'วันที่ย่อ');
       if (k === 'เวลาออกบิล') { const d = new Date(bill.at || Date.now()); return fmt === 'เวลา' ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : thDateTime(bill.at || new Date().toISOString()); }   // {เวลาออกบิล|เวลา} = 14:05
       if (k === 'ผู้ออกบิล') return bill.by || '';
@@ -132,6 +135,7 @@
     const parts = [];
     (el.parts || []).forEach(p => {
       if (p === '@แบบบิล') { parts.push({ c: tpl.color || '#ea580c', t: 'บิล ' + tpl.code, w: 1.4 }); return; }
+      if (p === '@คิว') { parts.push({ c: qColor(bill.q), t: bill.q ? 'คิว ' + bill.q : 'คิว #', w: 1 }); return; }
       if (p === '@เลขบิล') { const s = seqOf(bill.no); parts.push({ c: noColor(bill.no), t: s ? String(s).padStart(3, '0') : '###', w: 1 }); return; }
       const f = tpl.fields.find(f => f.label === p); if (!f) return;
       const x = bill.v[f.id]; if (x == null || x === '') return;
@@ -386,5 +390,5 @@
     const at = d.at && !isNaN(new Date(d.at)) ? new Date(d.at).toISOString() : new Date().toISOString(), s0 = (t.statuses[0] || {}).name || '';
     return { no: String(d.no || raw['เลขที่สัญญา'] || ''), tpl: t.code, at, sat: at, by: String(d.by || raw['ผู้บันทึก'] || ''), st: s0, done: false, ref: '', v, img: {}, log: [] };
   }
-  window.BillRender = { shortModel, fromRaw, toIsoDate, calcVal, noColor, parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
+  window.BillRender = { shortModel, fromRaw, toIsoDate, calcVal, noColor, qColor, parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
 })();

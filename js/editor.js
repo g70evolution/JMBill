@@ -7,7 +7,7 @@
   const TYPES = [['text', 'ข้อความสั้น'], ['textarea', 'ข้อความยาว'], ['number', 'ตัวเลข'], ['money', 'จำนวนเงิน'], ['phone', 'เบอร์โทร'], ['date', 'วันที่'], ['select', 'ตัวเลือกเดียว'], ['multi', 'หลายตัวเลือก'], ['image', 'รูปภาพ'], ['signature', 'ลายเซ็น'], ['imei', 'IMEI'], ['passcode', 'รหัสปลดล็อก'], ['model', 'ยี่ห้อ-รุ่น'], ['check', 'ติ้กเลือก'], ['calc', 'คำนวณ (เช่น ค้างจ่าย)']];
   const TNAME = Object.fromEntries(TYPES);
   const FMTS = ['', 'เงิน', 'วันที่', 'วันที่ย่อ', 'ว/ด/ป', 'ปิดกลาง', '4ท้าย', '7ท้าย', 'ตัวใหญ่', 'ย่อ'];
-  const SPECIAL = ['เลขบิล', 'วันที่ออกบิล', 'เวลาออกบิล', 'ผู้ออกบิล', 'สถานะ', 'วันเวลาสถานะ', 'ผู้เปลี่ยนสถานะ', 'แบบบิล'];
+  const SPECIAL = ['เลขบิล', 'คิว', 'วันที่ออกบิล', 'เวลาออกบิล', 'ผู้ออกบิล', 'สถานะ', 'วันเวลาสถานะ', 'ผู้เปลี่ยนสถานะ', 'แบบบิล'];
   const SYNC_KEYS = {
     pawn: ['ชื่อ', 'นามสกุล', 'เลขบัตรประชาชน', 'เบอร์โทร', 'ยี่ห้อ', 'รุ่น', 'ตำหนิ', 'ยอดจำนำ', 'หมายเหตุ'],
     member: ['ชื่อจริง', 'นามสกุล', 'ชื่อเล่น', 'วันเกิด', 'เบอร์ 1', 'เบอร์ 2', 'ไลน์', 'ความยินยอม'],
@@ -387,7 +387,7 @@
     const p = t.pages[E.page], els = p.same ? [] : p.els, el = els[E.sel];
     const labels = t.fields.map(f => f.label);
     const ICON = { text: 'T', image: '🖼', fimage: '📷', fpattern: '⣿', table: '▦', duetbl: '▦', stripe: '▌', stamp: '⧄', line: '—', box: '▢' };
-    const elName = e => e.t === 'text' ? (e.role === 'head' ? 'หัวบิล: ' : e.role === 'title' ? 'หัวเรื่อง: ' : '') + String(e.text || '').split('\n')[0] : e.t === 'stripe' ? 'แถบสี ' + (e.parts || []).map(x => x === '@แบบบิล' ? 'แบบบิล' : x === '@เลขบิล' ? 'เลขบิล' : x).join(' · ') : e.t === 'stamp' ? 'แถบคาด ' + ((e.status || []).join(', ') || String(e.text || '').split('\n')[0]) : ELN[e.t] + (e.field ? ' ' + e.field : '');
+    const elName = e => e.t === 'text' ? (e.role === 'head' ? 'หัวบิล: ' : e.role === 'title' ? 'หัวเรื่อง: ' : '') + String(e.text || '').split('\n')[0] : e.t === 'stripe' ? 'แถบสี ' + (e.parts || []).map(x => x === '@แบบบิล' ? 'แบบบิล' : x === '@เลขบิล' ? 'เลขบิล' : x === '@คิว' ? 'คิว' : x).join(' · ') : e.t === 'stamp' ? 'แถบคาด ' + ((e.status || []).join(', ') || String(e.text || '').split('\n')[0]) : ELN[e.t] + (e.field ? ' ' + e.field : '');
     body.innerHTML = '<div class="ecol">' +
       '<div class="panel ecside" style="width:240px"><h4>ชิ้นในแผ่น <span class="hint">(' + els.length + ')</span></h4>' +
         (p.same ? '<div class="hint">แผ่นนี้ใช้แบบเดียวกับแผ่น "' + esc((t.pages.find(q => q.id === p.same) || {}).name || '') + '" แก้ที่แผ่นนั้น</div>' :
@@ -594,11 +594,11 @@
       '<div class="f"><label>หมุนรูป</label><select data-k="rot"><option value="">ไม่หมุน</option><option value="auto"' + (el.rot === 'auto' ? ' selected' : '') + '>ให้ตรงแนวกรอบ</option></select></div></div>' +
       '<div class="chips" style="margin-bottom:8px">' + chk('border', 'เส้นกรอบรูป') + '</div>';
     if (el.t === 'stripe') {
-      const opts = ['@แบบบิล', '@เลขบิล'].concat(t.fields.filter(f => f.type === 'select' || f.type === 'multi' || f.type === 'text' || f.type === 'model').map(f => f.label));
+      const opts = ['@แบบบิล', '@เลขบิล', '@คิว'].concat(t.fields.filter(f => f.type === 'select' || f.type === 'multi' || f.type === 'text' || f.type === 'model').map(f => f.label));
       h += '<div class="f"><label>ตำแหน่ง</label><div class="chips">' + [['r', 'ขอบขวา'], ['l', 'ขอบซ้าย'], ['t', 'ขอบบน']].map(s => '<button class="chip sm' + ((el.side || 'r') === s[0] ? ' on' : '') + '" data-side="' + s[0] + '">' + s[1] + '</button>').join('') + '</div></div>' +
         rng('thick', 'ความหนาแถบ', 3, 25, 0.5, 8, ' มม.') + '<div class="chips" style="margin-bottom:8px">' + chk('label', 'แสดงชื่อในแถบ', true) + '</div>' +
-        '<div class="f"><label>ข้อมูลในแถบ (เรียงตามลำดับ)</label>' + (el.parts || []).map((x, i) => '<div class="optrow"><span style="flex:1">' + esc(x === '@แบบบิล' ? 'แบบบิล (สีแม่แบบ)' : x === '@เลขบิล' ? 'เลขบิล (สีสุ่มตามเลข)' : x) + '</span><button class="mv" data-pup="' + i + '">▲</button><button class="mv" data-pdel="' + i + '">✕</button></div>').join('') +
-        '<select id="padd2"><option value="">+ เพิ่มข้อมูลในแถบ</option>' + opts.filter(o => (el.parts || []).indexOf(o) < 0).map(o => '<option value="' + esc(o) + '">' + esc(o === '@แบบบิล' ? 'แบบบิล' : o === '@เลขบิล' ? 'เลขบิล (สีสุ่มตามเลข)' : o) + '</option>').join('') + '</select></div>' +
+        '<div class="f"><label>ข้อมูลในแถบ (เรียงตามลำดับ)</label>' + (el.parts || []).map((x, i) => '<div class="optrow"><span style="flex:1">' + esc(x === '@แบบบิล' ? 'แบบบิล (สีแม่แบบ)' : x === '@เลขบิล' ? 'เลขบิล (สีสุ่มตามเลข)' : x === '@คิว' ? 'คิวประจำวัน (สีตามเลขคิว)' : x) + '</span><button class="mv" data-pup="' + i + '">▲</button><button class="mv" data-pdel="' + i + '">✕</button></div>').join('') +
+        '<select id="padd2"><option value="">+ เพิ่มข้อมูลในแถบ</option>' + opts.filter(o => (el.parts || []).indexOf(o) < 0).map(o => '<option value="' + esc(o) + '">' + esc(o === '@แบบบิล' ? 'แบบบิล' : o === '@เลขบิล' ? 'เลขบิล (สีสุ่มตามเลข)' : o === '@คิว' ? 'คิวประจำวัน (สีตามเลขคิว)' : o) + '</option>').join('') + '</select></div>' +
         '<div class="hint">หลายตัวเลือก = แบ่งเป็นหลายช่อง (สูงสุด 3) · สีของแต่ละตัวเลือกตั้งที่แท็บฟอร์ม · ค่าที่พิมพ์เองได้สีสุ่มคงที่ตามชื่อ</div>';
     }
     if (el.t === 'stamp') h += '<div class="f"><label>แสดงเมื่อสถานะเป็น</label><div class="chips">' + t.statuses.map(s => '<button class="chip sm' + ((el.status || []).indexOf(s.name) >= 0 ? ' on' : '') + '" data-sst="' + esc(s.name) + '">' + esc(s.name) + '</button>').join('') + '</div></div>' +
@@ -692,7 +692,7 @@
         keys.map(k => '<tr><td style="padding:4px 5px;border-top:1px solid #eee">' + esc(k) + '</td><td style="padding:4px 5px;border-top:1px solid #eee">' +
           (k === 'รูปเครื่อง(ไฟล์)' ? '<select data-map="' + esc(k) + '"><option value="">ไม่ส่งรูป</option>' + imgF.map(l => '<option' + (s.map[k] === l ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>'
             : '<input type="text" data-map="' + esc(k) + '" value="' + esc(s.map[k] || '') + '" style="width:100%;border:1px solid #cfd5df;border-radius:7px;padding:5px 7px"' + (s.map[k] ? '' : ' placeholder="ยังไม่เลือก"') + '>') + '</td></tr>').join('') + '</table>' +
-        '<div class="hint" style="margin-top:8px;line-height:1.7">หัวข้อที่มี: ' + t.fields.map(f => '{' + esc(f.label) + '}').join(' ') + ' {เลขบิล}<br>' +
+        '<div class="hint" style="margin-top:8px;line-height:1.7">หัวข้อที่มี: ' + t.fields.map(f => '{' + esc(f.label) + '}').join(' ') + ' {เลขบิล} {คิว}<br>' +
         (s.to === 'pawn' ? 'จำนำ: หา/เพิ่มลูกค้าด้วยเลขบัตรหรือชื่อ-นามสกุล แบบเดียวกับแอปหลัก ต่อดอก/ไถ่ยังทำในแอปหลัก' : s.to === 'stock' ? 'สต็อก: เพิ่ม 1 เครื่องต่อบิล (มือ2 · รอเช็ค · รับซื้อมา) อ้างอิง = บิล เลขบิล · หน้าสต็อกจับคู่กับเครื่องเดิมเอง' : 'ซ่อม: ส่ง 1 แถวต่อบิล รูปถูกคัดลอกไปโฟลเดอร์รูปซ่อมเดิม') + ' · บิลเก็บรหัสอ้างอิง (P-/R-) ไว้ ส่งไม่ผ่านกดส่งซ้ำได้ที่บิล</div>') + '</div>';
     body.querySelectorAll('[data-to]').forEach(b => b.onclick = () => { s.to = b.dataset.to; if (s.to === 'repair' && !s.result) s.result = {}; if (s.to === 'stock') stockAutoMap(t, s); dirty(); drawSync(body, t); });
     body.querySelectorAll('[data-when]').forEach(b => b.onclick = () => { s.when = b.dataset.when; dirty(); drawSync(body, t); });

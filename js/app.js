@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.117';
-  const NEED_SCRIPT = 'v0.1.112';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.118';
+  const NEED_SCRIPT = 'v0.1.118';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -78,15 +78,16 @@
   function stripeColors(t, b) {
     const el = (t.pages[0] && R.pageEls(t, t.pages[0]) || []).find(e => e.t === 'stripe');
     const out = [t.color || '#999']; if (!el) return out;
-    (el.parts || []).forEach(p => { if (p === '@แบบบิล') return; if (p === '@เลขบิล') { out.push(R.noColor(b.no)); return; } const f = field(t, p); if (f && b.v[f.id]) [].concat(b.v[f.id]).slice(0, 3).forEach(v => out.push(R.optColor(f, v))); });
+    (el.parts || []).forEach(p => { if (p === '@แบบบิล') return; if (p === '@เลขบิล') { out.push(R.noColor(b.no)); return; } if (p === '@คิว') { out.push(R.qColor(b.q)); return; } const f = field(t, p); if (f && b.v[f.id]) [].concat(b.v[f.id]).slice(0, 3).forEach(v => out.push(R.optColor(f, v))); });
     return out;
   }
+  const thDay = at => { const d = new Date(at), n = new Date(); return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate(); };   // ป้ายคิวแสดงเฉพาะบิลวันนี้
   function cardHtml(t, b, age) {
     const s = sumOf(t, b), cols = stripeColors(t, b);
     const refErr = b.st !== 'ลบแล้ว' && b.ref && /ผิดพลาด/.test(b.ref), wantSync = b.st !== 'ลบแล้ว' && window.BILL_SYNCNOW(t, b);
     return '<div class="card" data-no="' + esc(b.no) + '"><div class="strip">' + cols.map(c => '<i style="background:' + esc(c) + '"></i>').join('') + '</div>' +
       '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span>' + (b.pending ? ' <span class="pend">⏳ กำลังบันทึก</span>' : '') +
-      '<span class="no">' + esc(b.no) + '</span> ' + (refErr || (wantSync && !b.ref) ? '<span class="warnb">ยังไม่ส่งแอปหลัก</span>' : '') +
+      (b.q && thDay(b.at) ? '<span class="qn" style="background:' + esc(R.qColor(b.q)) + '">คิว ' + b.q + '</span>' : '') + '<span class="no">' + esc(b.no) + '</span> ' + (refErr || (wantSync && !b.ref) ? '<span class="warnb">ยังไม่ส่งแอปหลัก</span>' : '') +
       '<br>' + esc([s.name, s.item, s.sym].filter(Boolean).join(' · ')) + (s.amt ? ' · ' + esc(s.amt) + ' ฿' : '') +
       '<br><span class="sm">' + esc(R.thDateTime(b.at)) + (s.tel ? ' · ' + esc(s.tel) : '') + (b.done ? '' : ' · ' + esc(ago(b.sat || b.at))) + '</span>' + (age ? ageTag(b) : '') + '</div>';
   }
@@ -897,13 +898,14 @@
       if (!editing && !form.idAsked) { const pf = t.fields.find(f => idcardOf(t, f)); if (pf && t.pages.some(p => p.ifField === pf.label) && !(form.img[pf.id] || []).length) { idAsk(root, t, form, list, pf); return; } }
       const no = !editing && rsvGet(t.code);
       if (no) { // ปริ้นก่อน บันทึกเบื้องหลัง
-        rsvTake(t.code);
+        let rq = rsvQ(t.code); rsvTake(t.code);
+        if (!rq) { const btn0 = $('sv'); busy(btn0, 1, 'กำลังขอเลขคิว…'); try { rq = await Promise.race([API.call('qnext', { tpl: t.code }), new Promise((_, rj) => setTimeout(() => rj(new Error('t')), 4000))]); } catch (e) { rq = null; } busy(btn0, 0); }   // คิวที่จองไว้เป็นของวันก่อน → ขอใหม่ (เน็ตช้า = ไม่ใส่ เซิร์ฟเวอร์แจกตอนบันทึก)
         const now = new Date().toISOString(), st0 = (t.statuses[0] || {}).name || '', img = {}, images = payloadImgs(form, list);
         Object.keys(images).forEach(fid => { img[fid] = images[fid].map((p, i) => { if (p.id) return p.id; const id = 'tmp_' + no + '_' + fid + '_' + i; FILES[id] = p.data; return id; }); });   // รูปเดิม (เช่น ใช้รูปบัตรเก่า) ใช้ไฟล์เดิม
-        const b = { no, tpl: t.code, at: now, by: S.user, st: st0, sat: now, done: false, ref: '', v: JSON.parse(JSON.stringify(form.v)), img, pending: true, log: [{ at: now, from: '', to: st0, by: S.user, note: 'ออกบิล' }] };
+        const b = { no, q: rq ? +rq.q : 0, tpl: t.code, at: now, by: S.user, st: st0, sat: now, done: false, ref: '', v: JSON.parse(JSON.stringify(form.v)), img, pending: true, log: [{ at: now, from: '', to: st0, by: S.user, note: 'ออกบิล' }] };
         upsert(b); saveCache(); form = null; draw();
         preview(b, t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id));
-        qAdd({ no, bill: { no, rsv: 1, at: now, tpl: t.code, by: S.user, v: b.v }, images });
+        qAdd({ no, bill: { no, rsv: 1, at: now, tpl: t.code, by: S.user, v: b.v, q: rq ? +rq.q : 0, qd: rq ? rq.qd : '' }, images });
         rsvEnsure(t.code);
         return;
       }
@@ -929,11 +931,14 @@
     const no = rsvAll()[code], d = new Date(), ym = String(d.getFullYear() + 543).slice(-2) + String(d.getMonth() + 1).padStart(2, '0');
     return no && no.slice(3 + code.length, 7 + code.length) === ym ? no : '';   // เลขของเดือนก่อน = ทิ้ง จองใหม่
   }
-  function rsvTake(code) { const a = rsvAll(); delete a[code]; localStorage.setItem('jmb.rsv', JSON.stringify(a)); }
+  function rsvTake(code) { const a = rsvAll(); delete a[code]; localStorage.setItem('jmb.rsv', JSON.stringify(a)); const qa = rsvQAll(); delete qa[code]; localStorage.setItem('jmb.rsvq', JSON.stringify(qa)); }
+  const rsvQAll = () => { try { return JSON.parse(localStorage.getItem('jmb.rsvq') || '{}'); } catch (e) { return {}; } };
+  const qToday = () => { const d = new Date(); return String(d.getFullYear() + 543).slice(-2) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'); };
+  function rsvQ(code) { const o = rsvQAll()[code]; return o && o.q && o.qd === qToday() ? o : null; }   // คิวที่จองพร้อมเลขบิล ใช้ได้เฉพาะวันเดียวกัน
   const rsvBusy = {};
   async function rsvEnsure(code) {
     if (rsvGet(code) || rsvBusy[code]) return; rsvBusy[code] = 1;
-    try { const r = await API.call('reserve', { tpl: code }); const a = rsvAll(); a[code] = r.no; localStorage.setItem('jmb.rsv', JSON.stringify(a)); const n = $('nxno'); if (n && S.cur === code) n.textContent = r.no; }
+    try { const r = await API.call('reserve', { tpl: code }); const a = rsvAll(); a[code] = r.no; localStorage.setItem('jmb.rsv', JSON.stringify(a)); if (r.q) { const qa = rsvQAll(); qa[code] = { q: r.q, qd: r.qd }; localStorage.setItem('jmb.rsvq', JSON.stringify(qa)); } const n = $('nxno'); if (n && S.cur === code) n.textContent = r.no; }
     catch (e) {} finally { rsvBusy[code] = 0; }
   }
   // คิวเก็บใน IndexedDB (มีรูป) ปิดแอปแล้วเปิดใหม่ก็ส่งต่อได้

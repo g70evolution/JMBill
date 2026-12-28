@@ -58,11 +58,14 @@
     });
     if (out.length) b.img[f.id] = out; else delete b.img[f.id];
   }
+  const qDay = () => { const k = be(); return String(k.y).slice(-2) + k.m + k.d; };
+  function nextQ(D, code) { const o = D.num['Q' + code] || {}, day = qDay(), n = o.d === day ? (o.n || 0) + 1 : 1; D.num['Q' + code] = { n, d: day }; return { q: n, qd: day }; }
   const local = {
     init: () => { const D = db(); return { tpls: D.tpls, bills: D.bills, since: '2000-01-01T00:00:00Z', sv: 'ทดลอง', zones: D.zones || null }; },
     bill: d => db().bills.find(b => b.no === d.no) || null,
     older: () => ({ bills: [], since: '2000-01-01T00:00:00Z' }),
-    reserve: d => { const D = db(), k = be(), key = d.tpl + String(k.y).slice(-2) + k.m; D.num[key] = (D.num[key] || 0) + 1; put(D); return { no: 'JMB' + key + '-' + String(D.num[key]).padStart(3, '0') }; },
+    reserve: d => { const D = db(), k = be(), key = d.tpl + String(k.y).slice(-2) + k.m; D.num[key] = (D.num[key] || 0) + 1; const q = nextQ(D, d.tpl); put(D); return Object.assign({ no: 'JMB' + key + '-' + String(D.num[key]).padStart(3, '0') }, q); },
+    qnext: d => { const D = db(), q = nextQ(D, d.tpl); put(D); return q; },
     save: d => {
       const D = db(), t = D.tpls.find(x => x.code === d.bill.tpl), rsv = !!(d.bill.rsv && d.bill.no), isNew = !d.bill.no || rsv;
       let b;
@@ -70,7 +73,7 @@
       if (isNew) {
         const k = be(), key = t.code + String(k.y).slice(-2) + k.m; if (!rsv) D.num[key] = (D.num[key] || 0) + 1;
         const now = rsv && d.bill.at ? d.bill.at : new Date().toISOString();
-        b = { no: rsv ? d.bill.no : 'JMB' + key + '-' + String(D.num[key]).padStart(3, '0'), tpl: t.code, at: now, by: d.bill.by, st: t.statuses[0].name, sat: now, done: false, ref: '', v: d.bill.v, img: {}, log: [{ at: now, from: '', to: t.statuses[0].name, by: d.bill.by, note: 'ออกบิล' }] };
+        b = { no: rsv ? d.bill.no : 'JMB' + key + '-' + String(D.num[key]).padStart(3, '0'), q: +d.bill.q && d.bill.qd === qDay() ? +d.bill.q : nextQ(D, t.code).q, tpl: t.code, at: now, by: d.bill.by, st: t.statuses[0].name, sat: now, done: false, ref: '', v: d.bill.v, img: {}, log: [{ at: now, from: '', to: t.statuses[0].name, by: d.bill.by, note: 'ออกบิล' }] };
         D.bills.push(b);
         if (t.sync && t.sync.to !== 'none' && t.sync.when === 'issue') b.ref = '(ทดลอง ไม่ได้ส่งจริง)';
       } else {
