@@ -95,7 +95,9 @@
   async function idIn(im, z) {
     // เลขที่อ่านผิดก็ผ่านหลักตรวจสอบได้ (ราว 1 ใน 10) → ต้องอ่านได้ตรงกัน 2 รอบ · ไม่ถึง 2 = sure:false ให้คนตรวจ
     const n = await getNum(), H0 = Math.max(110, Math.min(300, Math.round(z[3] * 1000))), got = {};
-    for (const [light, k] of [[0, 1], [1, 1], [0, 1.35], [1, 0.8]]) {
+    const ALL = [[0, 1], [1, 1], [0, 1.35], [1, 0.8], [1, 1.35], [0, 0.8], [1, 1.7], [0, 0.6]];   // 4 รอบแรก · ยังไม่ได้เลยสักเลข = เพิ่มอีก 4 รอบ คนละขนาด/แสง
+    for (let i = 0; i < ALL.length; i++) {
+      if (i === 4 && Object.keys(got).length) break; const [light, k] = ALL[i];
       const H = Math.round(H0 * k), a = (await n.recognize(crop(im, z, H, 0, light), {}, { text: true, blocks: true })).data, id = findId(a.text); if (!id) continue;
       const l = [].concat(...(a.blocks || []).map(b => [].concat(...b.paragraphs.map(p => p.lines)))).find(x => x.text.replace(/\D/g, '') === id), r = got[id] = got[id] || { id, n: 0 };
       r.n++;
@@ -107,7 +109,7 @@
       }
       if (r.n > 1) break;
     }
-    const R = Object.keys(got).map(k => got[k]).sort((a, b) => b.n - a.n)[0]; if (!R) return { id: '', sure: false }; R.sure = R.n > 1; return R;
+    const R = Object.keys(got).map(k => got[k]).sort((a, b) => b.n - a.n)[0]; if (!R) return { id: '', sure: false, ids: [] }; R.sure = R.n > 1; R.ids = Object.keys(got).sort((a, b) => got[b].n - got[a].n); return R;
   }
   // กรอบ z บนบัตรมาตรฐาน → กรอบบนรูปจริง ตามตำแหน่งเลขบัตรที่เจอ
   function shift(im, z, a) {
@@ -117,13 +119,16 @@
   async function tha(cv, onp, psm) { const w = await getWorker(onp); await w.setParameters({ tessedit_pageseg_mode: psm || '6' }); return (await w.recognize(cv)).data; }
   // ชื่อ-นามสกุล: อ่านซ้ำหลายขนาด/หลายแสงแล้วโหวต · ทุกรอบตรงกัน = มั่นใจ · ไม่ตรง = ส่งตัวเลือกอื่นให้แตะเลือก
   async function nameIn(im, z, ang, onp) {
-    const pr = {}, fn = {}, sn = {}, add = (m, k, v) => { if (k) m[k] = (m[k] || 0) + v; }, rank = m => Object.keys(m).sort((a, b) => m[b] - m[a]); let raw = '', n = 0;
-    for (const [H, light, p] of [[120, 1, 1], [95, 1, 1], [150, 0, 1], [120, 1, 1.25], [80, 0, 1.12]]) {
+    // 5 รอบแรก · ชื่อหรือนามสกุลยังว่าง = เพิ่มอีก 5 รอบ คนละขนาด/แสง · เรียงตามจำนวนรอบที่ซ้ำ (เท่ากัน = ความชัด)
+    const ALL = [[120, 1, 1], [95, 1, 1], [150, 0, 1], [120, 1, 1.25], [80, 0, 1.12], [105, 0, 1], [170, 1, 1.12], [70, 1, 1], [135, 0, 1.35], [200, 1, 1.25]];
+    const pr = {}, fn = {}, sn = {}, add = (m, k, v) => { if (k) m[k] = (m[k] || 0) + 1 + v / 1000; }, rank = m => Object.keys(m).sort((a, b) => m[b] - m[a]); let raw = '', n = 0;
+    for (let i = 0; i < ALL.length; i++) {
+      if (i === 5 && rank(fn).length && rank(sn).length) break; const [H, light, p] = ALL[i];
       const d = await tha(crop(im, grow(z, 0, z[3] * (p - 1) / 2), H, ang, light), onp), q = parse(d.text); raw += d.text.trim() + '\n';
-      if (!q.pre || !q.name) continue; const v = 0.4 + d.confidence / 100; add(pr, q.pre, 1); add(fn, q.name, v); add(sn, q.sur, v); n++; if (n >= 3 && rank(fn).length === 1 && rank(sn).length === 1) break;
+      if (!q.pre || !q.name) continue; add(pr, q.pre, 0); add(fn, q.name, d.confidence); add(sn, q.sur, d.confidence); n++;
     }
     const okTh = x => x && !/[\u0E31\u0E34-\u0E39]{2}|[\u0E48-\u0E4B]{2}/.test(x), top = m => { const r = rank(m), g = r.filter(okTh); return g.length ? g : r; };   // ตัดคำที่สระ/วรรณยุกต์ซ้อนกันผิดรูป
-    const N = top(fn), S = top(sn); return { pre: rank(pr)[0] || '', name: N[0] || '', sur: S[0] || '', alt: { name: N.slice(1, 4), sur: S.slice(1, 4) }, sure: { name: n >= 3 && N.length === 1, sur: n >= 3 && S.length === 1 }, raw };
+    const N = top(fn), S = top(sn); return { pre: rank(pr)[0] || '', name: N[0] || '', sur: S[0] || '', alt: { name: N.slice(1, 5), sur: S.slice(1, 5) }, sure: { name: n >= 3 && N.length === 1, sur: n >= 3 && S.length === 1 }, raw };
   }
   const MON = ['ม.ค', 'ก.พ', 'มี.ค', 'เม.ย', 'พ.ค', 'มิ.ย', 'ก.ค', 'ส.ค', 'ก.ย', 'ต.ค', 'พ.ย', 'ธ.ค'].map(m => m.replace('.', ''));
   // "9 ก.ค. 2536" → { iso: '1993-07-09', txt: '9/7/2536' } · อ่านไม่ครบ/ไม่ใช่วันที่จริง = ว่าง
@@ -133,7 +138,7 @@
     return { iso: d.toISOString().slice(0, 10), txt: +m[1] + '/' + mo + '/' + m[3] };
   }
   async function extraIn(im, k, z, ang, onp) {
-    let raw = ''; for (const [H, light] of k === 'addr' ? [[190, 1], [230, 0]] : [[80, 1], [100, 0], [64, 1]]) {
+    let raw = ''; for (const [H, light] of k === 'addr' ? [[190, 1], [230, 0], [160, 1], [270, 0]] : [[80, 1], [100, 0], [64, 1], [120, 1], [72, 0], [140, 0]]) {
       const t = (await tha(crop(im, z, H, ang, light), onp)).text.replace(/\u0E4D\u0E32/g, '\u0E33').trim(); raw = raw || t;
       if (k === 'addr') { const a = t.replace(/\s+/g, ' ').replace(/^.*?ท[ก-๙]*อย[ก-๙]*\s*/, '').trim(); if (a) return { txt: a, raw }; } else { const d = dateOf(t); if (d) return Object.assign({ raw }, d); }
     } return { txt: '', raw };
@@ -150,7 +155,7 @@
       const im = await loadImg(dataUrl), Z = zones(cfg), T = Z.id.z; await Promise.all([getWorker(onp), getNum()]);
       let a = await idIn(im, grow(T, 0.03, 0.025)); if (!a.sure) { const w = await idIn(im, [T[0] - 0.08, T[1] - 0.08, T[2] + 0.23, T[3] + 0.17]); if (w.sure || !a.id) a = w; }
       const ang = a.ang || 0, z = {}; Object.keys(Z).forEach(k => { if (Z[k].on) z[k] = shift(im, Z[k].z, a); });
-      const nm = await nameIn(im, z.name, ang, onp), out = { id: a.id, pre: nm.pre, name: nm.name, sur: nm.sur, alt: nm.alt, sure: Object.assign({ id: !!a.sure }, nm.sure), z, ang, ex: {}, raw: 'เลข: ' + (a.id || '-') + '\n' + nm.raw };
+      const nm = await nameIn(im, z.name, ang, onp), out = { id: a.id, ids: a.ids || [], pre: nm.pre, name: nm.name, sur: nm.sur, alt: nm.alt, sure: Object.assign({ id: !!a.sure }, nm.sure), z, ang, ex: {}, raw: 'เลข: ' + (a.id || '-') + '\n' + nm.raw };
       if (!out.id || !out.name) { const f = await readAll(dataUrl, onp); out.raw += '— ทั้งใบ —\n' + f.raw; if (!out.id) out.id = f.id; if (!out.name) { out.pre = f.pre; out.name = f.name; out.sur = f.sur; } }
       for (const k of ['bd', 'exp', 'addr']) if (Z[k].on) { out.ex[k] = await extraIn(im, k, z[k], ang, onp); out.raw += '\n' + out.ex[k].raw; }
       return out;

@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.114';
+  const VERSION = 'v0.1.115';
   const NEED_SCRIPT = 'v0.1.112';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -449,23 +449,22 @@
   async function idPop(root, t, st, list, f, data, retake, onDone) {
     const m = idcardOf(t, f) || {};
     // แถวชื่อ: จากบัตร / จากประวัติ · มีทั้งสองแถว = แตะ "เลือก" · มีแถวเดียว = กรอก/แก้ได้เลย
-    const row = (k, label) => '<div class="idrow" data-src="' + k + '"' + (k === 'hist' ? ' hidden' : '') + '><div class="idsrc">' + label + '</div>' + (k === 'card' ? '<img class="zcut" id="cutname" hidden>' : '') + '<div class="idin"><input type="text" data-k="name" placeholder="ชื่อ" disabled><input type="text" data-k="sur" placeholder="นามสกุล" disabled>' +
-      '<button type="button" class="pick" data-pick="' + k + '" hidden>เลือก</button></div>' + (k === 'card' ? '<div class="idalt"></div>' : '') + '</div>';
-    const o = ov('<h3>ข้อมูลจากบัตร <button class="x" data-close>✕</button></h3><div class="idz"><img src="' + data + '"></div><div class="hint idzh" hidden>กรอบไม่ตรง? แตะกรอบแล้วลาก ระบบอ่านใหม่เฉพาะกรอบนั้น</div><div class="hint idpst">⏳ กำลังอ่านบัตร… (ครั้งแรกต้องโหลดตัวอ่าน อาจใช้เวลาสักครู่)</div>' +
-      '<div class="f"><label>เลขบัตรที่อ่านได้ <span class="idck" id="ckid"></span></label><img class="zcut" id="cutid" hidden><input type="tel" id="idno" disabled></div>' + row('card', '🪪 จากบัตร') + row('hist', '📁 จากประวัติ') + '<div class="idex"></div>' +
+    const row = (k, label) => '<div class="idrow" data-src="' + k + '"' + (k === 'hist' ? ' hidden' : '') + '><div class="idsrc">' + label + '</div><div class="idin"><div class="idc"><label>ชื่อ</label><input type="text" data-k="name" placeholder="ชื่อ" disabled></div><div class="idc"><label>นามสกุล</label><input type="text" data-k="sur" placeholder="นามสกุล" disabled></div>' +
+      '<button type="button" class="pick" data-pick="' + k + '" hidden>เลือก</button></div>' + (k === 'card' ? '<div class="idalt" id="altname"></div><div class="idalt r" id="altsur"></div>' : '') + '</div>';
+    const o = ov('<h3>ข้อมูลจากบัตร <button class="x" data-close>✕</button></h3><div class="idz"><img src="' + data + '"><div class="idpst">⏳ กำลังอ่านบัตร…</div></div>' +
+      '<div class="f"><label>เลขบัตรประชาชน <span class="idck" id="ckid"></span></label><input type="tel" id="idno" disabled><div class="idalt" id="altid"></div></div>' + row('card', '🪪 จากบัตร') + row('hist', '📁 จากประวัติ') + '<div class="idex"></div>' +
       '<div class="f"><label>เบอร์โทร <span class="hint idth" hidden>(ไม่กรอกเบอร์ใหม่ = ใช้เบอร์ในประวัติ)</span></label><div class="idin"><input type="tel" id="idtold" placeholder="เบอร์ในประวัติ" readonly hidden><input type="tel" id="idtnew" placeholder="เบอร์โทร" disabled></div></div>' +
-      '<details class="idraw"><summary>ข้อความที่อ่านได้จากรูป</summary><pre></pre></details><div class="idbtm"><button class="btn" id="idre">📷 ถ่ายใหม่</button><button class="btn p" id="idsv" disabled>💾 บันทึกข้อมูลลูกค้า</button></div>');
+      '<div class="idbtm"><button class="btn" id="idre">📷 ถ่ายใหม่</button><button class="btn p" id="idsv" disabled>💾 บันทึกข้อมูลลูกค้า</button></div>');
     const q = s => o.querySelector(s), R2 = k => q('.idrow[data-src="' + k + '"]'), iv = (k, n) => R2(k).querySelector('[data-k="' + n + '"]');
-    // ข้อความสถานะ: ในป๊อปอัพแสดงตลอด · ใต้ปุ่มในฟอร์มแสดงเฉพาะตอนกำลังอ่าน (⏳)
-    const st1 = s => { q('.idpst').textContent = s; (st.ids = st.ids || {})[f.id] = s; const el = root.querySelector('#ids_' + f.id); if (el) el.textContent = /^⏳/.test(s) ? s : ''; };
+    // ข้อความสถานะ: แถบบนรูปบัตร แสดงเฉพาะตอนกำลังอ่าน (⏳) · ใต้ปุ่มในฟอร์มเหมือนกัน
+    const st1 = s => { const p = q('.idpst'); p.textContent = s; p.hidden = !/^⏳/.test(s); (st.ids = st.ids || {})[f.id] = s; const el = root.querySelector('#ids_' + f.id); if (el) el.textContent = /^⏳/.test(s) ? s : ''; };
     let hist = null, sel = 'card';
     const pickRow = k => { sel = k; ['card', 'hist'].forEach(x => { const r = R2(x), on = x === k; r.classList.toggle('idsel', on); r.querySelector('.pick').textContent = on ? '✓ เลือกแล้ว' : 'เลือก'; }); };
     o.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => pickRow(b.dataset.pick));
     const layout = () => {   // แถวไหนแสดง / ต้องเลือกไหม
       const cardOk = !!(iv('card', 'name').value || iv('card', 'sur').value), both = !!hist && cardOk;
       R2('hist').hidden = !hist; R2('card').hidden = !!hist && !cardOk;   // อ่านชื่อจากบัตรไม่ได้แต่มีประวัติ → ไม่ต้องแสดงแถวจากบัตร
-      if (!hist) R2('card').querySelector('.idsrc').textContent = cardOk ? '🪪 จากบัตร' : 'ชื่อ - นามสกุล (กรอกเอง)';
-      R2('card').classList.toggle('plain', !hist && !cardOk);
+      R2('card').querySelector('.idsrc').hidden = !hist; R2('card').classList.toggle('plain', !hist);
       o.querySelectorAll('.pick').forEach(b => b.hidden = !both);
       if (both) pickRow(sel); else { sel = hist ? 'hist' : 'card'; o.querySelectorAll('.idrow').forEach(r => r.classList.remove('idsel')); }
       const ht = !!(hist && hist.tel); q('#idtold').hidden = !ht; q('.idth').hidden = !ht; q('#idtnew').placeholder = ht ? 'เบอร์ใหม่' : 'เบอร์โทร';
@@ -487,51 +486,46 @@
       custBg(API.call('custSave', { idc, name, sur, tel, cid: hist && hist.cid || '', upd: !!hist && sel === 'card' }));
       if (onDone) onDone();
     };
-    if (!window.IdCard) { st1('ตัวอ่านบัตรยังไม่พร้อม · พิมพ์เองในช่องได้'); ready(); return; }
+    if (!window.IdCard) { st1(''); toast('ตัวอ่านบัตรยังไม่พร้อม · พิมพ์เองในช่องได้', 4000); ready(); return; }
     let r; try { r = await window.IdCard.read(data, p => { if (/load/i.test(p.status) && p.progress != null) st1('⏳ กำลังโหลดตัวอ่านบัตร ' + Math.round(p.progress * 100) + '%'); }, ZN); }
-    catch (e) { st1('อ่านบัตรไม่สำเร็จ: ' + e.message + ' · พิมพ์เองในช่องได้ หรือถ่ายใหม่'); ready(); return; }
+    catch (e) { if (!o.parentNode) return; st1(''); toast('อ่านบัตรไม่สำเร็จ: ' + e.message + ' · พิมพ์เองในช่องได้ หรือถ่ายใหม่', 5000); ready(); return; }
     if (!o.parentNode) return;
-    // ภาพตัดจากบัตรเหนือช่องกรอก ไว้เทียบด้วยตา
-    const cutTo = async k => { const im = q('#cut' + k); if (!im || !r.z[k]) return; try { im.src = await window.IdCard.cut(data, r.z[k], r.ang); im.hidden = false; } catch (e) {} };
-    const showId = () => { q('#idno').value = r.id || ''; const c = q('#ckid'), ok = r.id && r.sure.id; c.textContent = !r.id ? '⚠ อ่านไม่ได้' : ok ? '✓ เลขท้ายถูกต้อง' : '⚠ อ่านไม่ชัด ตรวจเลข'; c.className = 'idck ' + (ok ? 'ok' : 'wa'); cutTo('id'); };
-    const showName = () => {
-      const al = q('.idalt'), warn = []; al.innerHTML = '';
-      [['name', 'ชื่อ'], ['sur', 'นามสกุล']].forEach(([k, lb]) => {
-        const i = iv('card', k); i.value = r[k] || ''; const bad = !r.sure || !r.sure[k], like = likeNames(k, r[k]); i.classList.toggle('chk', !!r[k] && (bad || !!like.length)); i.oninput = () => i.classList.remove('chk'); if (!r[k]) return; if (bad) warn.push(lb);
-        const c = like.concat((r.alt && r.alt[k] || []).filter(x => like.indexOf(x) < 0)).slice(0, 4); if (!c.length) return;
-        const d = document.createElement('div'); d.className = 'hint'; d.append((like.length ? 'คล้ายลูกค้าเดิม/อ่านได้อีกแบบ' : 'อ่านได้อีกแบบ') + ' (' + lb + '): ');
-        c.forEach(x => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip sm'; b.textContent = x; b.onclick = () => { const v = i.value; i.value = x; b.textContent = v; i.classList.remove('chk'); }; d.append(b); }); al.append(d);
-      });
-      if (r.name) { const d = document.createElement('div'); d.className = 'idck ' + (warn.length ? 'wa' : ''); d.textContent = warn.length ? '⚠ ตรวจ' + warn.join('และ') + ' อ่านแต่ละรอบไม่ตรงกัน' : 'เทียบสระและวรรณยุกต์กับภาพก่อนบันทึก'; al.prepend(d); }
-      cutTo('name');
+    // อ่านได้มากกว่า 1 แบบ = ปุ่มให้เลือก เรียงจากซ้ำมากไปน้อย แบบแรกเลือกไว้ให้แล้ว · 👤 = ชื่อลูกค้าเดิมที่สะกดใกล้กัน
+    const opts = (box, inp, list, like, onPick) => {
+      const L = list.map(x => [x, x]).concat(like.filter(x => list.indexOf(x) < 0).map(x => [x, '👤 ' + x])); box.innerHTML = ''; inp.oninput = () => mark();
+      const mark = () => box.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.v === inp.value));
+      if (L.length > 1) L.forEach(([v, lb]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip sm'; b.dataset.v = v; b.textContent = lb; b.onclick = () => { inp.value = v; mark(); if (onPick) onPick(v); }; box.append(b); }); mark();
     };
+    const showId = () => {
+      const i = q('#idno'), c = q('#ckid'), ok = r.id && r.sure.id; i.value = r.id || ''; i.placeholder = r.id ? '' : 'อ่านไม่ได้ พิมพ์เองหรือถ่ายใหม่'; c.textContent = ok ? '✓' : r.id ? '⚠ ตรวจเลข' : ''; c.className = 'idck ' + (ok ? 'ok' : 'wa');
+      const L = (r.ids || []).slice(); if (r.id && L.indexOf(r.id) < 0) L.unshift(r.id); opts(q('#altid'), i, L, [], v => { r.id = v; lookup(); });
+    };
+    const showName = () => [['name', 'ชื่อ'], ['sur', 'นามสกุล']].forEach(([k, lb]) => { const i = iv('card', k); i.value = r[k] || ''; i.placeholder = r[k] ? lb : 'อ่านไม่ได้'; opts(q('#alt' + k), i, [r[k]].concat(r.alt && r.alt[k] || []).filter(Boolean), r[k] ? likeNames(k, r[k]) : []); });
     const showEx = k => {
       const F = window.IdCard.FIELDS.find(x => x.k === k), v = r.ex[k].txt || '', box = q('.idex'); let d = box.querySelector('[data-xb="' + k + '"]');
-      if (!d) { d = document.createElement('div'); d.className = 'f'; d.dataset.xb = k; d.innerHTML = '<label>' + F.label + (exField(t, k) ? '' : ' <span class="hint">(แบบบิลนี้ไม่มีช่องนี้ จะไม่ถูกบันทึก)</span>') + '</label><img class="zcut" id="cut' + k + '" hidden><input type="text" data-x="' + k + '" placeholder="' + (k === 'addr' ? 'อ่านไม่ได้ พิมพ์เองได้' : 'วัน/เดือน/ปี พ.ศ.') + '">'; box.append(d); }
-      d.querySelector('input').value = v; cutTo(k);
+      if (!d) { d = document.createElement('div'); d.className = 'f'; d.dataset.xb = k; d.innerHTML = '<label>' + F.label + (exField(t, k) ? '' : ' <span class="hint">(แบบบิลนี้ไม่มีช่องนี้ จะไม่ถูกบันทึก)</span>') + '</label><input type="text" data-x="' + k + '" placeholder="' + (k === 'addr' ? 'อ่านไม่ได้ พิมพ์เองได้' : 'วัน/เดือน/ปี พ.ศ.') + '">'; box.append(d); }
+      d.querySelector('input').value = v;
     };
     let lk = 0;
     const lookup = async () => {   // ค้นลูกค้าเดิมจากเลขบัตรที่อ่านได้ (อ่านเลขใหม่ = ค้นใหม่)
-      const n = ++lk, nm = () => r.name ? '' : ' · อ่านชื่อจากบัตรไม่ได้ กรอกเองได้เลย'; hist = null; sel = 'card';
-      if (!r.id) { st1('⚠ อ่านเลขบัตรไม่ได้ ลากกรอบน้ำเงินให้ตรงเลข หรือถ่ายใหม่ให้ชัด ตรง ไม่สะท้อนแสง' + nm()); ready(); return; }
-      st1('⏳ พบเลขบัตร · กำลังค้นประวัติลูกค้า…');
+      const n = ++lk, done = () => { st1(''); ready(); }; hist = null; sel = 'card';
+      if (!r.id) { done(); return; }
+      st1('⏳ กำลังค้นประวัติลูกค้า…');
       let c = null, ce = ''; try { c = await API.call('cust', { idc: r.id }); } catch (e) { ce = e.message; }
       if (!o.parentNode || n !== lk) return;
-      if (c && (c.name || c.sur)) { hist = c; R2('hist').querySelector('.idsrc').textContent = '📁 จากประวัติ ลูกค้าเดิม ' + (c.cid || ''); iv('hist', 'name').value = c.name || ''; iv('hist', 'sur').value = c.sur || ''; q('#idtold').value = c.tel || ''; sel = 'hist'; st1('✓ พบเลขบัตร · ลูกค้าเดิม ' + (c.cid || '') + (r.name ? ' · แตะเลือกว่าจะใช้ชื่อจากบัตรหรือจากประวัติ' : '')); }
-      else st1((ce ? '✓ พบเลขบัตร · ค้นประวัติไม่สำเร็จ (' + ce + ')' : '✓ พบเลขบัตร · ลูกค้าใหม่') + nm());
-      ready();
+      if (c && (c.name || c.sur)) { hist = c; R2('hist').querySelector('.idsrc').textContent = '📁 จากประวัติ ลูกค้าเดิม ' + (c.cid || ''); iv('hist', 'name').value = c.name || ''; iv('hist', 'sur').value = c.sur || ''; q('#idtold').value = c.tel || ''; sel = 'hist'; }
+      else if (ce) toast('ค้นประวัติลูกค้าไม่สำเร็จ: ' + ce, 4000);
+      done();
     };
-    const raw = () => { q('.idraw pre').textContent = (r.raw || '').trim() || '(อ่านไม่ได้เลย)'; };
     let rn = 0;
-    q('.idzh').hidden = false;
     zoneBoxes(q('.idz'), r.z, { end: async k => {   // ลากกรอบ = อ่านใหม่เฉพาะกรอบนั้น
-      const n = ++rn; st1('⏳ อ่านกรอบ ' + window.IdCard.FIELDS.find(x => x.k === k).label + ' ใหม่…'); let x; try { x = await window.IdCard.readOne(data, k, r.z[k], r.ang); } catch (e) { st1('อ่านไม่สำเร็จ: ' + e.message); return; }
+      const n = ++rn; st1('⏳ อ่านกรอบ ' + window.IdCard.FIELDS.find(x => x.k === k).label + ' ใหม่…'); let x; try { x = await window.IdCard.readOne(data, k, r.z[k], r.ang); } catch (e) { st1(''); toast('อ่านไม่สำเร็จ: ' + e.message, 4000); return; }
       if (!o.parentNode) return;
-      if (k === 'id') { r.id = x.id; r.sure.id = x.sure; showId(); lookup(); return; }
+      if (k === 'id') { r.id = x.id; r.ids = x.ids; r.sure.id = x.sure; showId(); lookup(); return; }
       if (k === 'name') { Object.assign(r, { pre: x.pre, name: x.name, sur: x.sur, alt: x.alt }); Object.assign(r.sure, x.sure); showName(); } else { r.ex[k] = x; showEx(k); }
-      r.raw = x.raw; raw(); layout(); if (n === rn) st1((k === 'name' ? x.name : x.txt) ? '✓ อ่านกรอบใหม่แล้ว' : '⚠ กรอบนี้อ่านไม่ได้ ลองขยับอีกนิด หรือพิมพ์เอง');
+      layout(); if (n === rn) st1('');
     } });
-    raw(); showId(); showName(); Object.keys(r.ex).forEach(showEx);
+    showId(); showName(); Object.keys(r.ex).forEach(showEx);
     await lookup();
   }
   // บันทึกบิลที่มีแผ่น "ปริ้นเฉพาะเมื่อมีรูปบัตร" แต่ยังไม่มีรูป → ถาม: ถ่ายรูปบัตร / ใช้รูปเก่าของลูกค้า / ไม่ปริ้นรูปบัตร
