@@ -306,3 +306,4 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 .zi{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;cursor:pointer}.zi.on{border-color:#ea580c;background:#fff7ed}.zi s{width:13px;height:13px;border-radius:4px}.zi span{flex:1}
 .zsw{width:42px;height:24px;border-radius:12px;background:#cbd5e1;border:0;position:relative;padding:0}.zsw:after{content:'';position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff}.zsw.on{background:#16a34a}.zsw.on:after{left:21px}
 .ztx{font-size:16px;font-weight:700;min-height:22px}.idbtm label.btn{cursor:pointer}
+.zdot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}

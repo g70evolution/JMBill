@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.112';
+  const VERSION = 'v0.1.113';
   const NEED_SCRIPT = 'v0.1.112';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -402,12 +402,26 @@
     };
     paint(); return { paint, select: k => { sel = k; paint(); } };
   }
+  async function zoneTest(img, C, again, useImg) {
+    const I = window.IdCard, o = ov('<h3>ผลทดสอบอ่านบัตร <button class="x" data-close>✕</button></h3><div class="idz"><img src="' + img + '"></div><div class="hint idpst" id="tst">⏳ กำลังอ่านบัตร…</div><div id="tsr"></div><div class="idbtm"><button class="btn" id="tsu">ใช้รูปนี้ปรับกรอบ</button><button class="btn p" id="tsa">📷 ทดสอบอีกใบ</button></div><div class="hint" style="margin-top:6px">ทดสอบเท่านั้น ไม่เก็บรูปและไม่บันทึกข้อมูลลูกค้า</div>');
+    const q = x => o.querySelector(x), t0 = Date.now(); q('#tsa').onclick = () => { close(o); again(); }; q('#tsu').onclick = () => { close(o); useImg(img); };
+    let r; try { r = await I.read(img, p => { if (/load/i.test(p.status) && p.progress != null && q('#tst')) q('#tst').textContent = '⏳ กำลังโหลดตัวอ่านบัตร ' + Math.round(p.progress * 100) + '%'; }, C); } catch (e) { q('#tst').textContent = 'อ่านไม่สำเร็จ: ' + e.message; return; }
+    if (!o.parentNode) return; const sec = ((Date.now() - t0) / 1000).toFixed(1); let miss = 0, warn = 0;
+    I.FIELDS.filter(f => r.z[f.k]).forEach(f => {
+      const z = r.z[f.k], b = document.createElement('div'); b.className = 'zb'; b.style.cssText = 'pointer-events:none;--k:' + f.color + ';left:' + z[0] * 100 + '%;top:' + z[1] * 100 + '%;width:' + z[2] * 100 + '%;height:' + z[3] * 100 + '%'; q('.idz').append(b);
+      const v = f.k === 'id' ? r.id : f.k === 'name' ? [r.pre, r.name, r.sur].filter(Boolean).join(' ') : r.ex[f.k].txt, full = f.k === 'name' ? r.name && r.sur : v, sure = f.k === 'id' ? r.sure.id : f.k === 'name' ? r.sure.name && r.sure.sur : true;
+      if (!full) miss++; else if (!sure) warn++;
+      const d = document.createElement('div'); d.className = 'idrow'; d.dataset.t = f.k; d.innerHTML = '<div class="idsrc"><s class="zdot" style="background:' + f.color + '"></s>' + f.label + ' <span class="idck ' + (full && sure ? 'ok' : 'wa') + '">' + (!full ? '⚠ อ่านไม่ครบ' : sure ? '✓ อ่านได้' : '⚠ อ่านแต่ละรอบไม่ตรงกัน') + '</span></div><img class="zcut" hidden><div class="ztx">' + esc(v || '-') + '</div>'; q('#tsr').append(d);
+      I.cut(img, z, r.ang).then(u => { const i = d.querySelector('img'); i.src = u; i.hidden = false; }).catch(() => {});
+    });
+    q('#tst').textContent = (miss ? '⚠ อ่านไม่ครบ ' + miss + ' รายการ' : warn ? '⚠ อ่านได้ครบ มี ' + warn + ' รายการที่ไม่แน่ใจ' : '✓ อ่านได้ครบ') + ' · ใช้เวลา ' + sec + ' วินาที · เทียบตัวหนังสือกับภาพแต่ละแถว';
+  }
   // หน้าตั้งกรอบอ่านบัตร (แอดมิน): เปิด/ปิดรายการ ลากกรอบบนบัตรตัวอย่าง ลองอ่าน แล้วบันทึกใช้ทุกเครื่อง · รูปที่เลือกมาลองไม่ถูกส่งออกจากเครื่อง
   function zoneSet(pin) {
     const I = window.IdCard; let C = I.zones(ZN), img = 'lib/idcard-sample.jpg', sel = 'name', run = 0;
-    const o = ov('<h3>🪪 กรอบอ่านบัตร <button class="x" data-close>✕</button></h3><div class="idz"><img src="' + img + '"></div><div class="hint" style="margin:6px 0">แตะรายการ แล้วลากหรือยืดกรอบบนบัตร · ตั้งครั้งเดียวใช้ทุกเครื่อง</div><div class="zl"></div>' +
+    const o = ov('<h3>🪪 กรอบอ่านบัตร <button class="x" data-close>✕</button></h3><div class="idz"><img src="' + img + '"></div><div class="hint" style="margin:6px 0">แตะรายการ แล้วลากหรือยืดกรอบบนบัตร · ตั้งครั้งเดียวใช้ทุกเครื่อง</div><button class="btn g" id="ztest" style="width:100%;margin-bottom:8px">📷 ทดสอบอ่านบัตร</button><div class="zl"></div>' +
       '<div class="idrow" style="margin-top:8px"><div class="idsrc">ลองอ่านกรอบนี้</div><img class="zcut" id="zc"><div id="zt" class="ztx"></div></div>' +
-      '<div class="idbtm"><label class="btn">เปลี่ยนรูปตัวอย่าง<input type="file" accept="image/*" hidden></label><button class="btn" id="zdf">คืนค่าเริ่มต้น</button></div><div class="idbtm"><button class="btn p" id="zsv">💾 บันทึกกรอบ</button></div>');
+      '<div class="idbtm"><label class="btn">เปลี่ยนรูปตัวอย่าง<input type="file" id="zimg" accept="image/*" hidden></label><button class="btn" id="zdf">คืนค่าเริ่มต้น</button></div><div class="idbtm"><button class="btn p" id="zsv">💾 บันทึกกรอบ</button></div>');
     const q = x => o.querySelector(x), w = q('.idz'); let Z, bx;
     o.addEventListener('click', e => { if (e.target === o) e.stopImmediatePropagation(); }, true);   // แตะพลาดนอกกรอบไม่ปิด
     const test = async () => {
@@ -421,7 +435,12 @@
       q('.zl').querySelectorAll('.zi').forEach(r => r.onclick = e => { const k = r.dataset.k; if (e.target.closest('.zsw')) { C[k].on = C[k].on ? 0 : 1; if (C[k].on) sel = k; } else { if (!C[k].on) return toast('เปิดรายการนี้ก่อน'); sel = k; } draw2(); test(); });
       bx = zoneBoxes(w, Z, { sel, pick: k => { sel = k; q('.zl').querySelectorAll('.zi').forEach(r => r.classList.toggle('on', r.dataset.k === k)); test(); }, end: k => { C[k].z = Z[k].map(n => Math.round(n * 1000) / 1000); test(); } });
     };
-    q('input[type=file]').onchange = async e => { const fl = e.target.files[0]; e.target.value = ''; const d = fl && await shrink(fl); if (!d) return; img = d; w.querySelector('img').src = d; test(); };
+    const useImg = d => { img = d; w.querySelector('img').src = d; test(); };
+    q('#zimg').onchange = async e => { const fl = e.target.files[0]; e.target.value = ''; const d = fl && await shrink(fl); if (d) useImg(d); };
+    // ทดสอบอ่านบัตร: ถ่าย/เลือกรูป แล้วอ่านครบทุกรายการที่เปิด ด้วยกรอบที่กำลังตั้งอยู่ (ยังไม่ต้องบันทึก) · ไม่เก็บรูป ไม่ค้น/ไม่บันทึกลูกค้า
+    const pickImg = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = async () => { const d = i.files[0] && await shrink(i.files[0]); if (d) zoneTest(d, C, shoot, useImg); }; i.click(); };
+    const shoot = () => cardCam(d => zoneTest(d, C, shoot, useImg), why => { const f = ov('<h3>เปิดกล้องในแอปไม่ได้</h3><div class="hint">' + esc(why) + '</div><button class="btn p" id="fbc" style="width:100%;margin-top:10px">📷 ถ่ายหรือเลือกรูปบัตร</button>'); f.querySelector('#fbc').onclick = () => { close(f); pickImg(); }; }, pickImg, C);
+    q('#ztest').onclick = shoot;
     q('#zdf').onclick = () => { C = I.zones(null); draw2(); test(); };
     q('#zsv').onclick = async () => { const old = ZN, b = q('#zsv'); busy(b, 1); setZones(C); try { const r = await API.call('zoneSave', { pin, z: C, by: S.user }); setZones(r); close(o); toast('✓ บันทึกกรอบแล้ว ใช้ทุกเครื่อง'); } catch (e) { setZones(old); busy(b, 0); toast('บันทึกไม่สำเร็จ: ' + e.message, 4000); } };
     draw2(); test();
@@ -730,12 +749,12 @@
   }
   function payloadImgs(st, list) { const out = {}; list.forEach(f => { if ((f.type === 'image' || f.type === 'signature') && st.img[f.id]) out[f.id] = st.img[f.id].map(p => p.id ? { id: p.id } : { data: p.data }); }); return out; }
   // กล้องในแอปมีกรอบบัตร (สัดส่วนบัตร 85.6×54) → ตัดรูปตามกรอบเป็นแนวนอน · เปิดกล้องไม่ได้ = ใช้กล้องปกติของเครื่อง (fallback)
-  async function cardCam(onShot, fallback, gallery) {
+  async function cardCam(onShot, fallback, gallery, zcfg) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { fallback('เครื่อง/เบราว์เซอร์นี้ไม่รองรับกล้องในแอป'); return; }
     let stream; try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
     catch (e) { fallback(/NotAllowed|Permission/i.test(e.name + e.message) ? 'ยังไม่ได้อนุญาตให้แอปใช้กล้อง (อนุญาตได้ที่ตั้งค่าเบราว์เซอร์)' : 'กล้องไม่ว่างหรือไม่พบกล้อง'); return; }
     const o = document.createElement('div'); o.className = 'ccam';
-    o.innerHTML = '<video playsinline muted autoplay></video><div class="cc-top"><button type="button" class="cc-x">✕</button><b>ถ่ายบัตรประชาชน</b><span></span></div><div class="cc-hint">' + (window.IdCard ? 'วางบัตรให้เลขอยู่ในกรอบน้ำเงิน<br>ชื่ออยู่ในกรอบเขียว แล้วกดถ่าย' : 'วางบัตรให้พอดีกรอบ แล้วกดถ่าย') + '</div><div class="cc-fr">' + (window.IdCard ? (Z => window.IdCard.FIELDS.filter(f => f.must).map(f => { const z = Z[f.k].z; return '<div class="zb" style="--k:' + f.color + ';left:' + z[0] * 100 + '%;top:' + z[1] * 100 + '%;width:' + z[2] * 100 + '%;height:' + z[3] * 100 + '%"></div>'; }).join(''))(window.IdCard.zones(ZN)) : '') + '</div>' +
+    o.innerHTML = '<video playsinline muted autoplay></video><div class="cc-top"><button type="button" class="cc-x">✕</button><b>ถ่ายบัตรประชาชน</b><span></span></div><div class="cc-hint">' + (window.IdCard ? 'วางบัตรให้เลขอยู่ในกรอบน้ำเงิน<br>ชื่ออยู่ในกรอบเขียว แล้วกดถ่าย' : 'วางบัตรให้พอดีกรอบ แล้วกดถ่าย') + '</div><div class="cc-fr">' + (window.IdCard ? (Z => window.IdCard.FIELDS.filter(f => f.must).map(f => { const z = Z[f.k].z; return '<div class="zb" style="--k:' + f.color + ';left:' + z[0] * 100 + '%;top:' + z[1] * 100 + '%;width:' + z[2] * 100 + '%;height:' + z[3] * 100 + '%"></div>'; }).join(''))(window.IdCard.zones(zcfg || ZN)) : '') + '</div>' +
       '<div class="cc-bar"><button type="button" class="cc-gal">🖼 เลือกรูป</button><button type="button" class="cc-sh" aria-label="ถ่าย"></button><span></span></div>';
     document.body.appendChild(o);
     const v = o.querySelector('video'), stop = () => { stream.getTracks().forEach(x => x.stop()); o.remove(); };
