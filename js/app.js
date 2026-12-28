@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.111';
-  const NEED_SCRIPT = 'v0.1.110';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.112';
+  const NEED_SCRIPT = 'v0.1.112';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -123,7 +123,7 @@
   setInterval(() => { if (!document.hidden && idle() && Date.now() - lastLoad > 170000) softReload(); }, 30000);
   async function reload(soft) {
     try { lastLoad = Date.now();
-      const r = await API.call('init'); S.tpls = r.tpls; migTpls(); const pend = S.bills.filter(b => b.pending && Q.some(q => qBno(q) === b.no)); S.bills = r.bills.map(x => pend.find(p => p.no === x.no) || x).concat(pend.filter(b => !r.bills.some(x => x.no === b.no))); S.since = r.since; S.loaded = true; saveCache(); showVer(r.sv); setTimeout(stCheck, 300);
+      const r = await API.call('init'); S.tpls = r.tpls; migTpls(); const pend = S.bills.filter(b => b.pending && Q.some(q => qBno(q) === b.no)); S.bills = r.bills.map(x => pend.find(p => p.no === x.no) || x).concat(pend.filter(b => !r.bills.some(x => x.no === b.no))); S.since = r.since; S.loaded = true; saveCache(); setZones(r.zones); showVer(r.sv); setTimeout(stCheck, 300);
       if (!tpl() && S.tpls.length) S.cur = S.tpls[0].code;
       if (soft) { if (idle()) draw(); else updCnt(); return; }
       draw(); loadModels();
@@ -157,11 +157,12 @@
     const m = document.createElement('div'); m.className = 'menu';
     const r = btn.getBoundingClientRect(); m.style.top = (r.bottom + 6) + 'px'; m.style.right = Math.max(8, innerWidth - r.right) + 'px';
     m.innerHTML = S.tpls.map(t => '<button data-c="' + t.code + '" class="' + (t.code === S.cur ? 'on' : '') + '"><span class="tag" style="background:' + esc(t.color) + '">' + t.code + '</span>' + esc(t.name) + (t.code === S.cur ? ' ✓' : '') + '</button>').join('') +
-      '<button data-u="1">👤 ผู้ใช้: ' + esc(S.user || '-') + '</button>';
+      (window.IdCard && S.tpls.some(t => t.fields.some(f => idcardOf(t, f))) ? '<button data-zn="1">🪪 กรอบอ่านบัตร (แอดมิน)</button>' : '') + '<button data-u="1">👤 ผู้ใช้: ' + esc(S.user || '-') + '</button>';
     const bg = document.createElement('div'); bg.style.cssText = 'position:fixed;inset:0;z-index:59';
     const done = () => { bg.remove(); m.remove(); };
     bg.onclick = done; document.body.append(bg, m);
     m.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { done(); if (S.cur !== b.dataset.c) { S.cur = b.dataset.c; localStorage.setItem('jmb.cur', S.cur); form = null; draw(); } });
+    { const zb = m.querySelector('[data-zn]'); if (zb) zb.onclick = () => { done(); askPin(pin => zoneSet(pin), '🪪 กรอบอ่านบัตร', 'ใส่รหัสแอดมินเพื่อปรับกรอบอ่านบัตร'); }; }
     m.querySelector('[data-u]').onclick = () => { done(); if (window.API.DEMO) { askUser(); return; } if (confirm('เปลี่ยนผู้ใช้? ต้องใส่ชื่อและรหัสใหม่')) { localStorage.removeItem('jmb.ses'); location.reload(); } };   // ใช้จริง: เปลี่ยนผู้ใช้ = ออกแล้วเข้าใหม่
   }
   window.addEventListener('jmb-user', e => { S.user = e.detail; draw(); });   // เข้าใช้งานสำเร็จ → ชื่อผู้ออกบิล
@@ -171,6 +172,9 @@
     const ok = () => { const v = i.value.trim(); if (!v) { i.focus(); return; } S.user = v; localStorage.setItem('jmb.user', v); close(o); draw(); };
     o.querySelector('#unok').onclick = ok; i.onkeydown = e => { if (e.key === 'Enter') ok(); };
   }
+  // กรอบอ่านบัตร (แอดมินตั้ง เก็บที่ Apps Script ใช้ทุกเครื่อง · จำในเครื่องไว้ใช้ตอนเน็ตช้า)
+  let ZN = null; try { ZN = JSON.parse(localStorage.getItem('jmb.zones') || 'null'); } catch (e) {}
+  function setZones(z) { if (z === undefined) return; ZN = z || null; try { ZN ? localStorage.setItem('jmb.zones', JSON.stringify(ZN)) : localStorage.removeItem('jmb.zones'); } catch (e) {} }
   let PINOK = null;
   const pinNow = () => PINOK && Date.now() - PINOK.at < 15 * 60e3 ? PINOK.pin : '';
   const idTpl = t => !!(t && ((t.sync && t.sync.to === 'pawn') || t.fields.some(f => f.type === 'image' && f.idcard)));   // แบบบิลที่มีรูปบัตร (จำนำ / สมาชิก)
@@ -360,23 +364,76 @@
     const put = (fid, val) => { root = liveRoot(root); if (!fid || val == null || val === '') return; const tf = t.fields.find(x => x.id === fid); if (!tf) return; const cur = st.v[fid]; if (cur && cur !== st.auto[fid]) return; st.v[fid] = val; st.auto[fid] = val; if (root.querySelector('[data-f="' + fid + '"]')) rerenderField(root, t, st, list.indexOf(tf) >= 0 ? list : [tf], tf); };
     if (!window.IdCard) return;
     say('⏳ กำลังอ่านบัตร… (ครั้งแรกต้องโหลดตัวอ่าน อาจใช้เวลาสักครู่)');
-    let r; try { r = await window.IdCard.read(data, p => { if (/load/i.test(p.status) && p.progress != null) say('⏳ กำลังโหลดตัวอ่านบัตร ' + Math.round(p.progress * 100) + '%'); }); } catch (e) { say('อ่านบัตรไม่สำเร็จ: ' + e.message + ' · กรอกเองได้'); return; }
+    let r; try { r = await window.IdCard.read(data, p => { if (/load/i.test(p.status) && p.progress != null) say('⏳ กำลังโหลดตัวอ่านบัตร ' + Math.round(p.progress * 100) + '%'); }, ZN); } catch (e) { say('อ่านบัตรไม่สำเร็จ: ' + e.message + ' · กรอกเองได้'); return; }
     if (!r.id) { say('⚠ อ่านเลขบัตรไม่ได้ ลองถ่ายใหม่ให้ชัด ตรง ไม่สะท้อนแสง' + (r.name ? ' · ชื่อที่อ่านได้: ' + r.name + ' ' + r.sur : '')); put(m.name, r.name); put(m.sur, r.sur); refreshReq(root, t, st, list); return; }
-    put(m.id, r.id);
+    put(m.id, r.id); exFields(t, r.ex).forEach(x => put(x.id, x.val));
     say('✓ เลขบัตร ' + r.id + ' · กำลังค้นลูกค้าเดิม…');
     let c = null, ce = ''; try { c = await API.call('cust', { idc: r.id }); } catch (e) { ce = e.message; }
     if (c && (c.name || c.sur)) { put(m.name, c.name); put(m.sur, c.sur); put(m.tel, c.tel); if (c.cid && custById(c.cid)) custPick(root, t, st, c.cid, false); say('✓ เลขบัตร ' + r.id + ' · ลูกค้าเดิม ' + (c.cid || '') + ' ' + c.name + ' ' + c.sur + ' (ใช้ชื่อจากข้อมูลเดิม)'); }
     else { put(m.name, r.name); put(m.sur, r.sur); say('✓ เลขบัตร ' + r.id + (ce ? ' · ค้นลูกค้าเดิมไม่สำเร็จ (' + ce + ')' : ' · ลูกค้าใหม่') + ' ชื่อจากรูป: ' + ((r.name + ' ' + r.sur).trim() || '(อ่านไม่ได้)') + ' · ตรวจและแก้ให้ถูกนะคะ'); }
+    if (r.sure && !r.sure.id) say('⚠ เลขบัตรอ่านได้ไม่ชัด ตรวจเลขให้ตรงกับบัตร · ' + st.ids[f.id]);
     refreshReq(root, t, st, list);
+  }
+  // ข้อมูลเสริมจากบัตร (วันเกิด/หมดอายุ/ที่อยู่) → ช่องในแบบบิลที่ชื่อตรงกัน · ช่องวันที่ใช้ ปปปป-ดด-วว
+  const EXRE = { bd: /วันเกิด/, exp: /หมดอายุ.*บัตร|บัตร.*หมดอายุ/, addr: /^ที่อยู่/ };
+  const exField = (t, k) => t.fields.find(x => x.type !== 'image' && EXRE[k].test(x.label));
+  function exVal(tf, txt) { if (tf.type !== 'date') return txt; const d = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(txt).trim()); return d ? (+d[3] > 2400 ? d[3] - 543 : d[3]) + '-' + ('0' + d[2]).slice(-2) + '-' + ('0' + d[1]).slice(-2) : ''; }
+  function exFields(t, ex) { return Object.keys(ex || {}).map(k => { const tf = exField(t, k); return tf && ex[k].txt ? { id: tf.id, val: exVal(tf, ex[k].txt) } : null; }).filter(x => x && x.val); }
+  // ชื่อลูกค้าเดิมที่พยัญชนะตรงกันแต่สระ/วรรณยุกต์ต่าง (ตัวอ่านพลาดตรงนี้บ่อย) → เสนอให้แตะเลือก
+  const bareTh = x => String(x || '').replace(/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E\s]/g, '');
+  function likeNames(k, v) { const b = bareTh(v), n = {}; if (b.length < 2) return []; PAWN.c.forEach(u => { const x = String(u[k === 'name' ? 1 : 2] || '').trim(); if (x && x !== v && bareTh(x) === b) n[x] = (n[x] || 0) + 1; }); return Object.keys(n).sort((x, y) => n[y] - n[x]).slice(0, 3); }
+  // วาดกรอบบนรูปบัตร แตะเลือก ลากย้าย ยืดที่มุม · Z = { คีย์: [ซ้าย,บน,กว้าง,สูง] } · end(k) = ปล่อยนิ้วหลังขยับ
+  function zoneBoxes(w, Z, opt) {
+    let sel = opt.sel || ''; const F = window.IdCard.FIELDS;
+    const paint = () => { w.querySelectorAll('.zb').forEach(x => x.remove()); F.filter(f => Z[f.k]).forEach(f => { const z = Z[f.k], b = document.createElement('div'); b.className = 'zb' + (sel === f.k ? ' on' : ''); b.dataset.z = f.k; b.style.cssText = '--k:' + f.color + ';left:' + z[0] * 100 + '%;top:' + z[1] * 100 + '%;width:' + z[2] * 100 + '%;height:' + z[3] * 100 + '%'; if (sel === f.k) b.innerHTML = '<u data-c="tl"></u><u data-c="br"></u>'; w.appendChild(b); }); };
+    w.onpointerdown = e => {
+      const b = e.target.closest('.zb'); if (!b) return; e.preventDefault(); const k = b.dataset.z, c = e.target.dataset.c || '', r = w.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, z0 = Z[k].slice(); let mv = 0;
+      if (sel !== k) { sel = k; paint(); if (opt.pick) opt.pick(k); }
+      w.setPointerCapture(e.pointerId);
+      w.onpointermove = ev => {
+        const dx = (ev.clientX - x0) / r.width, dy = (ev.clientY - y0) / r.height; if (!mv && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return; mv = 1;
+        const z = z0.slice(), cl = (v, a, y) => Math.max(a, Math.min(y, v));
+        if (c === 'tl') { const X = cl(z0[0] + dx, 0, z0[0] + z0[2] - 0.05), Y = cl(z0[1] + dy, 0, z0[1] + z0[3] - 0.035); z[2] = z0[0] + z0[2] - X; z[3] = z0[1] + z0[3] - Y; z[0] = X; z[1] = Y; }
+        else if (c === 'br') { z[2] = cl(z0[2] + dx, 0.05, 1 - z0[0]); z[3] = cl(z0[3] + dy, 0.035, 1 - z0[1]); }
+        else { z[0] = cl(z0[0] + dx, 0, Math.max(0, 1 - z0[2])); z[1] = cl(z0[1] + dy, 0, Math.max(0, 1 - z0[3])); }
+        Z[k] = z; paint();
+      };
+      w.onpointerup = w.onpointercancel = () => { w.onpointermove = w.onpointerup = w.onpointercancel = null; if (mv) opt.end(k); };
+    };
+    paint(); return { paint, select: k => { sel = k; paint(); } };
+  }
+  // หน้าตั้งกรอบอ่านบัตร (แอดมิน): เปิด/ปิดรายการ ลากกรอบบนบัตรตัวอย่าง ลองอ่าน แล้วบันทึกใช้ทุกเครื่อง · รูปที่เลือกมาลองไม่ถูกส่งออกจากเครื่อง
+  function zoneSet(pin) {
+    const I = window.IdCard; let C = I.zones(ZN), img = 'lib/idcard-sample.jpg', sel = 'name', run = 0;
+    const o = ov('<h3>🪪 กรอบอ่านบัตร <button class="x" data-close>✕</button></h3><div class="idz"><img src="' + img + '"></div><div class="hint" style="margin:6px 0">แตะรายการ แล้วลากหรือยืดกรอบบนบัตร · ตั้งครั้งเดียวใช้ทุกเครื่อง</div><div class="zl"></div>' +
+      '<div class="idrow" style="margin-top:8px"><div class="idsrc">ลองอ่านกรอบนี้</div><img class="zcut" id="zc"><div id="zt" class="ztx"></div></div>' +
+      '<div class="idbtm"><label class="btn">เปลี่ยนรูปตัวอย่าง<input type="file" accept="image/*" hidden></label><button class="btn" id="zdf">คืนค่าเริ่มต้น</button></div><div class="idbtm"><button class="btn p" id="zsv">💾 บันทึกกรอบ</button></div>');
+    const q = x => o.querySelector(x), w = q('.idz'); let Z, bx;
+    o.addEventListener('click', e => { if (e.target === o) e.stopImmediatePropagation(); }, true);   // แตะพลาดนอกกรอบไม่ปิด
+    const test = async () => {
+      const n = ++run, k = sel; q('#zt').textContent = '⏳ กำลังอ่าน…'; try {
+        q('#zc').src = await I.cut(img, Z[k]); const r = await I.readOne(img, k, Z[k], 0); if (n !== run || !o.parentNode) return;
+        q('#zt').textContent = (k === 'id' ? r.id : k === 'name' ? [r.pre, r.name, r.sur].filter(Boolean).join(' ') : r.txt) || '⚠ อ่านไม่ได้ ลองขยับกรอบให้คลุมข้อความพอดี';
+      } catch (e) { if (n === run) q('#zt').textContent = 'อ่านไม่สำเร็จ: ' + e.message; } };
+    const draw2 = () => {
+      Z = {}; I.FIELDS.forEach(f => { if (C[f.k].on) Z[f.k] = C[f.k].z; }); if (!Z[sel]) sel = 'name';
+      q('.zl').innerHTML = I.FIELDS.map(f => '<div class="zi' + (f.k === sel ? ' on' : '') + '" data-k="' + f.k + '"><s style="background:' + f.color + '"></s><span>' + f.label + '</span>' + (f.must ? '<small class="hint">อ่านเสมอ</small>' : '<button type="button" class="zsw' + (C[f.k].on ? ' on' : '') + '" role="switch" aria-checked="' + !!C[f.k].on + '" aria-label="' + f.label + '"></button>') + '</div>').join('');
+      q('.zl').querySelectorAll('.zi').forEach(r => r.onclick = e => { const k = r.dataset.k; if (e.target.closest('.zsw')) { C[k].on = C[k].on ? 0 : 1; if (C[k].on) sel = k; } else { if (!C[k].on) return toast('เปิดรายการนี้ก่อน'); sel = k; } draw2(); test(); });
+      bx = zoneBoxes(w, Z, { sel, pick: k => { sel = k; q('.zl').querySelectorAll('.zi').forEach(r => r.classList.toggle('on', r.dataset.k === k)); test(); }, end: k => { C[k].z = Z[k].map(n => Math.round(n * 1000) / 1000); test(); } });
+    };
+    q('input[type=file]').onchange = async e => { const fl = e.target.files[0]; e.target.value = ''; const d = fl && await shrink(fl); if (!d) return; img = d; w.querySelector('img').src = d; test(); };
+    q('#zdf').onclick = () => { C = I.zones(null); draw2(); test(); };
+    q('#zsv').onclick = async () => { const old = ZN, b = q('#zsv'); busy(b, 1); setZones(C); try { const r = await API.call('zoneSave', { pin, z: C, by: S.user }); setZones(r); close(o); toast('✓ บันทึกกรอบแล้ว ใช้ทุกเครื่อง'); } catch (e) { setZones(old); busy(b, 0); toast('บันทึกไม่สำเร็จ: ' + e.message, 4000); } };
+    draw2(); test();
   }
   // ถ่ายบัตรจากกล้องมีกรอบ → ป๊อปอัพ "ข้อมูลจากบัตร": เลขบัตรที่อ่านได้ · ชื่อ-นามสกุล จากบัตร [ใช้ข้อมูลนี้] · จากประวัติ (ลูกค้าเดิม) [ใช้ข้อมูลนี้] · ถ่ายใหม่
   async function idPop(root, t, st, list, f, data, retake, onDone) {
     const m = idcardOf(t, f) || {};
     // แถวชื่อ: จากบัตร / จากประวัติ · มีทั้งสองแถว = แตะ "เลือก" · มีแถวเดียว = กรอก/แก้ได้เลย
-    const row = (k, label) => '<div class="idrow" data-src="' + k + '"' + (k === 'hist' ? ' hidden' : '') + '><div class="idsrc">' + label + '</div><div class="idin"><input type="text" data-k="name" placeholder="ชื่อ" disabled><input type="text" data-k="sur" placeholder="นามสกุล" disabled>' +
-      '<button type="button" class="pick" data-pick="' + k + '" hidden>เลือก</button></div></div>';
-    const o = ov('<h3>ข้อมูลจากบัตร <button class="x" data-close>✕</button></h3><img class="idpimg" src="' + data + '"><div class="hint idpst">⏳ กำลังอ่านบัตร… (ครั้งแรกต้องโหลดตัวอ่าน อาจใช้เวลาสักครู่)</div>' +
-      '<div class="f"><label>เลขบัตรที่อ่านได้</label><input type="tel" id="idno" disabled></div>' + row('card', '🪪 จากบัตร') + row('hist', '📁 จากประวัติ') +
+    const row = (k, label) => '<div class="idrow" data-src="' + k + '"' + (k === 'hist' ? ' hidden' : '') + '><div class="idsrc">' + label + '</div>' + (k === 'card' ? '<img class="zcut" id="cutname" hidden>' : '') + '<div class="idin"><input type="text" data-k="name" placeholder="ชื่อ" disabled><input type="text" data-k="sur" placeholder="นามสกุล" disabled>' +
+      '<button type="button" class="pick" data-pick="' + k + '" hidden>เลือก</button></div>' + (k === 'card' ? '<div class="idalt"></div>' : '') + '</div>';
+    const o = ov('<h3>ข้อมูลจากบัตร <button class="x" data-close>✕</button></h3><div class="idz"><img src="' + data + '"></div><div class="hint idzh" hidden>กรอบไม่ตรง? แตะกรอบแล้วลาก ระบบอ่านใหม่เฉพาะกรอบนั้น</div><div class="hint idpst">⏳ กำลังอ่านบัตร… (ครั้งแรกต้องโหลดตัวอ่าน อาจใช้เวลาสักครู่)</div>' +
+      '<div class="f"><label>เลขบัตรที่อ่านได้ <span class="idck" id="ckid"></span></label><img class="zcut" id="cutid" hidden><input type="tel" id="idno" disabled></div>' + row('card', '🪪 จากบัตร') + row('hist', '📁 จากประวัติ') + '<div class="idex"></div>' +
       '<div class="f"><label>เบอร์โทร <span class="hint idth" hidden>(ไม่กรอกเบอร์ใหม่ = ใช้เบอร์ในประวัติ)</span></label><div class="idin"><input type="tel" id="idtold" placeholder="เบอร์ในประวัติ" readonly hidden><input type="tel" id="idtnew" placeholder="เบอร์โทร" disabled></div></div>' +
       '<details class="idraw"><summary>ข้อความที่อ่านได้จากรูป</summary><pre></pre></details><div class="idbtm"><button class="btn" id="idre">📷 ถ่ายใหม่</button><button class="btn p" id="idsv" disabled>💾 บันทึกข้อมูลลูกค้า</button></div>');
     const q = s => o.querySelector(s), R2 = k => q('.idrow[data-src="' + k + '"]'), iv = (k, n) => R2(k).querySelector('[data-k="' + n + '"]');
@@ -405,26 +462,58 @@
       if (!name) { toast('กรอกชื่อก่อน'); iv(sel, 'name').focus(); return; }
       if (idc && !(window.IdCard && IdCard.okId(idc))) { toast('เลขบัตรไม่ถูกต้อง ตรวจอีกครั้ง'); q('#idno').focus(); return; }
       // กรอกฟอร์มก่อน ปิดป๊อปอัพทันที แล้วบันทึกลูกค้าเบื้องหลัง (ป้ายหมุนมุมขวาบน)
-      root = liveRoot(root); put(m.id, idc); put(m.name, name); put(m.sur, sur); put(m.tel, tel);
+      root = liveRoot(root); put(m.id, idc); put(m.name, name); put(m.sur, sur); put(m.tel, tel); o.querySelectorAll('.idex input').forEach(i => { const tf = exField(t, i.dataset.x); if (tf && i.value.trim()) put(tf.id, exVal(tf, i.value.trim())); });
       if (hist && hist.cid && custById(hist.cid)) custPick(root, t, st, hist.cid, false);
       close(o); refreshReq(root, t, st, list);
       custBg(API.call('custSave', { idc, name, sur, tel, cid: hist && hist.cid || '', upd: !!hist && sel === 'card' }));
       if (onDone) onDone();
     };
     if (!window.IdCard) { st1('ตัวอ่านบัตรยังไม่พร้อม · พิมพ์เองในช่องได้'); ready(); return; }
-    let r; try { r = await window.IdCard.read(data, p => { if (/load/i.test(p.status) && p.progress != null) st1('⏳ กำลังโหลดตัวอ่านบัตร ' + Math.round(p.progress * 100) + '%'); }); }
+    let r; try { r = await window.IdCard.read(data, p => { if (/load/i.test(p.status) && p.progress != null) st1('⏳ กำลังโหลดตัวอ่านบัตร ' + Math.round(p.progress * 100) + '%'); }, ZN); }
     catch (e) { st1('อ่านบัตรไม่สำเร็จ: ' + e.message + ' · พิมพ์เองในช่องได้ หรือถ่ายใหม่'); ready(); return; }
     if (!o.parentNode) return;
-    q('.idraw pre').textContent = (r.raw || '').trim() || '(อ่านไม่ได้เลย)';
-    q('#idno').value = r.id || ''; iv('card', 'name').value = r.name || ''; iv('card', 'sur').value = r.sur || '';
-    const nm = r.name ? '' : ' · อ่านชื่อจากบัตรไม่ได้ กรอกเองได้เลย';
-    if (!r.id) { st1('⚠ อ่านเลขบัตรไม่ได้ ลองถ่ายใหม่ให้ชัด ตรง ไม่สะท้อนแสง · หรือพิมพ์เอง' + nm); ready(); return; }
-    st1('⏳ พบเลขบัตร · กำลังค้นประวัติลูกค้า…');
-    let c = null, ce = ''; try { c = await API.call('cust', { idc: r.id }); } catch (e) { ce = e.message; }
-    if (!o.parentNode) return;
-    if (c && (c.name || c.sur)) { hist = c; R2('hist').querySelector('.idsrc').textContent = '📁 จากประวัติ ลูกค้าเดิม ' + (c.cid || ''); iv('hist', 'name').value = c.name || ''; iv('hist', 'sur').value = c.sur || ''; q('#idtold').value = c.tel || ''; sel = 'hist'; st1('✓ พบเลขบัตร · ลูกค้าเดิม ' + (c.cid || '') + (r.name ? ' · แตะเลือกว่าจะใช้ชื่อจากบัตรหรือจากประวัติ' : '')); }
-    else st1((ce ? '✓ พบเลขบัตร · ค้นประวัติไม่สำเร็จ (' + ce + ')' : '✓ พบเลขบัตร · ลูกค้าใหม่') + nm);
-    ready();
+    // ภาพตัดจากบัตรเหนือช่องกรอก ไว้เทียบด้วยตา
+    const cutTo = async k => { const im = q('#cut' + k); if (!im || !r.z[k]) return; try { im.src = await window.IdCard.cut(data, r.z[k], r.ang); im.hidden = false; } catch (e) {} };
+    const showId = () => { q('#idno').value = r.id || ''; const c = q('#ckid'), ok = r.id && r.sure.id; c.textContent = !r.id ? '⚠ อ่านไม่ได้' : ok ? '✓ เลขท้ายถูกต้อง' : '⚠ อ่านไม่ชัด ตรวจเลข'; c.className = 'idck ' + (ok ? 'ok' : 'wa'); cutTo('id'); };
+    const showName = () => {
+      const al = q('.idalt'), warn = []; al.innerHTML = '';
+      [['name', 'ชื่อ'], ['sur', 'นามสกุล']].forEach(([k, lb]) => {
+        const i = iv('card', k); i.value = r[k] || ''; const bad = !r.sure || !r.sure[k], like = likeNames(k, r[k]); i.classList.toggle('chk', !!r[k] && (bad || !!like.length)); i.oninput = () => i.classList.remove('chk'); if (!r[k]) return; if (bad) warn.push(lb);
+        const c = like.concat((r.alt && r.alt[k] || []).filter(x => like.indexOf(x) < 0)).slice(0, 4); if (!c.length) return;
+        const d = document.createElement('div'); d.className = 'hint'; d.append((like.length ? 'คล้ายลูกค้าเดิม/อ่านได้อีกแบบ' : 'อ่านได้อีกแบบ') + ' (' + lb + '): ');
+        c.forEach(x => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip sm'; b.textContent = x; b.onclick = () => { const v = i.value; i.value = x; b.textContent = v; i.classList.remove('chk'); }; d.append(b); }); al.append(d);
+      });
+      if (r.name) { const d = document.createElement('div'); d.className = 'idck ' + (warn.length ? 'wa' : ''); d.textContent = warn.length ? '⚠ ตรวจ' + warn.join('และ') + ' อ่านแต่ละรอบไม่ตรงกัน' : 'เทียบสระและวรรณยุกต์กับภาพก่อนบันทึก'; al.prepend(d); }
+      cutTo('name');
+    };
+    const showEx = k => {
+      const F = window.IdCard.FIELDS.find(x => x.k === k), v = r.ex[k].txt || '', box = q('.idex'); let d = box.querySelector('[data-xb="' + k + '"]');
+      if (!d) { d = document.createElement('div'); d.className = 'f'; d.dataset.xb = k; d.innerHTML = '<label>' + F.label + (exField(t, k) ? '' : ' <span class="hint">(แบบบิลนี้ไม่มีช่องนี้ จะไม่ถูกบันทึก)</span>') + '</label><img class="zcut" id="cut' + k + '" hidden><input type="text" data-x="' + k + '" placeholder="' + (k === 'addr' ? 'อ่านไม่ได้ พิมพ์เองได้' : 'วัน/เดือน/ปี พ.ศ.') + '">'; box.append(d); }
+      d.querySelector('input').value = v; cutTo(k);
+    };
+    let lk = 0;
+    const lookup = async () => {   // ค้นลูกค้าเดิมจากเลขบัตรที่อ่านได้ (อ่านเลขใหม่ = ค้นใหม่)
+      const n = ++lk, nm = () => r.name ? '' : ' · อ่านชื่อจากบัตรไม่ได้ กรอกเองได้เลย'; hist = null; sel = 'card';
+      if (!r.id) { st1('⚠ อ่านเลขบัตรไม่ได้ ลากกรอบน้ำเงินให้ตรงเลข หรือถ่ายใหม่ให้ชัด ตรง ไม่สะท้อนแสง' + nm()); ready(); return; }
+      st1('⏳ พบเลขบัตร · กำลังค้นประวัติลูกค้า…');
+      let c = null, ce = ''; try { c = await API.call('cust', { idc: r.id }); } catch (e) { ce = e.message; }
+      if (!o.parentNode || n !== lk) return;
+      if (c && (c.name || c.sur)) { hist = c; R2('hist').querySelector('.idsrc').textContent = '📁 จากประวัติ ลูกค้าเดิม ' + (c.cid || ''); iv('hist', 'name').value = c.name || ''; iv('hist', 'sur').value = c.sur || ''; q('#idtold').value = c.tel || ''; sel = 'hist'; st1('✓ พบเลขบัตร · ลูกค้าเดิม ' + (c.cid || '') + (r.name ? ' · แตะเลือกว่าจะใช้ชื่อจากบัตรหรือจากประวัติ' : '')); }
+      else st1((ce ? '✓ พบเลขบัตร · ค้นประวัติไม่สำเร็จ (' + ce + ')' : '✓ พบเลขบัตร · ลูกค้าใหม่') + nm());
+      ready();
+    };
+    const raw = () => { q('.idraw pre').textContent = (r.raw || '').trim() || '(อ่านไม่ได้เลย)'; };
+    let rn = 0;
+    q('.idzh').hidden = false;
+    zoneBoxes(q('.idz'), r.z, { end: async k => {   // ลากกรอบ = อ่านใหม่เฉพาะกรอบนั้น
+      const n = ++rn; st1('⏳ อ่านกรอบ ' + window.IdCard.FIELDS.find(x => x.k === k).label + ' ใหม่…'); let x; try { x = await window.IdCard.readOne(data, k, r.z[k], r.ang); } catch (e) { st1('อ่านไม่สำเร็จ: ' + e.message); return; }
+      if (!o.parentNode) return;
+      if (k === 'id') { r.id = x.id; r.sure.id = x.sure; showId(); lookup(); return; }
+      if (k === 'name') { Object.assign(r, { pre: x.pre, name: x.name, sur: x.sur, alt: x.alt }); Object.assign(r.sure, x.sure); showName(); } else { r.ex[k] = x; showEx(k); }
+      r.raw = x.raw; raw(); layout(); if (n === rn) st1((k === 'name' ? x.name : x.txt) ? '✓ อ่านกรอบใหม่แล้ว' : '⚠ กรอบนี้อ่านไม่ได้ ลองขยับอีกนิด หรือพิมพ์เอง');
+    } });
+    raw(); showId(); showName(); Object.keys(r.ex).forEach(showEx);
+    await lookup();
   }
   // บันทึกบิลที่มีแผ่น "ปริ้นเฉพาะเมื่อมีรูปบัตร" แต่ยังไม่มีรูป → ถาม: ถ่ายรูปบัตร / ใช้รูปเก่าของลูกค้า / ไม่ปริ้นรูปบัตร
   async function idAsk(root, t, st, list, f) {
@@ -646,7 +735,7 @@
     let stream; try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); }
     catch (e) { fallback(/NotAllowed|Permission/i.test(e.name + e.message) ? 'ยังไม่ได้อนุญาตให้แอปใช้กล้อง (อนุญาตได้ที่ตั้งค่าเบราว์เซอร์)' : 'กล้องไม่ว่างหรือไม่พบกล้อง'); return; }
     const o = document.createElement('div'); o.className = 'ccam';
-    o.innerHTML = '<video playsinline muted autoplay></video><div class="cc-top"><button type="button" class="cc-x">✕</button><b>ถ่ายบัตรประชาชน</b><span></span></div><div class="cc-hint">วางบัตรให้พอดีกรอบ แล้วกดถ่าย</div><div class="cc-fr"></div>' +
+    o.innerHTML = '<video playsinline muted autoplay></video><div class="cc-top"><button type="button" class="cc-x">✕</button><b>ถ่ายบัตรประชาชน</b><span></span></div><div class="cc-hint">' + (window.IdCard ? 'วางบัตรให้เลขอยู่ในกรอบน้ำเงิน<br>ชื่ออยู่ในกรอบเขียว แล้วกดถ่าย' : 'วางบัตรให้พอดีกรอบ แล้วกดถ่าย') + '</div><div class="cc-fr">' + (window.IdCard ? (Z => window.IdCard.FIELDS.filter(f => f.must).map(f => { const z = Z[f.k].z; return '<div class="zb" style="--k:' + f.color + ';left:' + z[0] * 100 + '%;top:' + z[1] * 100 + '%;width:' + z[2] * 100 + '%;height:' + z[3] * 100 + '%"></div>'; }).join(''))(window.IdCard.zones(ZN)) : '') + '</div>' +
       '<div class="cc-bar"><button type="button" class="cc-gal">🖼 เลือกรูป</button><button type="button" class="cc-sh" aria-label="ถ่าย"></button><span></span></div>';
     document.body.appendChild(o);
     const v = o.querySelector('video'), stop = () => { stream.getTracks().forEach(x => x.stop()); o.remove(); };
@@ -657,7 +746,7 @@
       const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return;
       const vr = v.getBoundingClientRect(), fr = o.querySelector('.cc-fr').getBoundingClientRect(), k = Math.max(vr.width / vw, vr.height / vh), ox = vr.left + (vr.width - vw * k) / 2, oy = vr.top + (vr.height - vh * k) / 2;
       const sx = Math.max(0, (fr.left - ox) / k), sy = Math.max(0, (fr.top - oy) / k), sw = Math.min(vw - sx, fr.width / k), sh = Math.min(vh - sy, fr.height / k);
-      const W = Math.min(1400, Math.round(sw)), c = document.createElement('canvas'); c.width = W; c.height = Math.round(W * sh / sw);
+      const W = Math.min(1600, Math.round(sw)), c = document.createElement('canvas'); c.width = W; c.height = Math.round(W * sh / sw);
       c.getContext('2d').drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
       stop(); onShot(c.toDataURL('image/jpeg', 0.88));
     };

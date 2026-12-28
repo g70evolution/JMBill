@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.110';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.112';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -270,6 +270,14 @@ function logsFor_(nos) {
   return out;
 }
 
+// กรอบอ่านบัตรประชาชน เก็บใน ScriptProperties ID_ZONES = { id|name|bd|exp|addr: { z:[ซ้าย,บน,กว้าง,สูง] สัดส่วนของบัตร, on:0|1 } } · ไม่มี = แอปใช้ค่าเริ่มต้น
+function zoneClean_(z) {
+  const o = {}; ['id', 'name', 'bd', 'exp', 'addr'].forEach(k => {
+    const c = z && z[k], a = c && c.z; if (!Array.isArray(a) || a.length !== 4) return; const n = a.map(Number);
+    if (n.some(x => !isFinite(x) || x < -0.05 || x > 1.05) || n[2] < 0.04 || n[3] < 0.03) return; o[k] = { z: n, on: c.on ? 1 : 0 };
+  }); return o.id && o.name ? o : null;
+}
+function zones_() { try { return zoneClean_(JSON.parse(PropertiesService.getScriptProperties().getProperty('ID_ZONES') || 'null')); } catch (e) { return null; } }
 /* ---------------- API ---------------- */
 const API = {
   init: d => {
@@ -282,7 +290,7 @@ const API = {
     const L = logsFor_(bills.filter(b => !b.done || b.tpl).map(b => b.no));
     bills.forEach(b => b.log = L[b.no] || []);
     memPending_();   // บิลสมาชิกที่ค้างรอส่ง (ชั่วโมงละครั้ง)
-    return { tpls: tpls, bills: bills, since: new Date(since).toISOString(), sv: SCRIPT_VER };
+    return { tpls: tpls, bills: bills, since: new Date(since).toISOString(), sv: SCRIPT_VER, zones: zones_() };
   },
   bill: d => { // บิลเต็ม 1 ใบ (แอปเก็บบิลในเครื่องแบบตัดเลขบัตร ดึงอันนี้ก่อนแก้/ปริ้น)
     const t = tplGet_(d.tpl), sh = ss_().getSheetByName(billTab_(t.code)); if (!sh) return null; const row = findRow_(sh, s_(d.no)); if (row < 0) return null;
@@ -466,6 +474,10 @@ const API = {
       return { cid: s_(r[K['รหัสลูกค้า']]), name: s_(r[K['ชื่อ']]), sur: s_(r[K['นามสกุล']]), has: !!id, pic: id && d.pin ? id : '', bill: m[1] || '', date: m[2] ? (+m[4]) + '/' + (+m[3]) + '/' + m[2] : '' };
     }
     return null;
+  },
+  zoneSave: d => {   // กรอบอ่านบัตร (แอดมินตั้งจากแอป) ใช้ทุกเครื่อง
+    editPin_(d.pin); const z = zoneClean_(d.z); if (!z) throw new Error('ข้อมูลกรอบไม่ถูกต้อง');
+    PropertiesService.getScriptProperties().setProperty('ID_ZONES', JSON.stringify(z)); return z;
   },
   checkPin: d => { editPin_(d.pin); return true; },
   // ลบรูปบัตรในบิลจำนำ (แม่แบบที่ส่งไปแอปจำนำ) ที่ออกบิลเกิน d.days วัน (ค่าเริ่ม 365) · ลบแค่รูป (ย้ายลงถังขยะ Drive กู้ได้ 30 วัน) ข้อมูลอื่นเก็บเหมือนเดิม

@@ -59,7 +59,7 @@
     if (out.length) b.img[f.id] = out; else delete b.img[f.id];
   }
   const local = {
-    init: () => { const D = db(); return { tpls: D.tpls, bills: D.bills, since: '2000-01-01T00:00:00Z', sv: 'ทดลอง' }; },
+    init: () => { const D = db(); return { tpls: D.tpls, bills: D.bills, since: '2000-01-01T00:00:00Z', sv: 'ทดลอง', zones: D.zones || null }; },
     bill: d => db().bills.find(b => b.no === d.no) || null,
     older: () => ({ bills: [], since: '2000-01-01T00:00:00Z' }),
     reserve: d => { const D = db(), k = be(), key = d.tpl + String(k.y).slice(-2) + k.m; D.num[key] = (D.num[key] || 0) + 1; put(D); return { no: 'JMB' + key + '-' + String(D.num[key]).padStart(3, '0') }; },
@@ -110,6 +110,7 @@
     bmList: d => (d.ver === 'demo1' ? { v: 'demo1', same: 1 } : { v: 'demo1', c: { nb: 12, nm: 4 }, B: [['VIVO', 1, 1, 15], ['APPLE', 0, 1, 75], ['SAMSUNG', 0, 1, 21], ['OPPO', 0, 1, 16], ['NOKIA', 0, 0, 1]],
       M: [['APPLE', 'IPHONE 13', 1, 1, 25, 'IP13'], ['APPLE', 'IPHONE 11', 0, 1, 30, ''], ['APPLE', 'IPHONE 12', 0, 1, 20, ''], ['APPLE', 'IPHONE 15 PRO MAX', 0, 1, 9, '15PM'], ['APPLE', 'IPHONE 7', 0, 1, 5, ''], ['APPLE', 'IPHONE 6S', 0, 0, 1, ''], ['SAMSUNG', 'A54', 0, 1, 12, ''], ['SAMSUNG', 'A14', 0, 1, 9, ''], ['OPPO', 'A58', 0, 1, 10, ''], ['VIVO', 'Y36', 0, 1, 15, '']] }),
     models: () => [['APPLE', 'IPHONE 11', 30], ['APPLE', 'IPHONE 13', 25], ['APPLE', 'IPHONE 12', 20], ['SAMSUNG', 'A54', 12], ['SAMSUNG', 'A14', 9], ['OPPO', 'A58', 10], ['OPPO', 'RENO 8', 6], ['VIVO', 'Y36', 15], ['VIVO', 'Y17', 8], ['XIAOMI', 'REDMI NOTE 12', 9], ['REALME', 'C55', 5]],
+    zoneSave: d => { if (PIN && d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); const D = db(); D.zones = d.z; put(D); return d.z; },
     checkPin: d => { if (PIN && d.pin !== PIN) throw new Error('รหัสไม่ถูกต้อง'); return true; },
     // คิวปริ้นกลาง (โหมดทดลองเก็บใน localStorage ของเครื่องนี้ · เปิด ?station ในแท็บอื่นของเครื่องเดียวกันเพื่อลอง)
     printQ: d => { const D = db(), id = 'Q' + Date.now().toString(36).toUpperCase(); (D.pq = D.pq || []).push({ id, at: new Date().toISOString(), t0: d.t0 || 0, by: d.by || '', bno: d.bno || '', names: d.names || '', imgs: d.imgs || [], st: 'รอ', po: d.po || null }); put(D); return { id, seen: D.pqSeen ? Math.round((Date.now() - D.pqSeen) / 1000) : -1 }; },
