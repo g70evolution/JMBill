@@ -16,7 +16,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Web.Extensio
 # ถ้าโปรแกรมพัง: แจ้งข้อความบนจอ + จดไว้ที่ %APPDATA%\JMBillPrint\error.log (ไม่ปิดเงียบ)
 trap { $m = "$($_.Exception.Message)`nบรรทัด $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())"; try { [IO.File]::AppendAllText((Join-Path $env:APPDATA 'JMBillPrint\error.log'), "$(Get-Date -Format s) $VER $m`r`n") } catch {}; [Windows.Forms.MessageBox]::Show("โปรแกรมเจอข้อผิดพลาด ส่งภาพนี้ให้แอดมิน`n`n$m", "JMBill $VER") | Out-Null; exit 1 }
 
-$VER = 'v3.14'
+$VER = 'v3.15'
 $APP_URL = 'https://g70evolution.github.io/JMBill/'
 $DIR = Join-Path $env:APPDATA 'JMBillPrint'; if (-not (Test-Path $DIR)) { New-Item -ItemType Directory -Path $DIR | Out-Null }
 $CFG_FILE = Join-Path $DIR 'settings.json'
@@ -174,6 +174,8 @@ $tip = New-Object Windows.Forms.Label; $tip.Dock = 'Bottom'; $tip.Height = 20; $
 # ตัวอย่างด้านขวา: คลิกรายการในตาราง = แสดงบิลนั้น (ดับเบิลคลิก = เปิดใหญ่)
 $pvl = New-Object Windows.Forms.Label; $pvl.SetBounds(704, 54, 350, 22); $pvl.Font = New-Object Drawing.Font('Tahoma', 10, [Drawing.FontStyle]::Bold); $pvl.Text = 'ตัวอย่าง: แผ่นทดสอบ'; $pvl.Anchor = 'Top,Left,Right'
 $pv = New-Object Windows.Forms.PrintPreviewControl; $pv.SetBounds(704, 78, 350, 660); $pv.AutoZoom = $true; $pv.Anchor = 'Top,Left,Right,Bottom'; $pv.BackColor = [Drawing.Color]::FromArgb(229, 231, 235)
+$btPv = New-Object Windows.Forms.Button; $btPv.Text = '👁 ดูตัวอย่าง'; $btPv.Font = New-Object Drawing.Font('Tahoma', 11, [Drawing.FontStyle]::Bold); $btPv.SetBounds(20, 20, 170, 40); $btPv.BackColor = [Drawing.Color]::White; $btPv.Visible = $false; $pv.Controls.Add($btPv)
+$script:pvOn = 
 $F.Controls.AddRange(@($big, $on, $gb, $lN, $txN, $lP, $nuP, $lSt, $chA, $btR, $cnt, $lv, $pvl, $pv, $tip, $hdr))
 
 # ไอคอนข้างนาฬิกา: ย่อหน้าต่างแล้วยังทำงานต่อ
@@ -418,13 +420,14 @@ function Show-Preview($imgs, [string]$name) {
 }
 $errBox = { param($x) [Windows.Forms.MessageBox]::Show("ทำไม่ได้: $x", 'JMBill') | Out-Null }
 $btT.add_Click({ try { $pl = @(Prn-List); if (-not $pl.Count) { throw 'ยังไม่ได้ติ๊กเครื่องปริ้นที่ใช้' }; foreach ($pn in $pl) { $doc = New-Doc @(Test-Page $pn) 'JMBill ทดสอบ' $pn; $doc.PrintController = New-Object Drawing.Printing.StandardPrintController; try { $doc.Print() } finally { $doc.Dispose() } }; Refresh-Prn } catch { & $errBox $_.Exception.Message } })
-$btV.add_Click({ try { $sel = Sel-Cache; if ($sel) { Show-Preview $sel.imgs ("JMBill " + $sel.bno) } else { Show-Preview @(Test-Page) 'JMBill ทดสอบ' } } catch { & $errBox $_.Exception.Message } })
+$btV.add_Click({ if ($lv.SelectedItems.Count -and -not (Sel-Cache)) { Load-Sel ([string]$lv.SelectedItems[0].Tag) { $btV.PerformClick() }; return }; try { $sel = Sel-Cache; if ($sel) { Show-Preview $sel.imgs ("JMBill " + $sel.bno) } else { Show-Preview @(Test-Page) 'JMBill ทดสอบ' } } catch { & $errBox $_.Exception.Message } })
 function Sel-Cache { if ($lv.SelectedItems.Count) { return $script:cache[[string]$lv.SelectedItems[0].Tag] }; return $null }
 # แสดงตัวอย่างด้านขวาตามรายการที่เลือก (ใช้ค่าตั้งปริ้นปัจจุบัน)
 function Show-Inline([string]$msg) {
   try {
-    $old = $pv.Document; $c = Sel-Cache
+    $old = $pv.Document; $c = Sel-Cache; $selId = $(if ($lv.SelectedItems.Count) { [string]$lv.SelectedItems[0].Tag } else { '' }); $btPv.Visible = $false
     if ($msg) { $pvl.Text = $msg; $pv.Document = $null }
+    elseif ($selId -and $script:pvOn -ne $selId) { $pvl.Text = "ตัวอย่าง: $([string]$lv.SelectedItems[0].SubItems[1].Text)"; $pv.Document = $null; $btPv.Visible = $true; $btPv.BringToFront() }
     elseif ($c -and $c.imgs.Count) { $pvl.Text = "ตัวอย่าง: $($c.bno) ($($c.imgs.Count) แผ่น)"; $pv.Columns = [Math]::Min(3, $c.imgs.Count); $pv.Document = New-Doc $c.imgs ("JMBill " + $c.bno) $(if ($c.po) { [string]$c.po['prn'] } else { '' }) $c.po }
     elseif ($c) { $pvl.Text = "ตัวอย่าง: $($c.bno) · ไม่มีรูปแล้ว (เก็บไว้ 3 วัน)"; $pv.Document = $null }
     else { $pvl.Text = 'ตัวอย่าง: แผ่นทดสอบ'; $pv.Columns = 1; $pv.Document = New-Doc @(Test-Page) 'JMBill ทดสอบ' }
@@ -474,15 +477,12 @@ function Set-Row($j, [string]$st, [double]$pick, [double]$pat) {
   $it.SubItems[7].Text = $st; $it.ToolTipText = $(if ($st -eq 'ผิดพลาด' -and $j['err']) { 'สาเหตุ: ' + [string]$j['err'] } elseif ([string]$j['bno'] -eq 'ทดลองปริ้น') { 'คำสั่งทดลองปริ้น จาก ' + [string]$j['by'] + ' · ' + [string]$j['names'] } else { '' }); if ($j['prn']) { $it.SubItems[8].Text = [string]$j['prn'] } elseif ($j['sn']) { $it.SubItems[8].Text = [string]$j['sn'] }
   $it.ForeColor = switch ($st) { 'ปริ้นแล้ว' { [Drawing.Color]::DarkGreen } 'ผิดพลาด' { [Drawing.Color]::Crimson } 'ยกเลิก' { [Drawing.Color]::Gray } default { [Drawing.Color]::DarkOrange } }
 }
-$lv.add_SelectedIndexChanged({
-  $btR.Enabled = $false; $has = [bool]$lv.SelectedItems.Count; $btU.Enabled = $has
-  $btX.Enabled = $has -and ($lv.SelectedItems[0].SubItems[7].Text -in @('รอ', 'กำลังปริ้น', 'รอกดปริ้น'))
-  if (-not $has) { Show-Inline; return }
-  $id = [string]$lv.SelectedItems[0].Tag
-  if (-not $script:cache.ContainsKey($id)) { $loc = @(Load-Local $id); if ($loc.Count) { $j0 = $script:jobs[$id]; if ($null -eq $j0) { $j0 = @{ id = $id; bno = [string]$lv.SelectedItems[0].SubItems[1].Text } }; $script:cache[$id] = @{ id = $id; bno = [string]$j0['bno']; imgs = $loc; j = $j0; po = (Load-Po $id) } } }
-  if ($script:cache.ContainsKey($id)) { $btR.Enabled = [bool]$script:cache[$id].imgs.Count; Show-Inline; return }
+# คลิกรายการ = ยังไม่โหลด/วาดตัวอย่าง (เบาเครื่อง) · กดปุ่ม 👁 ดูตัวอย่าง ค่อยโหลดรูป
+function Load-Sel([string]$id, [scriptblock]$then) {   # หารูปบิล: ในหน่วยความจำ → โฟลเดอร์ประวัติ → เซิร์ฟเวอร์ แล้วเรียก $then
+  if (-not $script:cache.ContainsKey($id)) { $loc = @(Load-Local $id); if ($loc.Count) { $j0 = $script:jobs[$id]; if ($null -eq $j0) { $j0 = @{ id = $id; bno = '' } }; $script:cache[$id] = @{ id = $id; bno = [string]$j0['bno']; imgs = $loc; j = $j0; po = (Load-Po $id) } } }
+  if ($script:cache.ContainsKey($id)) { & $then; return }
   Show-Inline 'กำลังโหลดรูปบิล…'
-  $script:want = $id
+  $script:want = $id; $script:wantDo = $then
   Call-Api 'printImgs' @{ id = $id } {
     param($r, $err)
     $id2 = $script:want; $j = $script:jobs[$id2]; if ($null -eq $j) { $j = @{ id = $id2; bno = '' } }
@@ -490,10 +490,17 @@ $lv.add_SelectedIndexChanged({
     $ims = @(); foreach ($u in @($r)) { if ($u) { try { $ims += To-Image $u } catch {} } }
     if ($ims.Count) { Save-Local $id2 ([string]$j['bno']) $r }
     $script:cache[$id2] = @{ id = $id2; bno = [string]$j['bno']; imgs = $ims; j = $j }
-    if ($lv.SelectedItems.Count -and [string]$lv.SelectedItems[0].Tag -eq $id2) { $btR.Enabled = [bool]$ims.Count; Show-Inline }
+    if ($lv.SelectedItems.Count -and [string]$lv.SelectedItems[0].Tag -eq $id2) { & $script:wantDo }
   }
+}
+$lv.add_SelectedIndexChanged({
+  $has = [bool]$lv.SelectedItems.Count; $btR.Enabled = $has; $btU.Enabled = $has
+  $btX.Enabled = $has -and ($lv.SelectedItems[0].SubItems[7].Text -in @('รอ', 'กำลังปริ้น', 'รอกดปริ้น'))
+  if (-not $has) { $script:pvOn = '' }
+  Show-Inline
 })
-$lv.add_DoubleClick({ $c = Sel-Cache; if ($c -and $c.imgs.Count) { try { Show-Preview $c.imgs ("JMBill " + $c.bno) } catch { & $errBox $_.Exception.Message } } })
+$btPv.add_Click({ if (-not $lv.SelectedItems.Count) { return }; $id = [string]$lv.SelectedItems[0].Tag; $script:pvOn = $id; Load-Sel $id { Show-Inline } })
+$lv.add_DoubleClick({ $btPv.PerformClick() })
 function Do-Print($c) {   # ปริ้นงานจากที่เก็บในเครื่อง (ใช้ทั้งงานใหม่และปริ้นซ้ำ)
   if ($null -eq $c) { return $false }; if ($null -eq $c.j) { $c.j = @{ id = $c.id; bno = $c.bno } }; if ($null -eq $c.imgs) { $c.imgs = @() }
   $big.Text = "🖨 กำลังปริ้น $($c.bno) ($($c.imgs.Count) แผ่น)"; $big.BackColor = [Drawing.Color]::FromArgb(255, 237, 213); [Windows.Forms.Application]::DoEvents()
@@ -559,7 +566,9 @@ function Run-Reprint {
 }
 $btR.add_Click({
   if (-not $lv.SelectedItems.Count) { return }
-  $id = [string]$lv.SelectedItems[0].Tag; $c = $script:cache[$id]
+  $id = [string]$lv.SelectedItems[0].Tag
+  if (-not $script:cache.ContainsKey($id)) { Load-Sel $id { if ($script:cache.ContainsKey([string]$script:want) -or $script:cache.ContainsKey([string]$lv.SelectedItems[0].Tag)) { $btR.PerformClick() } }; return }   # ยังไม่เคยโหลดรูป → โหลดก่อนแล้วกดต่อให้เอง
+  $c = $script:cache[$id]
   if (-not $c -or -not $c.imgs.Count) { [Windows.Forms.MessageBox]::Show('ไม่มีรูปบิลนี้แล้ว ปริ้นซ้ำไม่ได้', 'JMBill') | Out-Null; return }
   $ix = $null; if ($c.imgs.Count -gt 1) { $ix = Pick-Pages $c; if ($null -eq $ix) { return } }   # หลายแผ่น = เลือกก่อนว่าจะปริ้นแผ่นไหน
   $script:rpI = $ix; $script:rp = $id; $big.Text = "↻ เตรียมปริ้นซ้ำ $($c.bno)…"; $big.BackColor = [Drawing.Color]::FromArgb(255, 237, 213); Run-Reprint
