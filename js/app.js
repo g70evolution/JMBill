@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.116';
+  const VERSION = 'v0.1.117';
   const NEED_SCRIPT = 'v0.1.112';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -490,17 +490,17 @@
     let r; try { r = await window.IdCard.read(data, p => { if (/load/i.test(p.status) && p.progress != null) st1('⏳ กำลังโหลดตัวอ่านบัตร ' + Math.round(p.progress * 100) + '%'); }, ZN); }
     catch (e) { if (!o.parentNode) return; st1(''); toast('อ่านบัตรไม่สำเร็จ: ' + e.message + ' · พิมพ์เองในช่องได้ หรือถ่ายใหม่', 5000); ready(); return; }
     if (!o.parentNode) return;
-    // อ่านได้มากกว่า 1 แบบ = ปุ่มให้เลือก เรียงจากซ้ำมากไปน้อย แบบแรกเลือกไว้ให้แล้ว · 👤 = ชื่อลูกค้าเดิมที่สะกดใกล้กัน
-    const opts = (box, inp, list, like, onPick) => {
-      const L = list.map(x => [x, x]).concat(like.filter(x => list.indexOf(x) < 0).map(x => [x, '👤 ' + x])); box.innerHTML = ''; inp.oninput = () => mark();
+    // อ่านได้มากกว่า 1 แบบ = ปุ่มให้เลือก เรียงจากซ้ำมากไปน้อย แบบแรกเลือกไว้ให้แล้ว · ตัวหนังสือเขียว = แนะนำ (ตรงกับชื่อลูกค้าเดิม)
+    const opts = (box, inp, list, like, onPick, known) => {
+      const L = list.concat(like.filter(x => list.indexOf(x) < 0)); box.innerHTML = ''; inp.oninput = () => mark();
       const mark = () => box.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.v === inp.value));
-      if (L.length > 1) L.forEach(([v, lb]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip sm'; b.dataset.v = v; b.textContent = lb; b.onclick = () => { inp.value = v; mark(); if (onPick) onPick(v); }; box.append(b); }); mark();
+      if (L.length > 1) L.forEach(v => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip sm' + (known && known(v) ? ' rec' : ''); b.dataset.v = v; b.textContent = v; b.onclick = () => { inp.value = v; mark(); if (onPick) onPick(v); }; box.append(b); }); mark();
     };
     const showId = () => {
       const i = q('#idno'), c = q('#ckid'), ok = r.id && r.sure.id; i.value = r.id || ''; i.placeholder = r.id ? '' : 'อ่านไม่ได้ พิมพ์เองหรือถ่ายใหม่'; c.textContent = ok ? '✓' : r.id ? '⚠ ตรวจเลข' : ''; c.className = 'idck ' + (ok ? 'ok' : 'wa');
       const L = (r.ids || []).slice(); if (r.id && L.indexOf(r.id) < 0) L.unshift(r.id); opts(q('#altid'), i, L, [], v => { r.id = v; lookup(); });
     };
-    const showName = () => [['name', 'ชื่อ'], ['sur', 'นามสกุล']].forEach(([k, lb]) => { const i = iv('card', k); i.value = r[k] || ''; i.placeholder = r[k] ? lb : 'อ่านไม่ได้'; opts(q('#alt' + k), i, [r[k]].concat(r.alt && r.alt[k] || []).filter(Boolean), r[k] ? likeNames(k, r[k]) : []); });
+    const showName = () => [['name', 'ชื่อ'], ['sur', 'นามสกุล']].forEach(([k, lb]) => { const i = iv('card', k); i.value = r[k] || ''; i.placeholder = r[k] ? lb : 'อ่านไม่ได้'; opts(q('#alt' + k), i, [r[k]].concat(r.alt && r.alt[k] || []).filter(Boolean), r[k] ? likeNames(k, r[k]) : [], null, v => PAWN.c.some(u => String(u[k === 'name' ? 1 : 2] || '').trim() === v)); });
     const showEx = k => {
       const F = window.IdCard.FIELDS.find(x => x.k === k), v = r.ex[k].txt || '', box = q('.idex'); let d = box.querySelector('[data-xb="' + k + '"]');
       if (!d) { d = document.createElement('div'); d.className = 'f'; d.dataset.xb = k; d.innerHTML = '<label>' + F.label + (exField(t, k) ? '' : ' <span class="hint">(แบบบิลนี้ไม่มีช่องนี้ จะไม่ถูกบันทึก)</span>') + '</label><input type="text" data-x="' + k + '" placeholder="' + (k === 'addr' ? 'อ่านไม่ได้ พิมพ์เองได้' : 'วัน/เดือน/ปี พ.ศ.') + '">'; box.append(d); }

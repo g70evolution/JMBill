@@ -308,3 +308,4 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 .ztx{font-size:16px;font-weight:700;min-height:22px}.idbtm label.btn{cursor:pointer}
 .zdot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
 .idin .idc{flex:1;min-width:0}.idc label{display:block;font-size:12.5px;color:var(--mut);margin-bottom:3px}.idc input{width:100%;box-sizing:border-box}.idin{align-items:flex-end}.idrow .pick{height:36px}.idalt:empty{display:none}.idalt.r{text-align:right}
+.idalt .chip.rec:not(.on){color:#15803d;font-weight:700}
