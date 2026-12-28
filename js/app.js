@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.115';
+  const VERSION = 'v0.1.116';
   const NEED_SCRIPT = 'v0.1.112';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -198,7 +198,7 @@
   function draw() {
     const t = tpl();
     $('tplBtn').innerHTML = t ? esc(t.code + ' ' + t.name) + ' ▾' : 'ไม่มีแม่แบบ';
-    $('tplBtn').style.color = t ? t.color : ''; document.documentElement.style.setProperty('--c', '#ea580c'); { const tb = $('top'); if (tb) tb.style.background = t && t.color || ''; const mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = t && t.color || '#ea580c'; }   // แถบหัวแอป = สีประจำแบบบิล
+    $('tplBtn').style.color = t ? t.color : ''; document.documentElement.style.setProperty('--c', '#ea580c'); document.documentElement.style.setProperty('--tc', t && t.color || '#ea580c'); { const tb = $('top'); if (tb) tb.style.background = t && t.color || ''; const mt = document.querySelector('meta[name=theme-color]'); if (mt) mt.content = t && t.color || '#ea580c'; }   // แถบหัวแอป = สีประจำแบบบิล
     document.querySelectorAll('#nav button[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === S.view));
     { const mb = $('modeBtn'), n = modeNext(); mb.hidden = !n; if (n) mb.innerHTML = '<b><span class="mtag" style="background:' + esc(n.color) + '">' + esc(n.code) + '</span></b>⇄ ' + esc(n.name); }
     updCnt();
