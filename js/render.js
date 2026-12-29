@@ -390,5 +390,5 @@
     const at = d.at && !isNaN(new Date(d.at)) ? new Date(d.at).toISOString() : new Date().toISOString(), s0 = (t.statuses[0] || {}).name || '';
     return { no: String(d.no || raw['เลขที่สัญญา'] || ''), tpl: t.code, at, sat: at, by: String(d.by || raw['ผู้บันทึก'] || ''), st: s0, done: false, ref: '', v, img: {}, log: [] };
   }
-  window.BillRender = { shortModel, fromRaw, toIsoDate, calcVal, noColor, qColor, parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
+  window.BillRender = { shortModel, fromRaw, toIsoDate, calcVal, noColor, qColor, hexA, parsePass, splitModel, BRAND_C, PX, PAPER, PALETTE, hashColor, optColor, money, thDate, thDateTime, fill, fmtVal, drawPage, pageEls, prepare, loadImg, print, method, IS_IOS };
 })();

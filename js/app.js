@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.118';
+  const VERSION = 'v0.1.119';
   const NEED_SCRIPT = 'v0.1.118';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -82,15 +82,52 @@
     return out;
   }
   const thDay = at => { const d = new Date(at), n = new Date(); return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate(); };   // ป้ายคิวแสดงเฉพาะบิลวันนี้
-  function cardHtml(t, b, age) {
-    const s = sumOf(t, b), cols = stripeColors(t, b);
-    const refErr = b.st !== 'ลบแล้ว' && b.ref && /ผิดพลาด/.test(b.ref), wantSync = b.st !== 'ลบแล้ว' && window.BILL_SYNCNOW(t, b);
-    return '<div class="card" data-no="' + esc(b.no) + '"><div class="strip">' + cols.map(c => '<i style="background:' + esc(c) + '"></i>').join('') + '</div>' +
-      '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span>' + (b.pending ? ' <span class="pend">⏳ กำลังบันทึก</span>' : '') +
-      (b.q && thDay(b.at) ? '<span class="qn" style="background:' + esc(R.qColor(b.q)) + '">คิว ' + b.q + '</span>' : '') + '<span class="no">' + esc(b.no) + '</span> ' + (refErr || (wantSync && !b.ref) ? '<span class="warnb">ยังไม่ส่งแอปหลัก</span>' : '') +
-      '<br>' + esc([s.name, s.item, s.sym].filter(Boolean).join(' · ')) + (s.amt ? ' · ' + esc(s.amt) + ' ฿' : '') +
-      '<br><span class="sm">' + esc(R.thDateTime(b.at)) + (s.tel ? ' · ' + esc(s.tel) : '') + (b.done ? '' : ' · ' + esc(ago(b.sat || b.at))) + '</span>' + (age ? ageTag(b) : '') + '</div>';
+  // ---------- การ์ดบิล (ปรับหน้าตาได้ในหน้าแก้แม่แบบ แท็บ การ์ด: t.card) ----------
+  const CARD_SHOW = { q: 1, strip: 1, st: 1, by: 0, quick: 1, tel: 1 };
+  function cardCfg(t) { const c = t.card || {}; return { l1: c.l1 || '', l2: c.l2 || '', tags: c.tags || [], hl: c.hl !== false, show: Object.assign({}, CARD_SHOW, c.show || {}), quick: c.quick || null }; }
+  function tagHit(t, b, r) {   // ป้ายเด่น: หัวข้อ r.f มีค่า r.v (ว่าง = มีค่าอะไรก็ได้/ติ๊ก)
+    if (r.f === '@สถานะ') return b.st === r.v;
+    const f = field(t, r.f); if (!f) return false; const x = b.v[f.id];
+    if (x == null || x === '' || x === false || (Array.isArray(x) && !x.length)) return false;
+    if (!r.v) return true; return [].concat(x).some(y => String(y) === r.v);
   }
+const REP_QUICK = { 'รอซ่อม': ['ซ่อมเสร็จ รอรับ', 'ซ่อมไม่ผ่าน รอคืน'], 'รออะไหล่': ['ซ่อมเสร็จ รอรับ', 'ซ่อมไม่ผ่าน รอคืน'], 'กำลังซ่อม': ['ซ่อมเสร็จ รอรับ', 'ซ่อมไม่ผ่าน รอคืน'], 'ซ่อมเสร็จ รอรับ': ['ลูกค้ารับแล้ว'], 'ซ่อมไม่ผ่าน รอคืน': ['คืนเครื่องแล้ว'] };
+  window.BILL_QUICK = (t, b) => quickSt(t, b, cardCfg(t));
+  function quickSt(t, b, cfg) {   // ปุ่มเปลี่ยนสถานะลัด: ตั้งเองต่อสถานะ · ไม่ได้ตั้ง = สถานะถัดไป
+    if (b.st === 'ลบแล้ว') return [];
+    if (cfg.quick && cfg.quick[b.st]) return cfg.quick[b.st].filter(n => n !== b.st && t.statuses.some(x => x.name === n));
+    if (t.sync && t.sync.to === 'repair' && REP_QUICK[b.st]) { const r = REP_QUICK[b.st].filter(n => t.statuses.some(x => x.name === n)); if (r.length) return r; }   // บิลซ่อม (ยังไม่ได้ตั้งเอง): ตามที่พี่กำหนด
+    if (b.done) return [];
+    const i = t.statuses.findIndex(x => x.name === b.st), nx = t.statuses[i + 1]; return nx ? [nx.name] : [];
+  }
+  function cardLine(t, b, txt) { return R.fill(t, b, txt).split(' · ').map(x => x.trim()).filter(x => x && x !== '฿' && !/^[-–]?\s*฿?$/.test(x)).join(' · '); }
+  function cardHtml(t, b, age) {
+    const s = sumOf(t, b), cfg = cardCfg(t), sh = cfg.show, cols = stripeColors(t, b);
+    const refErr = b.st !== 'ลบแล้ว' && b.ref && /ผิดพลาด/.test(b.ref), wantSync = b.st !== 'ลบแล้ว' && window.BILL_SYNCNOW(t, b);
+    const tags = cfg.tags.filter(r => r && r.f && tagHit(t, b, r)), hc = cfg.hl && tags.length ? tags[0].c || '#dc2626' : '';
+    const l1 = cfg.l1 ? cardLine(t, b, cfg.l1) : [s.name, s.item, s.sym].filter(Boolean).join(' · ') + (s.amt ? ' · ' + s.amt + ' ฿' : '');
+    const l2 = cfg.l2 ? cardLine(t, b, cfg.l2) : R.thDateTime(b.at) + (s.tel ? ' · ' + s.tel : '');
+    const qs = sh.quick ? quickSt(t, b, cfg) : [], tel = sh.tel && s.tel ? String(s.tel).replace(/[^\d+]/g, '') : '';
+    return '<div class="card' + (hc ? ' hl' : '') + '" data-no="' + esc(b.no) + '"' + (hc ? ' style="border-color:' + esc(hc) + ';box-shadow:inset 0 0 0 1px ' + esc(hc) + ';background:' + esc(R.hexA ? R.hexA(hc, 0.06) : '#fff') + '"' : '') + '>' +
+      (sh.strip ? '<div class="strip">' + cols.map(c => '<i style="background:' + esc(c) + '"></i>').join('') + '</div>' : '') +
+      (sh.st ? '<span class="badge" style="background:' + esc(stColor(t, b.st)) + '">' + esc(b.st) + '</span>' : '') + (b.pending ? ' <span class="pend">⏳ กำลังบันทึก</span>' : '') +
+      tags.map(r => '<span class="ctag" style="background:' + esc(r.c || '#dc2626') + '">' + esc(r.t || r.v || r.f) + '</span>').join('') +
+      (sh.q && b.q && thDay(b.at) ? '<span class="qn" style="background:' + esc(R.qColor(b.q)) + '">คิว ' + b.q + '</span>' : '') + '<span class="no">' + esc(b.no) + '</span> ' + (refErr || (wantSync && !b.ref) ? '<span class="warnb">ยังไม่ส่งแอปหลัก</span>' : '') +
+      (l1 ? '<br>' + esc(l1) : '') +
+      '<br><span class="sm">' + esc(l2) + (sh.by && b.by ? ' · ' + esc(b.by) : '') + (b.done ? '' : ' · ' + esc(ago(b.sat || b.at))) + '</span>' + (age ? ageTag(b) : '') +
+      (qs.length || tel ? '<div class="cacts">' + qs.map(n => '<button type="button" class="cq" data-qs="' + esc(n) + '" style="--sc:' + esc(stColor(t, n)) + '">➜ ' + esc(n) + '</button>').join('') +
+        (tel ? '<a class="ctel" href="tel:' + esc(tel) + '">📞 โทร</a>' : '') + '</div>' : '') + '</div>';
+  }
+  // ปุ่มบนการ์ด: ไม่เปิดหน้าบิล · เปลี่ยนสถานะลัด = ถ้าสถานะนั้นไม่ต้องกรอกอะไร บันทึกทันที
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('.card .ctel'); if (a) { e.stopPropagation(); return; }
+    const q = e.target.closest && e.target.closest('.card [data-qs]'); if (!q) return;
+    e.stopPropagation(); e.preventDefault();
+    const card = q.closest('.card'), b = S.bills.find(x => x.no === card.dataset.no); if (!b || card.closest('.cprev')) return;
+    const t = tpl(b.tpl), st = t.statuses.find(x => x.name === q.dataset.qs); if (!st) return;
+    const o = statusForm(b, st.name);
+    if (o && !fieldsFor(t, st.name).length) o.querySelector('#sok').click();   // ไม่มีช่องต้องกรอก → บันทึกเลย (หมายเหตุว่าง)
+  }, true);
   function ageTag(b) {   // หน้าจัดการบิล: ค้างมากี่วันนับจากวันออกบิล · เกิน 7 วันเป็นสีแดง
     const d = Math.floor((Date.now() - new Date(b.at).getTime()) / 864e5);
     return d < 1 ? '' : '<span class="age' + (d > 7 ? ' old' : '') + '">ค้าง ' + d + ' วัน</span>';
@@ -1355,6 +1392,7 @@
       if ((st.print || []).length) preview(nb, st.print);
       qAdd({ no: 'S|' + b.no + '|' + Date.now(), bno: b.no, kind: 'status', req: { tpl: t.code, no: b.no, st: stName, v, images, by: S.user, note } });
     };
+    return o;
   }
 
   // ---------- ประวัติบิล ----------
@@ -1398,7 +1436,7 @@
       ['input', 'change', 'click'].forEach(ev => root.addEventListener(ev, fire)); root.addEventListener('jmb-img', fire); onCh(st); }
     return st;
   }
-  window.App = { S, toast, ov, close, esc, busy, draw, tpl, formPreview };
+  window.App = { S, toast, ov, close, esc, busy, draw, tpl, formPreview, cardHtml };
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   document.addEventListener('gesturestart', e => e.preventDefault());   // กันซูมสองนิ้วบน iPhone (iPhone ไม่สนค่าใน viewport) · แตะสองครั้งกันด้วย touch-action ใน CSS
   document.addEventListener('DOMContentLoaded', boot);

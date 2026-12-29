@@ -50,7 +50,7 @@
 
   function draw() {
     const ed = document.getElementById('ed'), t = T();
-    const tabs = [['gen', 'ทั่วไป'], ['form', 'ฟอร์ม'], ['st', 'สถานะ'], ['print', 'หน้าปริ้น'], ['sync', 'ส่งแอปหลัก']];
+    const tabs = [['gen', 'ทั่วไป'], ['form', 'ฟอร์ม'], ['st', 'สถานะ'], ['card', 'การ์ด'], ['print', 'หน้าปริ้น'], ['sync', 'ส่งแอปหลัก']];
     ed.innerHTML = '<div class="etop"><b>⚙ แม่แบบ</b><select id="etpl" class="tsel" style="border:0">' + E.list.map(x => '<option value="' + x.code + '"' + (x.code === E.code ? ' selected' : '') + '>' + x.code + ' ' + esc(x.name) + '</option>').join('') + '</select>' +
       '<div class="tabs">' + tabs.map(x => '<button data-tab="' + x[0] + '" class="' + (E.tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div><span style="flex:1"></span>' +
       '<button class="btn sm" id="eundo" title="ย้อนกลับ (Ctrl+Z)">↶ ย้อนกลับ</button><button class="btn sm" id="eredo" title="ไปข้างหน้า (Ctrl+Y)">↷ ไปข้างหน้า</button><button class="btn sm" id="enew">+ แม่แบบใหม่</button><button class="btn sm' + (E.dirty ? ' p' : '') + '" id="esave">บันทึกแม่แบบ</button><button class="btn sm" id="eclose">ปิด</button></div><div class="ebody" id="ebody"></div>';
@@ -63,7 +63,7 @@
     if (T()) { hist(); updUR(); }
     const body = ed.querySelector('#ebody');
     if (!t) { body.innerHTML = '<div class="empty">ยังไม่มีแม่แบบ กด + แม่แบบใหม่</div>'; return; }
-    ({ gen: drawGen, form: drawForm, st: drawSt, print: drawPrint, sync: drawSync })[E.tab](body, t);
+    ({ gen: drawGen, form: drawForm, st: drawSt, card: drawCard, print: drawPrint, sync: drawSync })[E.tab](body, t);
   }
 
   // ---------- บันทึก ----------
@@ -347,6 +347,7 @@
     body.querySelectorAll('[data-sn]').forEach(x => x.onchange = () => {
       const s = t.statuses[+x.dataset.sn], a = s.name, b = x.value.trim(); if (!b) { x.value = a; return; }
       s.name = b; t.fields.forEach(f => f.at = f.at.map(z => z === a ? b : z)); t.pages.forEach(p => { p.at = (p.at || []).map(z => z === a ? b : z); (p.els || []).forEach(e => { if (e.status) e.status = e.status.map(z => z === a ? b : z); }); });
+      if (t.card) { const cq = t.card.quick; if (cq) { if (cq[a]) { cq[b] = cq[a]; delete cq[a]; } Object.keys(cq).forEach(k => cq[k] = cq[k].map(z => z === a ? b : z)); } (t.card.tags || []).forEach(r => { if (r.f === '@สถานะ' && r.v === a) r.v = b; }); }   // การ์ด: ปุ่มลัด/ป้ายตามชื่อสถานะ
       if (t.sync && t.sync.result && t.sync.result[a] != null) { t.sync.result[b] = t.sync.result[a]; delete t.sync.result[a]; }
       if (a !== b) { const R0 = E.stRen[t.code] = E.stRen[t.code] || {}, k = Object.keys(R0).find(o => R0[o] === a) || a; R0[k] = b; if (k === b) delete R0[k]; }   // จำไว้ให้บิลเดิมในชีทเปลี่ยนชื่อสถานะตาม
       dirty();
@@ -356,6 +357,50 @@
     body.querySelectorAll('[data-sup]').forEach(x => x.onclick = () => { const i = +x.dataset.sup; if (i > 0) { const [s] = t.statuses.splice(i, 1); t.statuses.splice(i - 1, 0, s); dirty(); drawSt(body, t); } });
     body.querySelectorAll('[data-sdel]').forEach(x => x.onclick = () => { const s = t.statuses[+x.dataset.sdel]; if (!confirm('ลบสถานะ "' + s.name + '"? บิลที่อยู่ในสถานะนี้ยังแสดงชื่อเดิม')) return; t.statuses.splice(+x.dataset.sdel, 1); t.fields.forEach(f => f.at = f.at.filter(z => z !== s.name)); dirty(); drawSt(body, t); });
     body.querySelector('#sadd').onclick = () => { let n = 'สถานะใหม่', k = 2; while (t.statuses.some(s => s.name === n)) n = 'สถานะใหม่ ' + k++; t.statuses.push({ name: n, color: freeColor(t.statuses.map(s => s.color)) }); dirty(); drawSt(body, t); };
+  }
+
+  // ---------- การ์ดบิล (หน้าจัดการบิล/ประวัติบิล) ----------
+  function drawCard(body, t) {
+    const c = t.card = t.card || {}; c.tags = c.tags || []; c.show = c.show || {};
+    const SH = [['q', 'ป้ายคิว', 1], ['strip', 'แถบสีซ้าย', 1], ['st', 'สถานะ', 1], ['by', 'ผู้ออกบิล', 0], ['quick', 'ปุ่มเปลี่ยนสถานะลัด', 1], ['tel', 'ปุ่มโทร (ชิดขวา)', 1]];
+    const on = k => c.show[k] != null ? !!c.show[k] : SH.find(x => x[0] === k)[2];
+    const tf = t.fields.filter(f => ['select', 'multi', 'check', 'text', 'model', 'phone'].indexOf(f.type) >= 0);
+    const fOpts = (sel) => '<option value="@สถานะ"' + (sel === '@สถานะ' ? ' selected' : '') + '>สถานะ</option>' + tf.map(f => '<option' + (sel === f.label ? ' selected' : '') + '>' + esc(f.label) + '</option>').join('');
+    const vBox = (r, i) => { const f = t.fields.find(f => f.label === r.f), ops = r.f === '@สถานะ' ? t.statuses.map(x => x.name) : f && f.opts ? f.opts.map(o => o.v) : null;
+      if (f && f.type === 'check') return '<span class="hint" style="flex:1">(ติ๊ก)</span>';
+      return ops ? '<select data-tv="' + i + '" style="flex:1">' + (r.f === '@สถานะ' ? '' : '<option value="">(มีค่าอะไรก็ได้)</option>') + ops.map(v => '<option' + (v === r.v ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select>'
+        : '<input data-tv="' + i + '" placeholder="ค่าที่ตรงกัน (ว่าง = มีค่าอะไรก็ได้)" value="' + esc(r.v || '') + '" style="flex:1">'; };
+    const bills = window.App.S.bills.filter(b => b.tpl === t.code).slice(-40).reverse();
+    E.cardNo = E.cardNo && bills.some(b => b.no === E.cardNo) ? E.cardNo : '';
+    const q = c.quick || {}, qOf = st => q[st.name] || null, idx = t.statuses.map(x => x.name);
+    body.innerHTML = '<div class="panel" style="max-width:760px"><h4>หน้าตาการ์ดบิล (หน้าจัดการบิล / ประวัติบิล)</h4>' +
+      '<div class="f"><label>บรรทัดหลัก <span class="hint">ว่าง = ชื่อ · รุ่น · อาการ · ยอด แบบเดิม</span></label><input id="cl1" style="width:100%" value="' + esc(c.l1 || '') + '" placeholder="{ชื่อลูกค้า} · {ยี่ห้อ-รุ่น} · {อาการที่ต้องการซ่อม}"></div>' +
+      '<div class="f"><label>บรรทัดเล็ก (สีเทา) <span class="hint">ว่าง = วันเวลาออกบิล · เบอร์</span></label><input id="cl2" style="width:100%" value="' + esc(c.l2 || '') + '" placeholder="{วันที่ออกบิล} · {เบอร์โทร|ปิดกลาง}"></div>' +
+      '<div class="hint" style="margin:-4px 0 10px">ใช้ {หัวข้อ} ได้เหมือนบนบิล คั่นแต่ละส่วนด้วย " · " ส่วนที่ไม่มีค่าจะหายไปเอง · หัวข้อที่มี: ' + t.fields.filter(f => f.type !== 'image' && f.type !== 'signature').map(f => '{' + esc(f.label) + '}').join(' ') + ' {เลขบิล} {คิว} {ผู้ออกบิล}</div>' +
+      '<div class="f"><label>ป้ายเด่น (เมื่อหัวข้อมีค่านี้ ให้ขึ้นป้ายบนการ์ด)</label>' + c.tags.map((r, i) => '<div class="optrow"><select data-tf="' + i + '" style="flex:1">' + fOpts(r.f) + '</select>' + vBox(r, i) +
+        '<input data-tt="' + i + '" value="' + esc(r.t || '') + '" placeholder="ข้อความป้าย" style="width:110px"><input type="color" data-tc="' + i + '" value="' + esc(r.c || '#dc2626') + '"><button class="mv" data-tdel="' + i + '">✕</button></div>').join('') +
+        '<button class="btn sm" id="tadd">+ เพิ่มป้าย</button> <label class="chip sm"><input type="checkbox" id="chl"' + (c.hl !== false ? ' checked' : '') + '> ไฮไลต์กรอบการ์ดเป็นสีป้าย</label></div>' +
+      '<div class="f"><label>แสดงบนการ์ด</label><div class="chips">' + SH.map(x => '<label class="chip sm"><input type="checkbox" data-sh="' + x[0] + '"' + (on(x[0]) ? ' checked' : '') + '> ' + x[1] + '</label>').join('') + '</div></div>' +
+      '<div class="f"><label>ปุ่มเปลี่ยนสถานะลัด (ติ๊กสถานะที่จะขึ้นเป็นปุ่ม · ไม่ได้ตั้ง = สถานะถัดไป)</label>' + t.statuses.map((st, i) => { const cur = qOf(st), def = cur == null;
+        return '<div class="optrow" style="flex-wrap:wrap"><b style="min-width:130px">' + esc(st.name) + '</b>' + t.statuses.filter(x => x.name !== st.name).map(x => { const ck = def ? window.BILL_QUICK(Object.assign({}, t, { card: {} }), { st: st.name, done: !!st.done, v: {} }).indexOf(x.name) >= 0 : cur.indexOf(x.name) >= 0;
+          return '<label class="chip sm"' + (def ? ' style="opacity:.6"' : '') + '><input type="checkbox" data-qf="' + i + '" value="' + esc(x.name) + '"' + (ck ? ' checked' : '') + '> ' + esc(x.name) + '</label>'; }).join('') + '</div>'; }).join('') + '</div>' +
+      '<div class="f"><label>ตัวอย่างสด <select id="cbill" style="margin-left:8px"><option value="">บิลสมมติ</option>' + bills.map(b => '<option' + (b.no === E.cardNo ? ' selected' : '') + '>' + esc(b.no) + '</option>').join('') + '</select></label><div class="cprev" id="cpv"></div></div></div>';
+    const pv = () => { const S0 = window.App.S, real = E.cardNo && S0.bills.find(b => b.no === E.cardNo), b = real ? clone(real) : Object.assign(sample(t), { no: 'JMB' + t.code + '????-???', at: new Date().toISOString(), q: 3, log: [] });
+      if (!real) { b.st = b.st || (t.statuses[0] || {}).name; b.sat = b.at; } body.querySelector('#cpv').innerHTML = window.App.cardHtml(t, b); };
+    const ch = () => { dirty(); pv(); }, redraw = () => { dirty(); drawCard(body, t); };
+    body.querySelector('#cl1').oninput = e => { c.l1 = e.target.value; ch(); }; body.querySelector('#cl2').oninput = e => { c.l2 = e.target.value; ch(); };
+    body.querySelectorAll('[data-tf]').forEach(x => x.onchange = () => { const r = c.tags[+x.dataset.tf]; r.f = x.value; r.v = ''; redraw(); });
+    body.querySelectorAll('[data-tv]').forEach(x => x[x.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => { const r = c.tags[+x.dataset.tv]; const was = r.t === (r.v || ''); r.v = x.value; if (!r.t || was) { r.t = r.v; const tt = body.querySelector('[data-tt="' + x.dataset.tv + '"]'); if (tt) tt.value = r.t; } ch(); });
+    body.querySelectorAll('[data-tt]').forEach(x => x.oninput = () => { c.tags[+x.dataset.tt].t = x.value; ch(); });
+    body.querySelectorAll('[data-tc]').forEach(x => x.oninput = () => { c.tags[+x.dataset.tc].c = x.value; ch(); });
+    body.querySelectorAll('[data-tdel]').forEach(x => x.onclick = () => { c.tags.splice(+x.dataset.tdel, 1); redraw(); });
+    body.querySelector('#tadd').onclick = () => { const f = tf.find(f => f.type === 'select' || f.type === 'multi'); c.tags.push({ f: f ? f.label : '@สถานะ', v: '', t: '', c: '#dc2626' }); redraw(); };
+    body.querySelector('#chl').onchange = e => { c.hl = e.target.checked; ch(); };
+    body.querySelectorAll('[data-sh]').forEach(x => x.onchange = () => { c.show[x.dataset.sh] = x.checked ? 1 : 0; ch(); });
+    body.querySelectorAll('[data-qf]').forEach(x => x.onchange = () => { const st = t.statuses[+x.dataset.qf]; c.quick = c.quick || {};
+      c.quick[st.name] = [...body.querySelectorAll('[data-qf="' + x.dataset.qf + '"]')].filter(y => y.checked).map(y => y.value); redraw(); });
+    body.querySelector('#cbill').onchange = e => { E.cardNo = e.target.value; pv(); };
+    pv();
   }
 
   // ---------- หน้าปริ้น ----------

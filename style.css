@@ -62,6 +62,10 @@ input,select,textarea{font:inherit}
 .card .no{font-weight:700;color:#1d4ed8}
 .card .qn{display:inline-block;color:#fff;font-weight:700;font-size:12px;border-radius:7px;padding:1px 7px;margin-right:6px;vertical-align:1px}
 .card .sm{font-size:12px;color:var(--mut)}
+.card .ctag{display:inline-block;color:#fff;font-weight:700;font-size:12px;border-radius:7px;padding:1px 8px;margin-right:6px;vertical-align:1px}
+.card .cacts{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:7px}
+.card .cq{border:1.5px solid var(--sc,#3b82f6);color:var(--sc,#1d4ed8);background:#fff;border-radius:9px;padding:5px 11px;font-size:13px;font-weight:700;font-family:inherit}
+.card .ctel{margin-left:auto;border:1.5px solid #16a34a;color:#15803d;background:#fff;border-radius:9px;padding:5px 12px;font-size:13px;font-weight:700;text-decoration:none}
 .badge{float:right;font-size:12px;border-radius:7px;padding:1px 8px;color:#fff;margin-left:6px}
 .warnb{background:#fee2e2;color:#991b1b;border-radius:6px;font-size:11px;padding:0 6px}
 .empty{color:var(--mut);text-align:center;padding:30px 10px}
@@ -239,6 +243,7 @@ body.pm #nav,body.pm #tplBtn,body.pm #gear{display:none!important}
 /* v0.1.56 หน้าจัดการบิล + ป๊อปอัพบิล */
 .chips.st1{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-bottom:8px;padding-bottom:2px}.chips.st1::-webkit-scrollbar{display:none}.chips.st1 .chip{flex:0 0 auto}
 .card .age{position:absolute;right:11px;bottom:9px;font-size:12px;font-weight:700;color:var(--mut)}.card .age.old{color:#dc2626}
+.card:has(.cacts) .age{bottom:auto;top:34px}
 .pact{display:flex;gap:6px;margin:2px 0 8px}.pact .btn{flex:1;text-decoration:none;color:inherit;justify-content:center;padding:8px 6px;font-size:14px}
 
 /* v0.1.61 กล้องถ่ายบัตรมีกรอบ */
