@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.121';
-  const NEED_SCRIPT = 'v0.1.118';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.122';
+  const NEED_SCRIPT = 'v0.1.122';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -265,8 +265,10 @@ const REP_QUICK = { 'รอซ่อม': ['ซ่อมเสร็จ รอ�
       else if (f.at.indexOf('@issue') >= 0) { const d = defVal(f); if (d) v[f.id] = f.type === 'multi' ? [d] : d; else if (f.type === 'passcode') v[f.id] = 'ไม่มีรหัส'; }
     });
     const man = {}; if (bill) t.fields.forEach(f => { if (f.sug && v[f.id] != null && v[f.id] !== '') man[f.id] = 1; });
-    return { tpl: t.code, bill, v, img, man };
+    return { tpl: t.code, bill, v, img, man, est: bill && bill.est ? 1 : 0 };   // est = ทุนในบิลนี้เป็นทุนประเมิน (ระบบคิด 50% ให้ ยังไม่ใช่ทุนจริง)
   }
+  const costF = t => t.fields.find(f => f.type === 'money' && f.sug && f.sug.k === 'c');
+  const estOf = (t, st) => { const f = costF(t); return f && st.est && +String(st.v[f.id] == null ? '' : st.v[f.id]).replace(/,/g, '') > 0 ? 1 : 0; };
   function fieldsFor(t, stage) { return t.fields.filter(f => stage === '*' ? true : f.at.indexOf(stage) >= 0); }
   function remembered(t, f) { const s = new Set(); S.bills.filter(b => b.tpl === t.code).slice(-400).forEach(b => { const x = b.v[f.id]; if (x && typeof x === 'string') s.add(x); }); return [...s].slice(-60); }
   // หลายหัวข้อในบรรทัดเดียว: f.inl = อยู่บรรทัดเดียวกับหัวข้อก่อนหน้า · f.fw = สัดส่วนความกว้าง (ค่าเริ่ม 1)
@@ -374,10 +376,10 @@ const REP_QUICK = { 'รอซ่อม': ['ซ่อมเสร็จ รอ�
       } else if (inp) {
         inp.oninput = () => { readField(box, f, st); refreshCalc(root, t, st); };
         if (f.type === 'date') inp.oninput = inp.onchange = inp.onblur = () => { readField(box, f, st); const d = box.querySelector('.dshow'); if (d) d.innerHTML = dShow(inp.value); refreshCalc(root, t, st); };
-        if (f.type === 'money' || f.type === 'number') box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const n = Math.max(0, Math.round(((+inp.value.replace(/,/g, '') || 0) + +b.dataset.step) * 100) / 100); inp.value = f.type === 'money' ? R.money(n) : String(n); readField(box, f, st); (st.man = st.man || {})[f.id] = 1; priceSug(root, t, st, list); refreshCalc(root, t, st); });
+        if (f.type === 'money' || f.type === 'number') box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => { const n = Math.max(0, Math.round(((+inp.value.replace(/,/g, '') || 0) + +b.dataset.step) * 100) / 100); inp.value = f.type === 'money' ? R.money(n) : String(n); readField(box, f, st); (st.man = st.man || {})[f.id] = 1; if (f.sug && f.sug.k === 'c') st.est = 0; priceSug(root, t, st, list); refreshCalc(root, t, st); });
         if (f.type === 'money' && f.sug) {   // พิมพ์เองแล้ว = ไม่เติมค่าแนะนำทับอีก (ลบจนว่างก็ไม่เด้งกลับ · กดปุ่ม ใช้…แนะนำ ถ้าต้องการ)
-          inp.addEventListener('input', () => { (st.man = st.man || {})[f.id] = 1; priceSug(root, t, st, list); });
-          if (f.sug.k === 'c') inp.addEventListener('focus', () => { if (!(st.man && st.man[f.id]) && inp.value) { inp.value = ''; (st.man = st.man || {})[f.id] = 1; readField(box, f, st); priceSug(root, t, st, list); } });   // กดแก้ทุนที่ระบบเติมให้ = ล้างช่องให้กรอกใหม่
+          inp.addEventListener('input', () => { (st.man = st.man || {})[f.id] = 1; if (f.sug.k === 'c') st.est = 0; priceSug(root, t, st, list); });
+          if (f.sug.k === 'c') inp.addEventListener('focus', () => { if ((!(st.man && st.man[f.id]) || st.est) && inp.value) { inp.value = ''; (st.man = st.man || {})[f.id] = 1; st.est = 0; readField(box, f, st); priceSug(root, t, st, list); } });   // กดแก้ทุนที่ระบบเติมให้ = ล้างช่องให้กรอกใหม่
         }
         else if (f.type === 'money' && list.some(x => x.sug && x.sug.k === 'c')) inp.addEventListener('input', () => { readField(box, f, st); priceSug(root, t, st, list); });   // ราคาจริงเปลี่ยน → ทุน 50% ตาม
         if (f.type === 'money') inp.onblur = () => { if (inp.value.trim() !== '' && !isNaN(+inp.value.replace(/,/g, ''))) inp.value = R.money(inp.value.replace(/,/g, '')); };
@@ -735,17 +737,17 @@ const REP_QUICK = { 'รอซ่อม': ['ซ่อมเสร็จ รอ�
         const num = x => +String(x == null ? '' : x).replace(/,/g, '') || 0, pf = t.fields.find(x => x.type === 'money' && x.label === 'ราคาจริง'), ef = t.fields.find(x => x.type === 'money' && x.sug && !x.sug.k);
         const base = (pf && num(st.v[pf.id])) || (ef && num(st.v[ef.id])) || 0, c = Math.round(base / 2), man = st.man && st.man[f.id];
         if (!base) { hint.hidden = !r; if (r) hint.textContent = 'ไม่มีทุนแนะนำของรุ่นนี้'; return; }
-        if (!man) { inp.value = R.money(c); readField(box, f, st); }
-        hint.hidden = false; hint.innerHTML = '<span class="pwarn">ไม่มีประวัติทุน คิด 50% ของยอด</span>' + (man && num(st.v[f.id]) !== c ? ' <button type="button" class="btn sm psu">ใช้ 50% (' + R.money(c) + ')</button>' : '');
+        if (!man) { inp.value = R.money(c); readField(box, f, st); st.est = 1; }
+        hint.hidden = false; hint.innerHTML = '<span class="pwarn">' + (st.est ? '≈ ทุนประเมิน (50% ของยอด) ยังไม่ใช่ทุนจริง รู้ทุนแล้วกดช่องนี้พิมพ์ทับ' : 'ไม่มีประวัติทุนของรุ่นนี้') + '</span>' + (man && num(st.v[f.id]) !== c ? ' <button type="button" class="btn sm psu">ใช้ 50% (' + R.money(c) + ')</button>' : '');
         const b = hint.querySelector('.psu'); if (b) b.onclick = () => { st.man[f.id] = 0; priceSug(root, t, st, list); };
         return;
       }
       if (!r) { hint.hidden = true; return; }
       if (PRICE_ERR && !Object.keys(PRICES).length) { hint.hidden = false; hint.textContent = 'โหลดราคาแนะนำไม่ได้: ' + PRICE_ERR; return; }
       const man = st.man && st.man[f.id];
-      if (!man && r.sum) { inp.value = R.money(r.sum); readField(box, f, st); }
+      if (!man && r.sum) { inp.value = R.money(r.sum); readField(box, f, st); if (f.sug.k === 'c') st.est = 0; }
       hint.hidden = false; const W = f.sug.k === 'c' ? 'ทุน' : 'ราคา';   // k:'c' = ทุนอะไหล่แนะนำ
-      hint.innerHTML = (r.sum ? W + 'แนะนำ ' + r.parts.filter(x => x[1] != null).map(x => esc(x[0]) + ' ' + R.money(x[1]) + (x[2] ? ' (' + esc(x[2]) + ')' : '')).join(' + ') + (r.parts.length > 1 ? ' = <b>' + R.money(r.sum) + '</b>' : '') : 'ไม่มี' + W + 'แนะนำของรุ่นนี้') +
+      hint.innerHTML = (f.sug.k === 'c' && st.est ? '<span class="pwarn">≈ ตอนนี้เป็นทุนประเมิน</span> · ' : '') + (r.sum ? W + 'แนะนำ ' + r.parts.filter(x => x[1] != null).map(x => esc(x[0]) + ' ' + R.money(x[1]) + (x[2] ? ' (' + esc(x[2]) + ')' : '')).join(' + ') + (r.parts.length > 1 ? ' = <b>' + R.money(r.sum) + '</b>' : '') : 'ไม่มี' + W + 'แนะนำของรุ่นนี้') +
         (r.miss.length && r.sum ? ' · ไม่มี' + W + ': ' + esc(r.miss.join(', ')) : '') + (man && r.sum && +st.v[f.id] !== r.sum ? ' <button type="button" class="btn sm psu">ใช้' + W + 'แนะนำ</button>' : '');
       const b = hint.querySelector('.psu'); if (b) b.onclick = () => { st.man[f.id] = 0; priceSug(root, t, st, list); };
     });
@@ -939,23 +941,23 @@ const REP_QUICK = { 'รอซ่อม': ['ซ่อมเสร็จ รอ�
         if (!rq) { const btn0 = $('sv'); busy(btn0, 1, 'กำลังขอเลขคิว…'); try { rq = await Promise.race([API.call('qnext', { tpl: t.code }), new Promise((_, rj) => setTimeout(() => rj(new Error('t')), 4000))]); } catch (e) { rq = null; } busy(btn0, 0); }   // คิวที่จองไว้เป็นของวันก่อน → ขอใหม่ (เน็ตช้า = ไม่ใส่ เซิร์ฟเวอร์แจกตอนบันทึก)
         const now = new Date().toISOString(), st0 = (t.statuses[0] || {}).name || '', img = {}, images = payloadImgs(form, list);
         Object.keys(images).forEach(fid => { img[fid] = images[fid].map((p, i) => { if (p.id) return p.id; const id = 'tmp_' + no + '_' + fid + '_' + i; FILES[id] = p.data; return id; }); });   // รูปเดิม (เช่น ใช้รูปบัตรเก่า) ใช้ไฟล์เดิม
-        const b = { no, q: rq ? +rq.q : 0, tpl: t.code, at: now, by: S.user, st: st0, sat: now, done: false, ref: '', v: JSON.parse(JSON.stringify(form.v)), img, pending: true, log: [{ at: now, from: '', to: st0, by: S.user, note: 'ออกบิล' }] };
+        const b = { no, q: rq ? +rq.q : 0, tpl: t.code, at: now, by: S.user, st: st0, sat: now, done: false, ref: '', est: estOf(t, form), v: JSON.parse(JSON.stringify(form.v)), img, pending: true, log: [{ at: now, from: '', to: st0, by: S.user, note: 'ออกบิล' }] };
         upsert(b); saveCache(); form = null; draw();
         preview(b, t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id));
-        qAdd({ no, bill: { no, rsv: 1, at: now, tpl: t.code, by: S.user, v: b.v, q: rq ? +rq.q : 0, qd: rq ? rq.qd : '' }, images });
+        qAdd({ no, bill: { no, rsv: 1, at: now, tpl: t.code, by: S.user, v: b.v, est: b.est, q: rq ? +rq.q : 0, qd: rq ? rq.qd : '' }, images });
         rsvEnsure(t.code);
         return;
       }
       if (editing) { // แก้ไขบิล: อัปเดตบนจอทันที ส่งบันทึกเบื้องหลัง
         const ob = form.bill, images = payloadImgs(form, list), v = Object.assign({}, ob.v, JSON.parse(JSON.stringify(form.v)));
-        const nb = Object.assign({}, ob, { v, img: tmpImgs(ob, images), pending: true });
+        const est = estOf(t, form), nb = Object.assign({}, ob, { v, est, img: tmpImgs(ob, images), pending: true });
         upsert(nb); saveCache(); form = null; draw(); toast('บันทึกการแก้ไขแล้ว');
-        qAdd({ no: 'E|' + ob.no + '|' + Date.now(), bno: ob.no, kind: 'edit', bill: { no: ob.no, tpl: t.code, by: S.user, v }, images });
+        qAdd({ no: 'E|' + ob.no + '|' + Date.now(), bno: ob.no, kind: 'edit', bill: { no: ob.no, tpl: t.code, by: S.user, v, est }, images });
         return;
       }
       const btn = $('sv'); busy(btn, 1);
       try {
-        const b = await API.call('save', { bill: { no: editing ? form.bill.no : '', tpl: t.code, by: S.user, v: form.v }, images: payloadImgs(form, list) });
+        const b = await API.call('save', { bill: { no: editing ? form.bill.no : '', tpl: t.code, by: S.user, v: form.v, est: estOf(t, form) }, images: payloadImgs(form, list) });
         keepLocalFiles(form, b);
         upsert(b); saveCache(); const was = editing; form = null; draw(); toast(was ? 'บันทึกการแก้ไขแล้ว' : 'บันทึกบิล ' + b.no + ' แล้ว');
         if (!was) preview(b, t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0).map(p => p.id));
@@ -1332,7 +1334,7 @@ const REP_QUICK = { 'รอซ่อม': ['ซ่อมเสร็จ รอ�
     }
     const t = tpl(b.tpl), s = sumOf(t, b), lock = oldPawn(b);   // lock = จำนำเกิน 24 ชม.: แก้ไข/ปริ้น/ดูรูปบัตร ต้องใส่รหัสแอดมิน (เปลี่ยนสถานะได้ปกติ)
     const kv = t.fields.filter(f => f.type !== 'image' && f.type !== 'signature' && b.v[f.id] != null && b.v[f.id] !== '' && [].concat(b.v[f.id]).length)
-      .map(f => '<b>' + esc(f.label) + '</b><span>' + esc(R.fmtVal(f, b.v[f.id])) + '</span>').join('');
+      .map(f => '<b>' + esc(f.label) + '</b><span>' + esc(R.fmtVal(f, b.v[f.id])) + (b.est && f.sug && f.sug.k === 'c' ? ' <b style="color:#ea580c">≈ ทุนประเมิน</b>' : '') + '</span>').join('');
     const imgIds = []; t.fields.forEach(f => (b.img[f.id] || []).forEach(id => imgIds.push(id)));
     const others = t.statuses.filter(x => x.name !== b.st);
     const refErr = b.ref && /ผิดพลาด/.test(b.ref), isDel = b.st === 'ลบแล้ว';
@@ -1376,7 +1378,7 @@ const REP_QUICK = { 'รอซ่อม': ['ซ่อมเสร็จ รอ�
     const fs = newForm(t, b);
     list.forEach(f => { if (f.copyFrom && (fs.v[f.id] == null || fs.v[f.id] === '')) fs.v[f.id] = b.v[f.copyFrom] || ''; if (f.def && (fs.v[f.id] == null || fs.v[f.id] === '')) fs.v[f.id] = defVal(f); });
     // บิลซ่อม สถานะคืนเครื่อง (ซ่อมไม่ผ่าน รอคืน / คืนเครื่องแล้ว): ราคาจริง และทุน เริ่มที่ 0 (แก้ได้)
-    if (t.sync && t.sync.to === 'repair' && (window.BILL_REPRES(t)[stName] === 'คืน' || /^คืน/.test(stName))) list.forEach(f => { if (f.type === 'money' && (f.label === 'ราคาจริง' || /ทุน/.test(f.label))) { fs.v[f.id] = '0'; (fs.man = fs.man || {})[f.id] = 1; } });
+    if (t.sync && t.sync.to === 'repair' && (window.BILL_REPRES(t)[stName] === 'คืน' || /^คืน/.test(stName))) list.forEach(f => { if (f.type === 'money' && (f.label === 'ราคาจริง' || /ทุน/.test(f.label))) { fs.v[f.id] = '0'; (fs.man = fs.man || {})[f.id] = 1; if (f.sug && f.sug.k === 'c') fs.est = 0; } });
     const s = sumOf(t, b);
     const o = ov('<h3>' + esc(stName) + ' · ' + esc(b.no) + '<button class="x" data-close>✕</button></h3><div class="kv">' + esc([s.name, s.tel].filter(Boolean).join(' · ')) + '<br>' + esc([s.item, s.sym].filter(Boolean).join(' · ')) + (s.amt ? ' · ' + esc(s.amtL) + ' ' + esc(s.amt) : '') + '</div>' +
       '<form id="sf">' + rowsHtml(t, list, fs) + '<div class="f"><label>หมายเหตุการเปลี่ยนสถานะ</label><input type="text" id="snote"></div></form>' +
@@ -1387,10 +1389,11 @@ const REP_QUICK = { 'รอซ่อม': ['ซ่อมเสร็จ รอ�
       const v = {}; list.forEach(f => { if (f.type !== 'image' && f.type !== 'signature') v[f.id] = fs.v[f.id]; }); applyCalc(t, v, b.v);
       // อัปเดตบนจอทันที ส่งเปลี่ยนสถานะเบื้องหลัง (คิวเดียวกับบันทึกบิล เรียงตามลำดับ)
       const now = new Date().toISOString(), note = o.querySelector('#snote').value.trim(), images = payloadImgs(fs, list);
-      const nb = Object.assign({}, b, { v: Object.assign({}, b.v, v), img: tmpImgs(b, images), st: stName, sat: now, done: !!st.done, pending: true, log: (b.log || []).concat([{ at: now, from: b.st, to: stName, by: S.user, note }]) });
+      const cf = costF(t), est = cf && list.indexOf(cf) >= 0 ? estOf(t, fs) : undefined;   // สถานะนี้ไม่ได้ถามทุน = คงเครื่องหมายเดิม
+      const nb = Object.assign({}, b, { est: est === undefined ? b.est : est, v: Object.assign({}, b.v, v), img: tmpImgs(b, images), st: stName, sat: now, done: !!st.done, pending: true, log: (b.log || []).concat([{ at: now, from: b.st, to: stName, by: S.user, note }]) });
       upsert(nb); saveCache(); close(o); draw(); toast(b.no + ' → ' + stName);
       if ((st.print || []).length) preview(nb, st.print);
-      qAdd({ no: 'S|' + b.no + '|' + Date.now(), bno: b.no, kind: 'status', req: { tpl: t.code, no: b.no, st: stName, v, images, by: S.user, note } });
+      qAdd({ no: 'S|' + b.no + '|' + Date.now(), bno: b.no, kind: 'status', req: { tpl: t.code, no: b.no, st: stName, v, est, images, by: S.user, note } });
     };
     return o;
   }

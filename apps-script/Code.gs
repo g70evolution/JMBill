@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.121';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.122';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -159,7 +159,7 @@ function syncCols_(t) {
     sh.getRange(1, 1, 2, FIX.length).setValues([FIX.map(x => x[1]), FIX.map(x => x[0])]);
     sh.setFrozenRows(2); sh.hideRows(2); sh.getRange(1, 1, 1, FIX.length).setFontWeight('bold');
   }
-  const want = FIX.map(x => x[0]).concat(t.fields.map(f => f.id), ['_q']);   // คิวประจำวัน ต่อท้าย (ไม่เลื่อนคอลัมน์เดิม)
+  const want = FIX.map(x => x[0]).concat(t.fields.map(f => f.id), ['_q'], t.sync && t.sync.to === 'repair' ? ['_est'] : []);   // คิวประจำวัน ต่อท้าย (ไม่เลื่อนคอลัมน์เดิม)
   let ids = sh.getRange(2, 1, 1, sh.getLastColumn()).getValues()[0].map(s_);
   want.forEach(id => { if (ids.indexOf(id) < 0) { const c = sh.getLastColumn() + 1; sh.getRange(2, c).setValue(id); ids.push(id); } });
   // เรียงคอลัมน์ตามลำดับที่ต้องการ (คอลัมน์เลิกใช้ไปอยู่ท้าย)
@@ -168,7 +168,7 @@ function syncCols_(t) {
     const cur = ids.indexOf(order[i]);
     if (cur !== i) { sh.moveColumns(sh.getRange(1, cur + 1, 1, 1), i + 1); ids.splice(cur, 1); ids.splice(i, 0, order[i]); }
   }
-  const lab = { _q: 'คิววันนั้น' }; FIX.forEach(x => lab[x[0]] = x[1]); t.fields.forEach(f => lab[f.id] = f.label);
+  const lab = { _q: 'คิววันนั้น', _est: 'ทุนประเมิน' }; FIX.forEach(x => lab[x[0]] = x[1]); t.fields.forEach(f => lab[f.id] = f.label);
   const old = sh.getRange(1, 1, 1, ids.length).getValues()[0];
   const head = ids.map((id, i) => lab[id] != null ? lab[id] : (String(old[i]).indexOf('(เลิกใช้) ') === 0 ? old[i] : '(เลิกใช้) ' + old[i]));
   sh.getRange(1, 1, 1, ids.length).setValues([head]).setFontWeight('bold');
@@ -184,7 +184,7 @@ function rowToBill_(t, r, C) {
   const g = id => C.m[id] == null ? '' : r[C.m[id]];
   const at = g('_at'), sat = g('_sat');
   const b = { no: s_(g('_no')), tpl: t.code, at: at instanceof Date ? at.toISOString() : s_(at), by: s_(g('_by')), st: s_(g('_st')),
-    sat: sat instanceof Date ? sat.toISOString() : s_(sat), done: s_(g('_done')) === 'จบ', ref: s_(g('_ref')), q: +g('_q') || 0, v: {}, img: {} };
+    sat: sat instanceof Date ? sat.toISOString() : s_(sat), done: s_(g('_done')) === 'จบ', ref: s_(g('_ref')), q: +g('_q') || 0, est: s_(g('_est')) ? 1 : 0, v: {}, img: {} };
   t.fields.forEach(f => {
     const x = g(f.id);
     if (f.type === 'image' || f.type === 'signature') { const ids = fileIds_(x); if (ids.length) b.img[f.id] = ids; }
@@ -203,7 +203,7 @@ function writeBill_(t, sh, b, row) {
   const C = cols_(sh), r = row > 0 ? sh.getRange(row, 1, 1, C.ids.length).getValues()[0] : C.ids.map(() => '');
   const set = (id, val) => { if (C.m[id] != null) r[C.m[id]] = val; };
   set('_no', b.no); set('_at', new Date(b.at)); set('_by', b.by); set('_st', b.st); set('_sat', b.sat ? new Date(b.sat) : '');
-  set('_done', b.done ? 'จบ' : ''); set('_ref', b.ref || ''); set('_q', b.q || '');
+  set('_done', b.done ? 'จบ' : ''); set('_ref', b.ref || ''); set('_q', b.q || ''); set('_est', b.est ? 'ใช่' : '');
   t.fields.forEach(f => {
     if (f.type === 'image' || f.type === 'signature') { set(f.id, (b.img[f.id] || []).map(fileUrl_).join('\n')); return; }
     const x = b.v[f.id];
@@ -329,6 +329,7 @@ const API = {
     b.q = prev ? prev.q : (+d.bill.q && s_(d.bill.qd) === qDay_() ? +d.bill.q : nextQ_(t.code).q);   // คิวที่ปริ้นไปแล้ว (จองไว้) ใช้ต่อ · ไม่มี/ข้ามวัน = แจกใหม่
     if (prev) Object.keys(b.v).forEach(k => { if (/•/.test(s_(b.v[k])) && prev.v[k] != null && prev.v[k] !== '') b.v[k] = prev.v[k]; });   // กันเลขบัตรแบบตัด (•••1234) ทับเลขเต็มในชีท
     t.fields.forEach(f => { if ((f.type === 'image' || f.type === 'signature') && d.images && d.images[f.id]) saveImages_(t, b, d.images[f.id], f); });
+    estSet_(t, b, d.bill.est, estOld_(t, prev));
     writeBill_(t, sh, b, row);
     modelAdd_(t, b);
     if (isNew) logStatus_(b.no, '', b.st, b.by, 'ออกบิล');
@@ -343,7 +344,7 @@ const API = {
     if (row < 0) throw new Error('ไม่พบบิล ' + d.no);
     const b = rowToBill_(t, sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh));
     const st = t.statuses.filter(x => x.name === d.st)[0]; if (!st) throw new Error('ไม่พบสถานะ ' + d.st);
-    Object.keys(d.v || {}).forEach(k => b.v[k] = d.v[k]);
+    { const eo = estOld_(t, b); Object.keys(d.v || {}).forEach(k => b.v[k] = d.v[k]); estSet_(t, b, d.est, eo); }
     t.fields.forEach(f => { if ((f.type === 'image' || f.type === 'signature') && d.images && d.images[f.id]) saveImages_(t, b, d.images[f.id], f); });
     const from = b.st; b.st = st.name; b.sat = new Date().toISOString(); b.done = !!st.done;
     writeBill_(t, sh, b, row);
@@ -580,7 +581,7 @@ const API = {
   }
 };
 function syncColsIfNeeded_(t) {
-  const c = CacheService.getScriptCache(), k = 'cols2_' + t.code;   // cols2 = มีคอลัมน์คิว
+  const c = CacheService.getScriptCache(), k = 'cols3_' + t.code;   // cols3 = มีคอลัมน์คิว + ทุนประเมิน
   if (c.get(k) === t.updated && ss_().getSheetByName(billTab_(t.code))) return ss_().getSheetByName(billTab_(t.code));
   const sh = syncCols_(t); c.put(k, t.updated || '1', 21600); return sh;
 }
@@ -592,6 +593,13 @@ function bm_(t, b, v) {
   if (mf && (!md || br.indexOf(' ') > 0)) { const p = splitModel_(b.v[mf.id]); if (p.m) { br = p.b || br; md = p.m; } }
   return { b: br, m: md };
 }
+// ทุนประเมิน = ทุนที่แอปคิดให้ 50% ของราคา (ยังไม่ใช่ทุนจริง) · แอปรุ่นเก่าไม่ส่ง est มา = คงเดิมถ้าทุนไม่เปลี่ยน
+function estSet_(t, b, est, old) {
+  const f = t.fields.filter(x => x.type === 'money' && x.sug && x.sug.k === 'c')[0], n = x => Number(String(x == null ? '' : x).replace(/,/g, '')) || 0;
+  if (!f) { b.est = 0; return; } const c = n(b.v[f.id]);
+  b.est = c > 0 && (est != null ? !!+est : !!(old && old.est && n(old.c) === c)) ? 1 : 0;
+}
+const estOld_ = (t, b) => { const f = t.fields.filter(x => x.type === 'money' && x.sug && x.sug.k === 'c')[0]; return b && f ? { est: b.est, c: b.v[f.id] } : null; };
 function fill_(t, b, tmpl) { // แทน {ชื่อหัวข้อ} ด้วยค่าในบิล
   const byLabel = {}; t.fields.forEach(f => byLabel[f.label] = f);
   return s_(String(tmpl || '').replace(/\{([^{}|]+)(?:\|([^{}]*))?\}/g, (m, k, fmt) => {
@@ -807,6 +815,12 @@ function updRepair_(t, b, rid) {
   if (v('รุ่น')) { vals['ยี่ห้อ'] = v('ยี่ห้อ').toUpperCase(); vals['รุ่น'] = v('รุ่น').toUpperCase(); }
   if (!vals['ชื่อลูกค้า']) delete vals['ชื่อลูกค้า'];
   if (res) vals['ผลซ่อม'] = res;
+  if (H['ทุนประเมิน'] == null && b.est) H['ทุนประเมิน'] = colOf_(sh, 'ทุนประเมิน') - 1;
+  if (H['ทุนประเมิน'] != null) {
+    const cur = sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], real = Number(cur[H['ทุน']]) > 0 && !s_(cur[H['ทุนประเมิน']]);
+    if (b.est && real) delete vals['ทุน'];   // แอปหลักใส่ทุนจริงแล้ว ไม่เอาทุนประเมินในบิลไปทับ
+    else vals['ทุนประเมิน'] = b.est && vals['ทุน'] > 0 ? 'ใช่' : '';
+  }
   return setCells_(sh, H, row, vals, ['เบอร์โทร']).join(', ');
 }
 /* ---------- บิลจำนำ เปลี่ยนเป็น ไถ่/หลุด → แอปหลักแบบเดียวกับ addEvent (main/Code.gs) ----------
@@ -1055,7 +1069,7 @@ function backfillRepair() {
 function syncRepair_(t, b) {
   const M = t.sync.map || {}, v = k => fill_(t, b, M[k]), res = repResFor_(t, b);
   if (!res) return null; // สถานะจบนี้ไม่ส่ง (เช่น ยกเลิก)
-  const sh = SpreadsheetApp.openById(CFG.REPAIR_ID).getSheetByName('ประวัติซ่อม'); colOf_(sh, 'อ้างอิง'); const H = hm_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
+  const sh = SpreadsheetApp.openById(CFG.REPAIR_ID).getSheetByName('ประวัติซ่อม'); colOf_(sh, 'อ้างอิง'); colOf_(sh, 'ทุนประเมิน'); const H = hm_(sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0]);
   { const er = repRowByBill_(sh, H, b.no); if (er > 0) { const id = s_(sh.getRange(er, H['รหัสงาน'] + 1).getValue()); updRepair_(t, b, id); return id; } }   // มีแถวของบิลนี้อยู่แล้ว = อัปเดต ไม่เพิ่มซ้ำ
   const rid = 'R-' + pad_(lastNum_(sh) + 1, 6), tm = Utilities.formatDate(new Date(), TZ, 'HHmmss');
   const pics = [], pf = t.fields.filter(f => f.label === M['รูปเครื่อง(ไฟล์)'])[0];
@@ -1069,7 +1083,7 @@ function syncRepair_(t, b) {
   r[H['รหัสงาน']] = rid; r[H['วันที่']] = ymdBE_(df ? b.v[df.id] : ''); r[H['เวลา']] = Utilities.formatDate(new Date(), TZ, 'HH:mm:ss');
   r[H['คนซ่อม']] = v('คนซ่อม'); r[H['ชื่อลูกค้า']] = v('ชื่อลูกค้า'); r[H['เบอร์โทร']] = v('เบอร์โทร'); r[H['ยี่ห้อ']] = v('ยี่ห้อ').toUpperCase(); r[H['รุ่น']] = v('รุ่น').toUpperCase();
   r[H['ประเภทเครื่อง']] = v('ประเภทเครื่อง') || 'ลูกค้า'; r[H['อาการ']] = v('อาการ').replace(/\s*,\s*/g, ','); r[H['ผลซ่อม']] = res;
-  r[H['ทุน']] = num(v('ทุน')); r[H['ราคาซ่อม']] = num(v('ราคาซ่อม')); r[H['รูปเครื่อง(ไฟล์)']] = pics.join(';'); r[H['หมายเหตุ']] = v('หมายเหตุ'); r[H['อ้างอิง']] = 'บิล ' + b.no;
+  r[H['ทุน']] = num(v('ทุน')); r[H['ราคาซ่อม']] = num(v('ราคาซ่อม')); r[H['รูปเครื่อง(ไฟล์)']] = pics.join(';'); r[H['หมายเหตุ']] = v('หมายเหตุ'); r[H['อ้างอิง']] = 'บิล ' + b.no; r[H['ทุนประเมิน']] = b.est && r[H['ทุน']] > 0 ? 'ใช่' : '';
   sh.appendRow(r); const lr = sh.getLastRow();
   sh.getRange(lr, H['วันที่'] + 1).setNumberFormat('dd/mm/yyyy'); sh.getRange(lr, H['เวลา'] + 1).setNumberFormat('hh:mm');
   if (r[H['เบอร์โทร']]) sh.getRange(lr, H['เบอร์โทร'] + 1).setNumberFormat('@').setValue(r[H['เบอร์โทร']]);

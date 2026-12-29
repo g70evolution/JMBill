@@ -73,11 +73,11 @@
       if (isNew) {
         const k = be(), key = t.code + String(k.y).slice(-2) + k.m; if (!rsv) D.num[key] = (D.num[key] || 0) + 1;
         const now = rsv && d.bill.at ? d.bill.at : new Date().toISOString();
-        b = { no: rsv ? d.bill.no : 'JMB' + key + '-' + String(D.num[key]).padStart(3, '0'), q: +d.bill.q && d.bill.qd === qDay() ? +d.bill.q : nextQ(D, t.code).q, tpl: t.code, at: now, by: d.bill.by, st: t.statuses[0].name, sat: now, done: false, ref: '', v: d.bill.v, img: {}, log: [{ at: now, from: '', to: t.statuses[0].name, by: d.bill.by, note: 'ออกบิล' }] };
+        b = { no: rsv ? d.bill.no : 'JMB' + key + '-' + String(D.num[key]).padStart(3, '0'), q: +d.bill.q && d.bill.qd === qDay() ? +d.bill.q : nextQ(D, t.code).q, tpl: t.code, at: now, by: d.bill.by, st: t.statuses[0].name, sat: now, done: false, ref: '', est: d.bill.est, v: d.bill.v, img: {}, log: [{ at: now, from: '', to: t.statuses[0].name, by: d.bill.by, note: 'ออกบิล' }] };
         D.bills.push(b);
         if (t.sync && t.sync.to !== 'none' && t.sync.when === 'issue') b.ref = '(ทดลอง ไม่ได้ส่งจริง)';
       } else {
-        b = D.bills.find(x => x.no === d.bill.no); b.v = d.bill.v;
+        b = D.bills.find(x => x.no === d.bill.no); b.v = d.bill.v; if (d.bill.est != null) b.est = d.bill.est;
         b.log.push({ at: new Date().toISOString(), from: b.st, to: b.st, by: d.bill.by, note: 'แก้ไขบิล' });
       }
       t.fields.forEach(f => { if (d.images && d.images[f.id]) saveImgs(D, t, b, d.images[f.id], f); });
@@ -85,7 +85,7 @@
     },
     status: d => {
       const D = db(), t = D.tpls.find(x => x.code === d.tpl), b = D.bills.find(x => x.no === d.no), st = t.statuses.find(s => s.name === d.st);
-      Object.assign(b.v, d.v || {});
+      Object.assign(b.v, d.v || {}); if (d.est != null) b.est = d.est;
       t.fields.forEach(f => { if (d.images && d.images[f.id]) saveImgs(D, t, b, d.images[f.id], f); });
       const now = new Date().toISOString();
       b.log.push({ at: now, from: b.st, to: st.name, by: d.by, note: d.note || '' });
