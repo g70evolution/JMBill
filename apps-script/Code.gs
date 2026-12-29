@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.118';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.121';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -414,7 +414,8 @@ const API = {
     try { c.put('models', JSON.stringify(out), 21600); } catch (e) {}
     return out;
   },
-  prices: d => { // ราคาซ่อมแนะนำ { คีย์รุ่น: { อาการ: ราคา } } ราคา = ราคาที่ใช้บ่อย (ไม่มี = ราคาล่าสุด)
+  prices: d => { const p = prices0_(d); try { const k = costHub_(!!d.force); if (k) { p['~c'] = k.c; p['~s'] = k.s; } } catch (e) {} return p; },   // ทุนจากแท็บ ทุนกลาง (อ่านไม่ได้ = ทุนจากสรุปซ่อมเดิม)
+  pricesOld: d => { // ราคาซ่อมแนะนำ { คีย์รุ่น: { อาการ: ราคา } } ราคา = ราคาที่ใช้บ่อย (ไม่มี = ราคาล่าสุด)
     if (!CFG.PRICE_ID) return {};
     const c = CacheService.getScriptCache(), hit = !d.force && c.get('prices2'); if (hit) return JSON.parse(hit);
     const ss = SpreadsheetApp.openById(CFG.PRICE_ID);
@@ -637,6 +638,21 @@ function pawnRef_(force) {
   Object.keys(pr).forEach(k => { const L = pr[k], fq = {}; L.forEach(x => fq[x] = (fq[x] || 0) + 1); const sug = L.reduce((a, x) => fq[x] > fq[a] ? x : a, L[0]); p[k] = [sug, Math.round(L.reduce((a, x) => a + x, 0) / L.length), L.length]; });
   const out = { c: order.map(id => cu[id]).filter(u => u[1] || u[2]), p: p, at: new Date().toISOString() };
   try { const s = JSON.stringify(out), parts = {}; let n = 0; for (let i = 0; i < s.length; i += 90000) parts['pref3.' + n++] = s.slice(i, i + 90000); parts['pref3.n'] = String(n); if (n < 90) c.putAll(parts, 600); } catch (e) {}
+  return out;
+}
+function prices0_(d) { return API.pricesOld(d); }
+// ทุนกลาง (ชีทซ่อม แท็บ ทุนกลาง: บิลจริง > ใบราคา > ประวัติ) → { c: {คีย์รุ่น:{อาการ:ทุน}}, s: {คีย์รุ่น:{อาการ:ที่มา}} } · ชีทเปลี่ยน = อ่านใหม่
+function costHub_(force) {
+  const c = CacheService.getScriptCache(); let mod = ''; try { mod = String(DriveApp.getFileById(CFG.REPAIR_ID).getLastUpdated().getTime()); } catch (e) {}
+  const hit = !force && mod && c.get('hub1'); if (hit) { const h = JSON.parse(hit); if (h.m === mod) return h; }
+  const sh = SpreadsheetApp.openById(CFG.REPAIR_ID).getSheetByName('ทุนกลาง'); if (!sh || sh.getLastRow() < 2) return null;
+  const v = sh.getDataRange().getValues(), H = hm_(v[0]), out = { m: mod, c: {}, s: {} };
+  for (let i = 1; i < v.length; i++) {
+    const r = v[i], k = s_(r[H['คีย์']]), sy = s_(r[H['อาการ']]), n = Number(r[H['ทุนที่ใช้']]) || 0; if (!k || !sy || !n) continue;
+    (out.c[k] = out.c[k] || {})[sy] = n; (out.s[k] = out.s[k] || {})[sy] = s_(r[H['ที่มา']]);
+  }
+  if (!Object.keys(out.c).length) return null;
+  try { c.put('hub1', JSON.stringify(out), 21600); } catch (e) {}
   return out;
 }
 function mkey_(b, m) { return (s_(b) + s_(m)).toUpperCase().replace(/[\s\-_.()/]+/g, ''); }   // ตรงกับคีย์ค้นหาของแอปถามตอบ เช่น OPPOA15

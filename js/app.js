@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.120';
+  const VERSION = 'v0.1.121';
   const NEED_SCRIPT = 'v0.1.118';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -724,7 +724,7 @@ const REP_QUICK = { 'รอซ่อม': ['ซ่อมเสร็จ รอ�
     const p = modelParts(st, mf); if (!p.b || !p.m) return null;
     const syms = [].concat(st.v[sf.id] || []).filter(Boolean); if (!syms.length) return null;
     const row = (f.sug.k === 'c' ? PRICES['~c'] || {} : PRICES)[mkey(p.b, p.m)] || {}, keys = Object.keys(row), parts = [];
-    syms.forEach(s => { const u = s.toUpperCase().replace(/\s/g, ''); const k = keys.find(k => k.toUpperCase().replace(/\s/g, '') === u) || keys.find(k => k.toUpperCase().replace(/\s/g, '').indexOf(u) >= 0); parts.push([s, k ? row[k] : null]); });
+    syms.forEach(s => { const u = s.toUpperCase().replace(/\s/g, ''); const k = keys.find(k => k.toUpperCase().replace(/\s/g, '') === u) || keys.find(k => k.toUpperCase().replace(/\s/g, '').indexOf(u) >= 0); parts.push([s, k ? row[k] : null, k && f.sug.k === 'c' ? ((PRICES['~s'] || {})[mkey(p.b, p.m)] || {})[k] || '' : '']); });
     return { parts, sum: parts.reduce((a, x) => a + (x[1] || 0), 0), miss: parts.filter(x => x[1] == null).map(x => x[0]) };
   }
   function priceSug(root, t, st, list) {
@@ -745,7 +745,7 @@ const REP_QUICK = { 'รอซ่อม': ['ซ่อมเสร็จ รอ�
       const man = st.man && st.man[f.id];
       if (!man && r.sum) { inp.value = R.money(r.sum); readField(box, f, st); }
       hint.hidden = false; const W = f.sug.k === 'c' ? 'ทุน' : 'ราคา';   // k:'c' = ทุนอะไหล่แนะนำ
-      hint.innerHTML = (r.sum ? W + 'แนะนำ ' + r.parts.filter(x => x[1] != null).map(x => esc(x[0]) + ' ' + R.money(x[1])).join(' + ') + (r.parts.length > 1 ? ' = <b>' + R.money(r.sum) + '</b>' : '') : 'ไม่มี' + W + 'แนะนำของรุ่นนี้') +
+      hint.innerHTML = (r.sum ? W + 'แนะนำ ' + r.parts.filter(x => x[1] != null).map(x => esc(x[0]) + ' ' + R.money(x[1]) + (x[2] ? ' (' + esc(x[2]) + ')' : '')).join(' + ') + (r.parts.length > 1 ? ' = <b>' + R.money(r.sum) + '</b>' : '') : 'ไม่มี' + W + 'แนะนำของรุ่นนี้') +
         (r.miss.length && r.sum ? ' · ไม่มี' + W + ': ' + esc(r.miss.join(', ')) : '') + (man && r.sum && +st.v[f.id] !== r.sum ? ' <button type="button" class="btn sm psu">ใช้' + W + 'แนะนำ</button>' : '');
       const b = hint.querySelector('.psu'); if (b) b.onclick = () => { st.man[f.id] = 0; priceSug(root, t, st, list); };
     });
