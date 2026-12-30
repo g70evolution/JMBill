@@ -64,7 +64,7 @@
     init: () => { const D = db(); return { tpls: D.tpls, bills: D.bills, since: '2000-01-01T00:00:00Z', sv: 'ทดลอง', zones: D.zones || null }; },
     bill: d => db().bills.find(b => b.no === d.no) || null,
     older: () => ({ bills: [], since: '2000-01-01T00:00:00Z' }),
-    reserve: d => { const D = db(), k = be(), key = d.tpl + String(k.y).slice(-2) + k.m; D.num[key] = (D.num[key] || 0) + 1; const q = nextQ(D, d.tpl); put(D); return Object.assign({ no: 'JMB' + key + '-' + String(D.num[key]).padStart(3, '0') }, q); },
+    reserve: d => { const D = db(), k = be(), key = d.tpl + String(k.y).slice(-2) + k.m; D.num[key] = (D.num[key] || 0) + 1; put(D); return { no: 'JMB' + key + '-' + String(D.num[key]).padStart(3, '0') }; },
     qnext: d => { const D = db(), q = nextQ(D, d.tpl); put(D); return q; },
     save: d => {
       const D = db(), t = D.tpls.find(x => x.code === d.bill.tpl), rsv = !!(d.bill.rsv && d.bill.no), isNew = !d.bill.no || rsv;

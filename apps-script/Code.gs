@@ -20,7 +20,7 @@ const CFG = {
   PRICE_TAB: 'สรุปซ่อม',         // ชื่อแท็บราคาซ่อม (คอลัมน์ ยี่ห้อ, รุ่น, อาการ, ราคาที่ใช้บ่อย/ราคาล่าสุด)
   RECENT_DAYS: 92                // จำนวนวันย้อนหลังที่โหลดตอนเปิดแอป (บิลค้างโหลดทั้งหมดเสมอ)
 };
-const SCRIPT_VER = 'v0.1.122';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
+const SCRIPT_VER = 'v0.1.123';   // เลื่อนทุกครั้งที่แก้ไฟล์นี้ (แอปจะเตือนถ้าสคริปต์เก่ากว่าที่แอปต้องการ)
 const TZ = 'Asia/Bangkok';
 const TAB = { tpl: 'แม่แบบ', log: 'ประวัติสถานะ', num: 'เลขบิล', tlog: 'บันทึกแก้แม่แบบ' };
 const FIX = [['_no', 'เลขบิล'], ['_at', 'สร้างเมื่อ'], ['_by', 'ผู้ออกบิล'], ['_st', 'สถานะ'], ['_sat', 'เวลาสถานะ'], ['_done', 'จบงาน'], ['_ref', 'อ้างอิงแอปหลัก']];
@@ -315,8 +315,8 @@ const API = {
     const L = logsFor_(bills.map(b => b.no)); bills.forEach(b => b.log = L[b.no] || []);
     return { bills: bills, since: new Date(since).toISOString() };
   },
-  reserve: d => lock_(() => { const c = tplGet_(d.tpl).code; return Object.assign({ no: nextNo_(c) }, nextQ_(c)); }),
-  qnext: d => lock_(() => nextQ_(tplGet_(d.tpl).code)),   // วันใหม่แต่คิวที่จองไว้เป็นของเมื่อวาน → ขอเลขคิวใหม่ // จองเลขบิลไว้ก่อน (แอปปริ้นได้ทันที แล้วค่อยส่ง save เบื้องหลัง)
+  reserve: d => lock_(() => ({ no: nextNo_(tplGet_(d.tpl).code) })),   // จองแค่เลขบิล · เลขคิวขอตอนออกบิลจริง (qnext) หรือแจกตอนบันทึก ไม่ให้คิวข้าม
+  qnext: d => lock_(() => nextQ_(tplGet_(d.tpl).code)),   // ขอเลขคิวตอนกดออกบิล (ก่อนปริ้น) // จองเลขบิลไว้ก่อน (แอปปริ้นได้ทันที แล้วค่อยส่ง save เบื้องหลัง)
   save: d => lock_(() => { // ออกบิลใหม่ หรือแก้ไขบิล · d.bill.rsv = เลขที่จองไว้ (บิลใหม่)
     const t = tplGet_(d.bill.tpl), sh = syncColsIfNeeded_(t), rsv = !!(d.bill.rsv && d.bill.no), isNew = !d.bill.no || rsv;
     if (rsv) { const r0 = findRow_(sh, d.bill.no); if (r0 > 0) { const ex = rowToBill_(t, sh.getRange(r0, 1, 1, sh.getLastColumn()).getValues()[0], cols_(sh)); ex.log = logsFor_([ex.no])[ex.no] || []; return ex; } } // ส่งซ้ำ (เน็ตหลุดตอนรอผล) = คืนบิลเดิม ไม่เพิ่มแถว

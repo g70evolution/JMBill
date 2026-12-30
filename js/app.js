@@ -1,7 +1,7 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.122';
-  const NEED_SCRIPT = 'v0.1.122';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
+  const VERSION = 'v0.1.123';
+  const NEED_SCRIPT = 'v0.1.123';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -937,8 +937,9 @@ const REP_QUICK = { 'รอซ่อม': ['ซ่อมเสร็จ รอ�
       if (!editing && !form.idAsked) { const pf = t.fields.find(f => idcardOf(t, f)); if (pf && t.pages.some(p => p.ifField === pf.label) && !(form.img[pf.id] || []).length) { idAsk(root, t, form, list, pf); return; } }
       const no = !editing && rsvGet(t.code);
       if (no) { // ปริ้นก่อน บันทึกเบื้องหลัง
-        let rq = rsvQ(t.code); rsvTake(t.code);
-        if (!rq) { const btn0 = $('sv'); busy(btn0, 1, 'กำลังขอเลขคิว…'); try { rq = await Promise.race([API.call('qnext', { tpl: t.code }), new Promise((_, rj) => setTimeout(() => rj(new Error('t')), 4000))]); } catch (e) { rq = null; } busy(btn0, 0); }   // คิวที่จองไว้เป็นของวันก่อน → ขอใหม่ (เน็ตช้า = ไม่ใส่ เซิร์ฟเวอร์แจกตอนบันทึก)
+        rsvTake(t.code); let rq = null;
+        // เลขคิวขอตอนออกบิลจริงเท่านั้น (เดิมจองล่วงหน้าพร้อมเลขบิล ทำให้คิวข้าม) · หน้าปริ้นไม่มี {คิว} = ไม่ต้องรอ เซิร์ฟเวอร์แจกตอนบันทึก
+        if (/\{คิว[}|]|"@คิว"/.test(JSON.stringify(t.pages.filter(p => (p.at || []).indexOf('@issue') >= 0)))) { const btn0 = $('sv'); busy(btn0, 1, 'กำลังขอเลขคิว…'); try { rq = await Promise.race([API.call('qnext', { tpl: t.code }), new Promise((_, rj) => setTimeout(() => rj(new Error('t')), 5000))]); } catch (e) { rq = null; } busy(btn0, 0); }
         const now = new Date().toISOString(), st0 = (t.statuses[0] || {}).name || '', img = {}, images = payloadImgs(form, list);
         Object.keys(images).forEach(fid => { img[fid] = images[fid].map((p, i) => { if (p.id) return p.id; const id = 'tmp_' + no + '_' + fid + '_' + i; FILES[id] = p.data; return id; }); });   // รูปเดิม (เช่น ใช้รูปบัตรเก่า) ใช้ไฟล์เดิม
         const b = { no, q: rq ? +rq.q : 0, tpl: t.code, at: now, by: S.user, st: st0, sat: now, done: false, ref: '', est: estOf(t, form), v: JSON.parse(JSON.stringify(form.v)), img, pending: true, log: [{ at: now, from: '', to: st0, by: S.user, note: 'ออกบิล' }] };
@@ -977,7 +978,7 @@ const REP_QUICK = { 'รอซ่อม': ['ซ่อมเสร็จ รอ�
   const rsvBusy = {};
   async function rsvEnsure(code) {
     if (rsvGet(code) || rsvBusy[code]) return; rsvBusy[code] = 1;
-    try { const r = await API.call('reserve', { tpl: code }); const a = rsvAll(); a[code] = r.no; localStorage.setItem('jmb.rsv', JSON.stringify(a)); if (r.q) { const qa = rsvQAll(); qa[code] = { q: r.q, qd: r.qd }; localStorage.setItem('jmb.rsvq', JSON.stringify(qa)); } const n = $('nxno'); if (n && S.cur === code) n.textContent = r.no; }
+    try { const r = await API.call('reserve', { tpl: code }); const a = rsvAll(); a[code] = r.no; localStorage.setItem('jmb.rsv', JSON.stringify(a)); const n = $('nxno'); if (n && S.cur === code) n.textContent = r.no; }
     catch (e) {} finally { rsvBusy[code] = 0; }
   }
   // คิวเก็บใน IndexedDB (มีรูป) ปิดแอปแล้วเปิดใหม่ก็ส่งต่อได้
