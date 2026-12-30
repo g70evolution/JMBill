@@ -1,6 +1,6 @@
 // JMBill หน้าใช้งานหลัก: ออกบิล / จัดการบิล / ประวัติบิล
 (function () {
-  const VERSION = 'v0.1.123';
+  const VERSION = 'v0.1.124';
   const NEED_SCRIPT = 'v0.1.123';   // เวอร์ชัน Code.gs ขั้นต่ำที่แอปนี้ต้องใช้ (เลื่อนเมื่อแก้ Code.gs)   // เลื่อนทุกครั้งที่แก้แอป
   const R = window.BillRender, cfg = window.JMB_CONFIG || {};
   const $ = id => document.getElementById(id);
@@ -1443,5 +1443,13 @@ const REP_QUICK = { 'รอซ่อม': ['ซ่อมเสร็จ รอ�
   window.App = { S, toast, ov, close, esc, busy, draw, tpl, formPreview, cardHtml };
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   document.addEventListener('gesturestart', e => e.preventDefault());   // กันซูมสองนิ้วบน iPhone (iPhone ไม่สนค่าใน viewport) · แตะสองครั้งกันด้วย touch-action ใน CSS
+  // คีย์บอร์ดมือถือเด้ง: แถบเมนูล่าง (fixed) จะลอยขึ้นมากลางจอเหนือคีย์บอร์ด → ซ่อนไว้ระหว่างพิมพ์
+  (() => {
+    const typing = el => el && (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file|color|range)$/.test(el.type)) || el.isContentEditable);
+    const touch = window.matchMedia && matchMedia('(pointer:coarse)').matches;   // คอมไม่มีคีย์บอร์ดจอ ไม่ต้องซ่อน
+    let tm = 0; const set = () => { clearTimeout(tm); tm = setTimeout(() => { const vv = window.visualViewport, kb = (touch && typing(document.activeElement)) || (vv && window.innerHeight - vv.height > 140); document.body.classList.toggle('kb', !!kb); }, 60); };
+    document.addEventListener('focusin', set); document.addEventListener('focusout', set);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', set);
+  })();
   document.addEventListener('DOMContentLoaded', boot);
 })();
